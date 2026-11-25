@@ -90,6 +90,14 @@ async function main() {
     await focusCard(state.page);
     await navigate(state, () => state.page.keyboard.press(value));
   };
+  const reset = async (state) => {
+    const inspector = state.page.locator('[data-review-inspector]');
+    if (await inspector.getAttribute('open') === null) await inspector.locator(':scope > summary').click();
+    await inspector.locator('.review-reset > summary').click();
+    const form = inspector.locator('[data-review-reset-form]');
+    await form.locator('[name="confirm_reset"]').check();
+    await navigate(state, () => form.locator('button').click());
+  };
   const waitImage = async (page) => {
     await page.waitForFunction(() => {
       const image = document.querySelector('[data-review-shot]:not([hidden]) [data-review-image]');
@@ -175,8 +183,8 @@ async function main() {
   const assertReset = (after, before, id) => {
     const previous = before.finding.find((row) => row.id === id);
     const next = after.finding.find((row) => row.id === id);
-    assert.deepEqual(next, { ...previous, manual_assessment: null, discard_reason: null, assessed_at: null, status: 'new', review_state: null }, 'Back clears only the previous case judgment');
-    assert.deepEqual(after.finding_assessment, before.finding_assessment, 'Back retains the original assessment history byte for byte');
+    assert.deepEqual(next, { ...previous, manual_assessment: null, discard_reason: null, assessed_at: null, status: 'new', review_state: null }, 'Reset clears only the displayed case judgment');
+    assert.deepEqual(after.finding_assessment, before.finding_assessment, 'Reset retains the original assessment history byte for byte');
     assert.equal(after.finding_assessment_reset.length, before.finding_assessment_reset.length + 1);
     const reset = after.finding_assessment_reset.find((row) => !before.finding_assessment_reset.some((prior) => prior.id === row.id));
     assert.equal(reset.finding_id, id);
@@ -264,20 +272,25 @@ async function main() {
     await key(undo, 'Enter');
     assert.equal(await currentId(undo.page), f.readyUnchecked.id);
     assert.deepEqual((await fixture(undo)).snapshot, assessed);
+    const postCount = postRequests.length;
+    await focusCard(undo.page);
+    for (const chord of ['Meta+ArrowDown', 'Control+ArrowDown', 'Alt+ArrowDown']) await undo.page.keyboard.press(chord);
+    assert.equal(postRequests.length, postCount, 'Modified arrows do not activate the default Back shortcut');
     await key(undo, 'ArrowDown');
     assert.equal(await currentId(undo.page), f.readyError.id, 'First Down returns to skipped B');
-    const backB = (await fixture(undo)).snapshot;
-    assertReset(backB, assessed, f.readyError.id);
+    assert.deepEqual((await fixture(undo)).snapshot, assessed);
     await key(undo, 'ArrowDown');
     assert.equal(await currentId(undo.page), f.main.id, 'Second Down returns to assessed A');
-    const backA = (await fixture(undo)).snapshot;
-    const resetA = assertReset(backA, backB, f.main.id);
-    assert.ok(backA.finding_assessment_cancellation.some((row) => row.assessment_id === assessment.id && row.reset_id === resetA.id), 'The retained old judgment must be explicitly canceled');
+    assert.deepEqual((await fixture(undo)).snapshot, assessed);
+    await reset(undo);
+    const resetSnapshot = (await fixture(undo)).snapshot;
+    const resetA = assertReset(resetSnapshot, assessed, f.main.id);
+    assert.ok(resetSnapshot.finding_assessment_cancellation.some((row) => row.assessment_id === assessment.id && row.reset_id === resetA.id), 'The retained old judgment must be explicitly canceled');
     assert.equal(await undo.page.locator('[data-review-back]').isDisabled(), true, 'Back must stop at the start of the trail');
     const preservedImage = await undo.context.request.get(origin + imagePath);
     assert.equal(createHash('sha256').update(await preservedImage.body()).digest('hex'), imageHash);
-    await screenshot('review-comfort-after-two-resets.png', undo.page);
-    mark('Down traverses skipped B then assessed A, resets each, cancels the old judgment and retains history, private notes and original image bytes');
+    await screenshot('review-comfort-after-reset.png', undo.page);
+    mark('Down traverses skipped B then assessed A. Only explicit reset cancels the judgment and retains its history, private notes and image');
 
     const native = await makeContext({ javaScriptEnabled: false, viewport: { width: 375, height: 844 } });
     await gotoReview(native);
@@ -293,21 +306,22 @@ async function main() {
     assert.deepEqual((await fixture(native)).snapshot, nativeAssessed, 'Native Skip only records the session trail');
     await navigate(native, () => native.page.locator('[data-review-back]').click());
     assert.equal(await currentId(native.page), f.readyError.id);
-    const nativeBackB = (await fixture(native)).snapshot;
-    assertReset(nativeBackB, nativeAssessed, f.readyError.id);
+    assert.deepEqual((await fixture(native)).snapshot, nativeAssessed);
     await navigate(native, () => native.page.locator('[data-review-back]').click());
     assert.equal(await currentId(native.page), f.main.id);
-    const nativeBackA = (await fixture(native)).snapshot;
-    const nativeResetA = assertReset(nativeBackA, nativeBackB, f.main.id);
-    assert.ok(nativeBackA.finding_assessment_cancellation.some((row) => row.assessment_id === nativeAssessment.id && row.reset_id === nativeResetA.id));
+    assert.deepEqual((await fixture(native)).snapshot, nativeAssessed);
+    await reset(native);
+    const nativeAfterReset = (await fixture(native)).snapshot;
+    const nativeResetA = assertReset(nativeAfterReset, nativeAssessed, f.main.id);
+    assert.ok(nativeAfterReset.finding_assessment_cancellation.some((row) => row.assessment_id === nativeAssessment.id && row.reset_id === nativeResetA.id));
     assert.equal(await native.page.locator('[data-review-back]').isDisabled(), true);
-    mark('Without JavaScript, native Skip advances unchanged and two native Back posts reset skipped B and assessed A while retaining every earlier judgment');
+    mark('Without JavaScript, native Skip and Back preserve assessments and the confirmed reset retains earlier judgments in history');
 
     const switchLanguage = async (locale) => {
       await Promise.all([native.page.waitForNavigation({ waitUntil: 'domcontentloaded' }), native.page.locator(`[data-language="${locale}"]`).click()]);
       assert.equal(await native.page.locator('html').getAttribute('lang'), locale);
     };
-    for (const [locale, skipLabel, backLabel, pocLabel] of [['de', 'Überspringen', 'Zurück & Reset', 'PoC öffnen'], ['en', 'Skip', 'Back & reset', 'Open PoC']]) {
+    for (const [locale, skipLabel, backLabel, pocLabel] of [['de', 'Überspringen', 'Zurück', 'PoC öffnen'], ['en', 'Skip', 'Back', 'Open PoC']]) {
       await switchLanguage(locale);
       assert.equal(await currentId(native.page), f.main.id, 'Language switch preserves the returned review card');
       assert.ok((await native.page.locator('[data-review-skip]').innerText()).includes(skipLabel));
@@ -316,8 +330,8 @@ async function main() {
     }
     assert.equal((await native.page.goto(origin + '/findings/' + f.main.id)).status(), 200);
     for (const [locale, heading, cancelledLabel, historicalLabel, resetLabel] of [
-      ['de', 'Zurückgesetzte Bewertungen', 'Durch Zurück aufgehoben am', 'Nur Historie, keine wirksame Bewertung.', 'Auf unbewertet zurückgesetzt'],
-      ['en', 'Assessment resets', 'Cancelled by Back on', 'Historical record; no longer an effective assessment.', 'Reset to unassessed'],
+      ['de', 'Zurückgesetzte Bewertungen', 'Durch Zurücksetzen aufgehoben am', 'Nur Historie, keine wirksame Bewertung.', 'Auf unbewertet zurückgesetzt'],
+      ['en', 'Assessment resets', 'Cancelled by reset on', 'Historical record; no longer an effective assessment.', 'Reset to unassessed'],
     ]) {
       await switchLanguage(locale);
       assert.equal(await native.page.locator('.studio-assessment-value').getAttribute('data-assessment'), 'unknown');
@@ -333,7 +347,7 @@ async function main() {
       assert.ok((await resetEntry.innerText()).includes(resetLabel));
       await screenshot(`review-comfort-audit-${locale}-no-javascript.png`, native.page);
     }
-    assert.deepEqual((await fixture(native)).snapshot, nativeBackA, 'DE/EN labels and native audit expansion are read-only');
+    assert.deepEqual((await fixture(native)).snapshot, nativeAfterReset, 'DE/EN labels and native audit expansion are read-only');
     mark('DE/EN native Review labels preserve the returned card; audit details show the canceled judgment, exact reset link and unassessed current state without data changes');
 
     for (const seconds of [3, 5]) {
@@ -381,11 +395,12 @@ async function main() {
         const beforeBack = (await fixture(delayed)).snapshot;
         await key(delayed, 'ArrowDown');
         assert.equal(await currentId(delayed.page), f.readyError.id, 'Back must remain usable during the pause');
-        const resetB = (await fixture(delayed)).snapshot;
-        assertReset(resetB, beforeBack, f.readyError.id);
+        assert.deepEqual((await fixture(delayed)).snapshot, beforeBack);
         await key(delayed, 'ArrowDown');
         assert.equal(await currentId(delayed.page), f.main.id);
-        assertReset((await fixture(delayed)).snapshot, resetB, f.main.id);
+        assert.deepEqual((await fixture(delayed)).snapshot, beforeBack);
+        await reset(delayed);
+        assertReset((await fixture(delayed)).snapshot, beforeBack, f.main.id);
         mark(`${seconds}s setting: image readiness starts the full pause, early decisions are ignored, one later assessment succeeds and PoC/Skip/Back remain usable`);
       } finally {
         release();

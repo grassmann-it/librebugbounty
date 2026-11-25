@@ -358,8 +358,7 @@ final class ReviewController
             // projection; a foreign image cannot become the return destination.
             $view = $this->queue->get(array_replace($this->cardQuery($card, $trail['id']), ['evidence' => $parameters['displayed_evidence_id'] ?: $card['evidence']]), $id, $card['explicit']);
             $card = $this->card($view, $card['explicit']);
-            // Retain the state the user actually saw; recording the skip must
-            // never upgrade reset permission to a later concurrent state.
+            // Record the state shown when the case was skipped.
             $card['fingerprint'] = $fingerprint;
             $prompt = $this->dispositions->recordSkip($id, $parameters['context_token'], $trail['id'].':'.$trail['version']);
             if ($prompt) {
@@ -425,8 +424,7 @@ final class ReviewController
             $message = $this->i18n->trans($resume ? 'Fall wieder in die Sichtung aufgenommen.' : 'Fall zurückgestellt. Bewertung und Belege bleiben erhalten.');
             if ($trail !== null && $view !== null) {
                 $card = $this->card($view, $trail['current']['explicit']);
-                // Deferral changes the fingerprint. Back may revisit the case,
-                // but must never restore reset permission for the older state.
+                // Deferral changes the state recorded for this step.
                 $card['fingerprint'] = $this->queue->fingerprint($id);
                 $this->trails->forward($request->getSession(), $trail, $card);
                 $path = $this->queue->path($view->kind, $view->images, $id, null, $trail['id']);
@@ -613,8 +611,7 @@ final class ReviewController
             $card = $trail['entries'] === [] ? null : $trail['entries'][array_key_last($trail['entries'])];
             if ($card === null) { throw new \UnexpectedValueException('In diesem Durchlauf gibt es noch keinen vorherigen Fall.'); }
             if (!$this->queue->exists($card['id'])) {
-                // Consume exactly the missing step. A single Back request must
-                // never cascade into resetting another, unseen older finding.
+                // Keep the current card when its predecessor was deleted.
                 $trail = $this->trails->removeMissingPrevious($request->getSession(), $trail);
                 $current = $trail['current'];
                 if ($current !== null && $this->queue->exists($current['id'])) {
@@ -627,8 +624,6 @@ final class ReviewController
                 $message = $this->i18n->trans('Der vorherige Fall wurde gelöscht. Dieser Verlaufsschritt wurde entfernt.');
                 return new RedirectResponse($path.(str_contains($path, '?') ? '&' : '?').'message='.rawurlencode($message), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
             }
-            $card['fingerprint'] = $this->queue->resetForReview($card['id'], $card['fingerprint'], $card['evidence']);
-            $card['explicit'] = true;
             $this->trails->back($request->getSession(), $trail, $card);
             $path = $this->queue->path($card['kind'], $card['images'], $card['after'], $card['evidence'], $trail['id'], $card['id']);
             return new RedirectResponse($path, Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
@@ -637,9 +632,48 @@ final class ReviewController
         } catch (\UnexpectedValueException $exception) {
             return isset($trail) ? $this->navigationFailure($request, $trail, $exception->getMessage(), Response::HTTP_CONFLICT)
                 : $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_CONFLICT);
+        }
+    }
+
+    #[Route(path: '/review/{id}/reset-assessment', name: 'studio_review_reset_assessment', methods: ['POST'])]
+    public function resetAssessment(string $id, Request $request): Response
+    {
+        try {
+            $parameters = $this->navigationParameters($request);
+            $trail = $this->trails->check($request->getSession(), $parameters['trail_id'], $parameters['trail_version'], $id);
+            $request->attributes->set('_review_trail', $trail);
+            $card = $trail['current'];
+            if (!($card['revisited'] ?? false) || !$this->csrf->isTokenValid(new CsrfToken($this->resetTokenId($trail), $parameters['_token']))) {
+                return $this->navigationFailure($request, $trail, 'Die Bewertung konnte nicht zurückgesetzt werden. Bitte Review neu laden.', Response::HTTP_FORBIDDEN);
+            }
+            if (($request->request->all()['confirm_reset'] ?? null) !== '1') {
+                return $this->navigationFailure($request, $trail, 'Bitte bestätige das Zurücksetzen der Bewertung.', Response::HTTP_BAD_REQUEST);
+            }
+
+            $evidence = $parameters['displayed_evidence_id'] ?: $card['evidence'];
+            if ($evidence !== null && !$this->queue->ownsScreenshot($id, $evidence)) {
+                throw new \InvalidArgumentException('Der gewählte Beleg gehört nicht zu diesem Fall.');
+            }
+            $card['fingerprint'] = $this->queue->resetForReview($id, $card['fingerprint'], $evidence);
+            $card['evidence'] = $evidence;
+            $this->trails->replaceCurrent($request->getSession(), $trail, $card);
+            $path = $this->queue->path($card['kind'], $card['images'], $card['after'], $evidence, $trail['id'], $id);
+            $message = $this->i18n->trans('Der Fall wurde auf unbewertet gesetzt.');
+            return new RedirectResponse($path.'&message='.rawurlencode($message), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
+        } catch (\InvalidArgumentException $exception) {
+            return $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST);
+        } catch (\UnexpectedValueException $exception) {
+            return isset($trail) ? $this->navigationFailure($request, $trail, $exception->getMessage(), Response::HTTP_CONFLICT)
+                : $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_CONFLICT);
         } catch (\Throwable) {
             return $this->plain($this->i18n->trans('Die Bewertung konnte nicht zurückgesetzt werden. Bitte Review neu laden.'), Response::HTTP_INTERNAL_SERVER_ERROR);
         }
+    }
+
+    private function resetTokenId(array $trail): string
+    {
+        $card = $trail['current'];
+        return 'review_reset_'.$trail['id'].'_'.$trail['version'].'_'.$card['id'].'_'.$card['fingerprint'];
     }
 
     /** All worker access is behind the same browser-session and case checks. */
@@ -968,10 +1002,13 @@ final class ReviewController
     {
         $trail = $request->attributes->get('_review_trail') ?? $this->trails->open($request->getSession(), null);
         $explicit = ($trail['current']['explicit'] ?? false) && ($trail['current']['id'] ?? null) === $view->detail?->finding->getId();
+        $revisited = $explicit && ($trail['current']['revisited'] ?? false);
         // Speculative shells must never become the displayed card or advance
         // the trail. A real navigation starts a fresh queued generation.
         if (!$request->attributes->get('_review_preview')) {
-            $trail = $this->trails->displayed($request->getSession(), $trail, $this->card($view, $explicit));
+            $card = $this->card($view, $explicit);
+            if ($revisited) { $card['revisited'] = true; }
+            $trail = $this->trails->displayed($request->getSession(), $trail, $card);
             $trail = $this->trails->prepareQueue($request->getSession(), $trail);
         }
         $request->attributes->set('_review_trail', $trail);
@@ -983,6 +1020,8 @@ final class ReviewController
         $reviewBackPath = '/review/back';
         $reviewSkipPath = $view->detail === null ? '' : '/review/'.$view->detail->finding->getId().'/skip';
         $reviewBackToken = $this->csrf->getToken('review_back_'.$reviewTrailId.'_'.$reviewTrailVersion)->getValue();
+        $reviewResetTokenId = $revisited && !$request->attributes->get('_review_preview') && $view->detail->finding->hasProtectedAssessment()
+            ? $this->resetTokenId($trail) : null;
         $reviewSkipToken = $this->csrf->getToken('review_skip_'.$reviewTrailId.'_'.$reviewTrailVersion)->getValue();
         $reviewDecisionDelaySeconds = $this->settings->getReviewDecisionDelaySeconds();
         $reviewPreloadCount = $this->settings->getReviewPreloadCount();

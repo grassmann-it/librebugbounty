@@ -33,6 +33,7 @@
     const form = root.querySelector('[data-review-form]');
     const skipForm = root.querySelector('[data-review-skip-form]');
     const backForm = root.querySelector('[data-review-back-form]');
+    const resetForm = root.querySelector('[data-review-reset-form]');
     const deferForm = root.querySelector('[data-review-defer-form]');
     const fixed = root.querySelector('[data-review-fixed]');
     const confirm = root.querySelector('[data-review-confirm]');
@@ -429,7 +430,8 @@
           throw new Error('Review request failed');
         }
         if (!response.redirected || destination.pathname !== '/review') throw new Error('Missing confirmation');
-        await advance(page, destination.href, direction);
+        if (actionForm === resetForm) install(page, destination.href);
+        else await advance(page, destination.href, direction);
       } catch (_) {
         network.hidden = false; network.setAttribute('role', 'alert');
         networkMessage.textContent = t('Der Speicherstand ist unklar. Bitte lade Review neu, bevor du weiter bewertest.');
@@ -491,7 +493,8 @@
     };
 
     // Keep the submitter enabled: its name/value belongs in the native POST.
-    [form, skipForm, backForm, deferForm].filter(Boolean).forEach((actionForm) => {
+    const actionForms = [form, skipForm, backForm, resetForm, deferForm].filter(Boolean);
+    actionForms.forEach((actionForm) => {
       on(actionForm, 'submit', (event) => {
         if (submitting || root.dataset.reviewArriving === 'true' || !event.submitter || event.submitter.disabled || (actionForm === form && event.submitter.value !== 'keep' && delayLocked)) {
           event.preventDefault();
@@ -507,7 +510,8 @@
         actionForm.dataset.submitting = 'true';
         actionForm.setAttribute('aria-busy', 'true');
         [fixed, confirm, keep, skip, back].forEach((button) => button?.setAttribute('aria-disabled', 'true'));
-        if (submitStatus) submitStatus.textContent = actionForm === backForm ? t('Vorheriger Fall wird zurückgesetzt …')
+        if (submitStatus) submitStatus.textContent = actionForm === backForm ? t('Vorheriger Fall wird geöffnet …')
+          : actionForm === resetForm ? t('Bewertung wird zurückgesetzt …')
           : actionForm === skipForm ? t('Nächster Fall wird geöffnet …')
             : event.submitter.value === 'keep' ? t('Sichtung wird gespeichert …') : t('Bewertung wird gespeichert …');
         if (window.fetch && window.AbortController) { event.preventDefault(); void send(actionForm, event.submitter); }
@@ -521,7 +525,7 @@
       submitting = false;
       delete root.dataset.reviewSubmitting;
       [fixed, confirm, keep, skip, back].forEach((button) => button?.removeAttribute('aria-disabled'));
-      [form, skipForm, backForm, deferForm].filter(Boolean).forEach((actionForm) => {
+      actionForms.forEach((actionForm) => {
         delete actionForm.dataset.submitting;
         actionForm.removeAttribute('aria-busy');
       });

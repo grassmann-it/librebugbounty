@@ -42,7 +42,7 @@ final class ReviewBackTest extends DatabaseTestCase
         self::getContainer()->set(BrowserScreenshotClientInterface::class, $screenshots);
     }
 
-    public function testRepeatedBackIncludesSkipsResetsPriorJudgmentsAndPreservesEvidenceAndAudit(): void
+    public function testBackPreservesJudgmentsUntilAnExplicitResetAndKeepsEvidenceAndAudit(): void
     {
         $a = $this->finding('a');
         $aImage = $this->image($a, 'second.png');
@@ -69,18 +69,33 @@ final class ReviewBackTest extends DatabaseTestCase
         self::assertSame(303, $backB->getStatusCode());
         self::assertStringContainsString('card='.$b->getId(), $backB->headers->get('Location'));
         self::assertStringContainsString('evidence='.$bImage->getId(), $backB->headers->get('Location'));
+        $returnedB = $this->request($backB->headers->get('Location'))->getContent();
+        self::assertSame($written, $this->snapshot(), 'Back and the returned page do not write to the case.');
+        $xpath = $this->xpath($returnedB);
+        self::assertSame(1, $xpath->query('//*[@data-shortcut-action="review.back" and @form="review-back-form"]')->length);
+        self::assertSame(1, $xpath->query('//form[@id="review-reset-form" and ancestor::details[@class="review-reset"] and not(ancestor::*[@data-review-dock])]//input[@name="confirm_reset" and @required and not(@checked)]')->length);
+        self::assertSame(0, $xpath->query('//form[@id="review-reset-form"]//*[@data-shortcut-action]')->length);
+        $resetB = $this->reset($returnedB);
+        self::assertSame(303, $resetB->getStatusCode());
+        self::assertStringContainsString('card='.$b->getId(), $resetB->headers->get('Location'));
+        self::assertStringContainsString('evidence='.$bImage->getId(), $resetB->headers->get('Location'));
         self::assertNull($this->state($b)['manual_assessment']);
         self::assertSame('new', $this->state($b)['status']);
         self::assertNull($this->state($b)['review_state']);
         self::assertSame('confirmed', $this->state($a)['manual_assessment']);
         $afterB = $this->snapshot();
         self::assertSame(409, $this->postForm($cPage, 'review-back-form')->getStatusCode());
-        self::assertSame($afterB, $this->snapshot(), 'Duplicate Back cannot cascade to A.');
-        $returnedB = $this->request($backB->headers->get('Location'))->getContent();
-        $backA = $this->postForm($returnedB, 'review-back-form');
+        self::assertSame(409, $this->reset($returnedB)->getStatusCode());
+        self::assertSame($afterB, $this->snapshot(), 'Replaying Back or Reset cannot touch A.');
+        $resetBPage = $this->request($resetB->headers->get('Location'))->getContent();
+        self::assertStringNotContainsString('id="review-reset-form"', $resetBPage);
+        $backA = $this->postForm($resetBPage, 'review-back-form');
         self::assertSame(303, $backA->getStatusCode());
         self::assertStringContainsString('card='.$a->getId(), $backA->headers->get('Location'));
         self::assertStringContainsString('evidence='.$aImage->getId(), $backA->headers->get('Location'));
+        $returnedA = $this->request($backA->headers->get('Location'))->getContent();
+        self::assertSame($afterB, $this->snapshot());
+        self::assertSame(303, $this->reset($returnedA)->getStatusCode());
         self::assertNull($this->state($a)['manual_assessment']);
         self::assertNull($this->state($c)['manual_assessment']);
         self::assertCount(2, $this->rows('finding_assessment_reset'));
@@ -107,7 +122,7 @@ final class ReviewBackTest extends DatabaseTestCase
         self::assertStringContainsString('data-cancelled-assessment=', $rendered);
     }
 
-    public function testKeepBackReturnsExactCardOutsideChangedFilterAndAllowsFreshJudgment(): void
+    public function testBackAfterKeepReturnsExactCardOutsideChangedFilterAndAllowsExplicitReset(): void
     {
         $a = $this->finding('changed');
         $image = $this->image($a, 'basis.png');
@@ -125,9 +140,12 @@ final class ReviewBackTest extends DatabaseTestCase
         self::assertSame(0, self::getContainer()->get(ReviewQueueService::class)->get(['kind' => 'changed'])->total);
         $returned = $this->request($back->headers->get('Location'))->getContent();
         self::assertStringContainsString('/review/'.$a->getId().'/assessment', $returned);
+        self::assertSame('fixed', $this->state($a)['manual_assessment']);
+        $reset = $this->reset($returned);
+        self::assertSame(303, $reset->getStatusCode());
         self::assertNull($this->state($a)['manual_assessment']);
         self::assertSame($ack, $this->rows('finding_review_acknowledgement'));
-        $skipAgain = $this->postForm($returned, 'review-skip-form');
+        $skipAgain = $this->postForm($this->request($reset->headers->get('Location'))->getContent(), 'review-skip-form');
         self::assertSame(303, $skipAgain->getStatusCode());
         $freshAll = $this->request('/review')->getContent();
         self::assertStringContainsString('/review/'.$a->getId().'/assessment', $freshAll, 'A reset case remains reviewable in a fresh all supply even with a conclusive technical run.');
@@ -141,10 +159,10 @@ final class ReviewBackTest extends DatabaseTestCase
         self::assertSame(1, self::getContainer()->get(StudioExportProfileService::class)->get(['profile' => 'report', 'screenshots' => 'basis'])->screenshotCount);
     }
 
-    public function testCsrfConcurrentChangesAndOtherTabsCannotResetUnseenData(): void
+    public function testResetRequiresConfirmationAndRejectsWrongCaseStaleDataAndOtherSessions(): void
     {
         $a = $this->finding('a');
-        $this->finding('b');
+        $b = $this->finding('b');
         $first = $this->request('/review')->getContent();
         $otherTab = $this->request('/review')->getContent();
         self::assertNotSame($this->fields($first, 'review-assessment-form')[1]['trail_id'], $this->fields($otherTab, 'review-assessment-form')[1]['trail_id']);
@@ -152,19 +170,34 @@ final class ReviewBackTest extends DatabaseTestCase
         $next = $this->request($saved->headers->get('Location'))->getContent();
         $before = $this->snapshot();
         self::assertSame(403, $this->postForm($next, 'review-back-form', ['_token' => 'wrong'])->getStatusCode());
+        self::assertStringNotContainsString('id="review-reset-form"', $next);
         self::assertSame($before, $this->snapshot());
-        $ownSession = $this->session;
-        $this->session = new Session(new MockArraySessionStorage());
-        self::assertSame(409, $this->postForm($next, 'review-back-form')->getStatusCode());
-        $this->session = $ownSession;
-        self::assertSame($before, $this->snapshot(), 'A trail cannot be replayed from another browser session.');
         self::assertSame(409, $this->postForm($otherTab, 'review-assessment-form', ['assessment' => 'confirmed'])->getStatusCode());
         $service = self::getContainer()->get(FindingService::class);
         $service->assess($service->getFindingOrFail($a->getId()), 'confirmed');
+        $beforeBack = $this->snapshot();
+        $back = $this->postForm($next, 'review-back-form', ['confirm_reset' => '1']);
+        self::assertSame(303, $back->getStatusCode(), 'Back can show a newer assessment without changing it.');
+        $returned = $this->request($back->headers->get('Location'))->getContent();
+        self::assertSame($beforeBack, $this->snapshot());
+
+        [$path, $fields] = $this->fields($returned, 'review-reset-form');
+        self::assertSame(405, $this->request($path)->getStatusCode());
+        self::assertSame(400, $this->postForm($returned, 'review-reset-form')->getStatusCode());
+        self::assertSame(400, $this->reset($returned, ['confirm_reset' => ['1']])->getStatusCode());
+        self::assertSame(403, $this->reset($returned, ['_token' => $this->fields($returned, 'review-back-form')[1]['_token']])->getStatusCode());
+        self::assertSame(409, $this->request('/review/'.$b->getId().'/reset-assessment', 'POST', $fields + ['confirm_reset' => '1'])->getStatusCode());
+        $ownSession = $this->session;
+        $this->session = new Session(new MockArraySessionStorage());
+        self::assertSame(409, $this->reset($returned)->getStatusCode());
+        $this->session = $ownSession;
+        self::assertSame($beforeBack, $this->snapshot());
+
+        $service->assess($service->getFindingOrFail($a->getId()), 'fixed');
         $afterExternal = $this->snapshot();
-        self::assertSame(409, $this->postForm($next, 'review-back-form')->getStatusCode());
+        self::assertSame(409, $this->reset($returned)->getStatusCode());
         self::assertSame($afterExternal, $this->snapshot());
-        self::assertSame('confirmed', $this->state($a)['manual_assessment']);
+        self::assertSame('fixed', $this->state($a)['manual_assessment']);
         self::assertCount(0, $this->rows('finding_assessment_reset'));
     }
 
@@ -195,7 +228,8 @@ final class ReviewBackTest extends DatabaseTestCase
         $backA = $this->postForm($stillC->getContent(), 'review-back-form');
         self::assertSame(303, $backA->getStatusCode());
         self::assertStringContainsString('card='.$a->getId(), $backA->headers->get('Location'));
-        self::assertCount(1, $this->rows('finding_assessment_reset'));
+        self::assertCount(0, $this->rows('finding_assessment_reset'));
+        self::assertStringNotContainsString('id="review-reset-form"', $this->request($backA->headers->get('Location'))->getContent());
     }
 
     #[DataProvider('resetFailurePoints')]
@@ -205,9 +239,12 @@ final class ReviewBackTest extends DatabaseTestCase
         $this->finding('b');
         $saved = $this->postForm($this->request('/review')->getContent(), 'review-assessment-form', ['assessment' => 'discarded']);
         $next = $this->request($saved->headers->get('Location'))->getContent();
+        $back = $this->postForm($next, 'review-back-form');
+        self::assertSame(303, $back->getStatusCode());
+        $returned = $this->request($back->headers->get('Location'))->getContent();
         $before = $this->snapshot();
         $this->entityManager->getConnection()->executeStatement($trigger);
-        self::assertSame(500, $this->postForm($next, 'review-back-form')->getStatusCode());
+        self::assertSame(500, $this->reset($returned)->getStatusCode());
         self::assertSame($before, $this->snapshot());
         self::assertSame('discarded', $this->state($a)['manual_assessment']);
     }
@@ -295,8 +332,7 @@ final class ReviewBackTest extends DatabaseTestCase
 
     private function fields(string $html, string $id): array
     {
-        $document = new \DOMDocument(); @$document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
-        $xpath = new \DOMXPath($document);
+        $xpath = $this->xpath($html);
         $form = $xpath->query('//form[@id="'.$id.'"]')->item(0);
         self::assertNotNull($form, 'Expected native form '.$id);
         $fields = [];
@@ -304,10 +340,22 @@ final class ReviewBackTest extends DatabaseTestCase
         return [$form->getAttribute('action'), $fields];
     }
 
+    private function xpath(string $html): \DOMXPath
+    {
+        $document = new \DOMDocument();
+        @$document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        return new \DOMXPath($document);
+    }
+
     private function postForm(string $html, string $id, array $changes = []): Response
     {
         [$path, $fields] = $this->fields($html, $id);
         return $this->request($path, 'POST', array_replace($fields, $changes));
+    }
+
+    private function reset(string $html, array $changes = []): Response
+    {
+        return $this->postForm($html, 'review-reset-form', $changes + ['confirm_reset' => '1']);
     }
 
     private function state(Finding $finding): array { return $this->entityManager->getConnection()->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$finding->getId()]); }

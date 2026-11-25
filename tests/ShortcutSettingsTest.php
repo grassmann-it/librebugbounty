@@ -68,18 +68,22 @@ final class ShortcutSettingsTest extends DatabaseTestCase
     public static function invalidBindings(): iterable
     {
         yield 'duplicate' => [['review.fixed' => 'Enter']];
+        yield 'previous case collision' => [['review.confirmed' => 'ArrowDown']];
         yield 'explicit display collision' => [['review.fixed' => 'M', 'review.menu' => 'M']];
         yield 'duplicate display keys' => [['review.menu' => 'I', 'review.details' => 'I']];
         yield 'context collision' => [['review.fixed' => 'Alt+Shift+B', 'nav.inventory' => 'Alt+Shift+B']];
         yield 'browser paste' => [['review.fixed' => 'Ctrl+V']];
         yield 'browser tab' => [['nav.inventory' => 'Ctrl+Shift+T']];
         yield 'browser responsive design' => [['nav.inventory' => 'Ctrl+Shift+M']];
+        yield 'macOS Command+Down' => [['review.back' => 'Meta+ArrowDown']];
+        yield 'macOS App Exposé' => [['review.back' => 'Ctrl+ArrowDown']];
         yield 'altgr' => [['nav.inventory' => 'Ctrl+Alt+B']];
         yield 'plain nav' => [['nav.inventory' => 'B']];
         yield 'shift only nav' => [['nav.inventory' => 'Shift+B']];
         yield 'sequence' => [['nav.inventory' => 'G B']];
         yield 'duplicate modifier' => [['nav.inventory' => 'Alt+Alt+B']];
         yield 'unknown action' => [['arbitrary' => 'B']];
+        yield 'no assessment reset shortcut' => [['review.reset' => 'Z']];
         yield 'nested value' => [['review.fixed' => ['A']]];
         yield 'explicit null' => [['review.fixed' => null]];
         yield 'not array' => ['invalid'];
@@ -101,6 +105,15 @@ final class ShortcutSettingsTest extends DatabaseTestCase
             self::getContainer()->get(SettingsService::class)->save(['ui.shortcuts' => $corrupt]);
             self::assertSame(ShortcutSettings::DEFAULTS, self::getContainer()->get(ShortcutSettings::class)->bindings());
         }
+    }
+
+    public function testSavedBackShortcutIsKeptForReadOnlyNavigation(): void
+    {
+        self::assertSame('ArrowDown', ShortcutSettings::DEFAULTS['review.back']);
+        self::getContainer()->get(SettingsService::class)->save(['ui.shortcuts' => '{"review.back":"B"}']);
+        $html = $this->request('/settings')->getContent();
+        self::assertStringContainsString('"review.back":"B"', $html);
+        self::assertStringContainsString('Vorherigen Fall ansehen', $html);
     }
 
     public function testNewDisplayDefaultsPreserveOlderCustomBindings(): void

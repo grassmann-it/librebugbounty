@@ -338,6 +338,20 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
             </form>
                 <p class="review-image-hint"><?= $escape($t('Bild und technische Beobachtung sind getrennte Belege. Eine zeitliche Nähe belegt keinen gemeinsamen Prüflauf.')) ?></p>
                 <div class="review-gesture" data-review-gesture hidden aria-label="<?= $escape($t('Hier nach links für Not vulnerable oder nach rechts für Vulnerable wischen.')) ?>"><span><span aria-hidden="true">←</span> Not vulnerable</span><span class="review-gesture-grip"><?= $escape($t('Wischen')) ?></span><span>Vulnerable <span aria-hidden="true">→</span></span></div>
+                <?php if ($reviewResetTokenId !== null): ?>
+                  <details class="review-reset">
+                    <summary><?= $escape($t('Bewertung zurücksetzen')) ?></summary>
+                    <form method="post" action="<?= $escape('/review/'.$finding->getId().'/reset-assessment') ?>" id="review-reset-form" data-review-reset-form autocomplete="off">
+                      <?= $csrfField($reviewResetTokenId) ?>
+                      <input type="hidden" name="trail_id" value="<?= $escape($reviewTrailId) ?>">
+                      <input type="hidden" name="trail_version" value="<?= $reviewTrailVersion ?>">
+                      <input type="hidden" name="displayed_evidence_id" value="<?= $escape($selectedEvidenceId ?? '') ?>" data-review-displayed-evidence>
+                      <p><?= $escape($t('Der angezeigte Fall wird auf unbewertet gesetzt. Frühere Bewertungen bleiben im Verlauf erhalten.')) ?></p>
+                      <label><input type="checkbox" name="confirm_reset" value="1" required> <?= $escape($t('Die Bewertung dieses Falls zurücksetzen.')) ?></label>
+                      <button class="review-button review-button-discard" type="submit"><?= $escape($t('Bewertung zurücksetzen')) ?></button>
+                    </form>
+                  </details>
+                <?php endif; ?>
               </aside>
               </details>
             </div>
@@ -350,8 +364,7 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
     <?php if ($finding !== null || $reviewBackAvailable): ?>
       <section class="review-action-dock" aria-label="<?= $escape($t('Entscheidung für den angezeigten Fall')) ?>" data-review-dock>
         <div class="review-dock-inner">
-          <div class="review-dock-case"><strong title="<?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?>"><?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?></strong><span><?= $escape($t('Zurück setzt den vorherigen Fall wieder auf unbewertet.')) ?></span>
-          </div>
+          <div class="review-dock-case"><strong title="<?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?>"><?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?></strong></div>
           <?php if ($finding !== null && $view->claims !== []): ?>
             <fieldset class="review-claims" data-review-claims>
               <legend><?= $escape($t('Befunde übernehmen')) ?> <span class="review-claim-counter"><output data-review-claim-count><?= $reviewSelectedCount ?>/<?= count($reviewClaimRows) ?></output> <?= $escape($t('ausgewählt')) ?></span> <span class="review-claim-more" data-review-claim-more hidden>↓ <?= $escape($t('Weitere Befunde')) ?></span></legend>
@@ -393,7 +406,7 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
               <?php if ($canOpenPoc): ?><a class="review-button review-key-poc" data-shortcut-action="review.poc" href="<?= $escape($pocUrl) ?>" target="_blank" rel="noopener noreferrer" data-review-poc-open><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></a><?php else: ?><button class="review-button review-key-poc" data-shortcut-action="review.poc" type="button" disabled><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></button><?php endif; ?>
               <button class="review-button review-key-skip" data-shortcut-action="review.skip" type="submit" form="review-skip-form" data-review-skip<?= $finding === null ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.skip" hidden>Enter</kbd><span><?= $escape($t('Überspringen')) ?></span></button>
               <button class="review-button review-button-fixed review-key-fixed" data-shortcut-action="review.fixed" type="submit" form="review-assessment-form" name="assessment" value="fixed" data-review-fixed<?= !$canAssess ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.fixed" hidden>←</kbd><span>Not vulnerable</span></button>
-              <button class="review-button review-key-back" data-shortcut-action="review.back" type="submit" form="review-back-form" data-review-back<?= !$reviewBackAvailable ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.back" hidden>↓</kbd><span><?= $escape($t('Zurück & Reset')) ?></span></button>
+              <button class="review-button review-key-back" data-shortcut-action="review.back" type="submit" form="review-back-form" title="<?= $escape($t('Vorherigen Fall ansehen')) ?>" data-review-back<?= !$reviewBackAvailable ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.back" aria-hidden="true" hidden>↓</kbd><span><?= $escape($t('Zurück')) ?></span></button>
               <button class="review-button review-button-primary review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span>Vulnerable</span><kbd data-shortcut-hint="review.confirmed" hidden>→</kbd></button>
             </div>
           </div>

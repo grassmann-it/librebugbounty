@@ -44,6 +44,8 @@ final class StudioDeleteTest extends DatabaseTestCase
         $xpath = $this->xpath($response->getContent());
         $form = '//details[@data-studio-delete-section]//form[@data-studio-delete]';
         self::assertSame(1, $xpath->query($form)->length);
+        self::assertSame(1, $xpath->query($form.'/ancestor::section[@aria-labelledby="studio-danger-title" and parent::main and not(following-sibling::*)]')->length);
+        self::assertSame(0, $xpath->query('//*[@id="entscheidung"]//form[@data-studio-delete]')->length);
         self::assertSame('/findings/'.$finding->getId().'/delete', $xpath->evaluate('string('.$form.'/@action)'));
         self::assertSame('post', $xpath->evaluate('string('.$form.'/@method)'));
         self::assertSame(0, $xpath->query($form.'//input[@name="surface"]')->length);
@@ -51,6 +53,24 @@ final class StudioDeleteTest extends DatabaseTestCase
         self::assertSame(1, $xpath->query($form.'//input[@type="checkbox" and @name="confirm_delete" and @value="1" and @required]')->length);
         self::assertSame(0, $xpath->query($form.'//input[@name="confirm_delete" and @checked]')->length);
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function testJumpLinksFollowTheOrderOfTheirSections(): void
+    {
+        $finding = $this->finding('section-order');
+        $xpath = $this->xpath($this->request('/findings/'.$finding->getId())->getContent());
+        $anchors = [];
+        foreach ($xpath->query('//nav[@class="studio-detail-sections"]/a/@href') as $link) {
+            $anchors[] = substr($link->nodeValue, 1);
+        }
+        self::assertContains('entscheidung', $anchors);
+        self::assertContains('vergleich', $anchors);
+        $targetQuery = implode(' or ', array_map(static fn (string $id): string => '@id="'.$id.'"', $anchors));
+        $sections = [];
+        foreach ($xpath->query('//main//*['.$targetQuery.']/@id') as $id) {
+            $sections[] = $id->nodeValue;
+        }
+        self::assertSame($sections, $anchors);
     }
 
     public function testMissingOrInvalidConfirmationPreservesTheEntireCaseAndItsFiles(): void

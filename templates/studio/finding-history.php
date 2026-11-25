@@ -20,7 +20,7 @@ use App\Value\FindingReadLabels;
                   <li class="studio-record"<?= $resetId !== null ? ' data-cancelled-assessment="'.$escape($entry->getId()).'"' : '' ?>>
                     <div class="studio-record-heading"><strong><?= $escape($t(FindingReadLabels::assessment($entry->getAssessment(), $entry->getDiscardReason()))) ?></strong><span><?= $escape($formatTime($entry->getAssessedAt())) ?></span></div>
                     <?php if ($reset !== null): ?>
-                      <p class="studio-detail-hint"><a href="#assessment-reset-<?= $escape($resetId) ?>"><?= $escape($t('Durch Zurück aufgehoben am {date}', ['date' => $formatTime($reset->getResetAt())])) ?></a> · <?= $escape($t('Nur Historie, keine wirksame Bewertung.')) ?></p>
+                      <p class="studio-detail-hint"><a href="#assessment-reset-<?= $escape($resetId) ?>"><?= $escape($t('Durch Zurücksetzen aufgehoben am {date}', ['date' => $formatTime($reset->getResetAt())])) ?></a> · <?= $escape($t('Nur Historie, keine wirksame Bewertung.')) ?></p>
                     <?php endif; ?>
                     <p class="studio-detail-hint"><?= $escape($t('Herkunft')) ?>: <?= $escape($entry->getSource() === 'manual' ? $t('Manuell') : $entry->getSource()) ?></p>
                     <dl class="studio-record-data">
@@ -38,7 +38,7 @@ use App\Value\FindingReadLabels;
             <?php if ($view->reviewResets !== []): ?>
               <section aria-labelledby="studio-reset-history-title">
                 <h2 id="studio-reset-history-title"><?= $escape($t('Zurückgesetzte Bewertungen')) ?></h2>
-                <p class="studio-detail-hint"><?= $escape($t('Zurück im Review setzt den Fall auf unbewertet. Frühere Bewertungen bleiben zur Nachvollziehbarkeit erhalten.')) ?></p>
+                <p class="studio-detail-hint"><?= $escape($t('Beim Zurücksetzen wird der Fall auf unbewertet gesetzt. Frühere Bewertungen bleiben im Verlauf erhalten.')) ?></p>
                 <ol class="studio-record-list">
                   <?php foreach ($view->reviewResets as $reset): ?>
                     <?php $previousState = $reset->getPreviousState(); ?>

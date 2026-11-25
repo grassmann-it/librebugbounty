@@ -116,11 +116,11 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
 
       <nav class="studio-detail-sections" aria-label="<?= $escape($t('Bereiche dieses Falls')) ?>">
         <a href="#beleg"><?= $escape($t('Beleg')) ?></a>
-        <a href="#vergleich"><?= $escape($t('Bildvergleich')) ?></a>
+        <a href="#entscheidung"><?= $escape($t('Entscheidung')) ?></a>
         <a href="#nachverfolgung"><?= $escape($t('Nachverfolgung')) ?></a>
         <a href="#kontakte"><?= $escape($t('Kontaktvorschläge')) ?></a>
         <a href="#meldung"><?= $escape($t('Meldung & Verlauf')) ?></a>
-        <a href="#entscheidung"><?= $escape($t('Entscheidung')) ?></a>
+        <a href="#vergleich"><?= $escape($t('Bildvergleich')) ?></a>
         <a href="#verlauf" data-open-history><?= $escape($t('Verlauf')) ?> <span><?= $escape($formatNumber(count($view->assessments) + count($view->screenshotJobs) + count($view->runs))) ?></span></a>
       </nav>
 
@@ -383,22 +383,6 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
               </div>
             </section>
           <?php endif; ?>
-          <section class="studio-inspector-section" aria-labelledby="studio-maintenance-title">
-            <h2 id="studio-maintenance-title"><?= $escape($t('Fallverwaltung')) ?></h2>
-            <details class="studio-detail-fold studio-delete" data-studio-delete-section>
-              <summary><?= $escape($t('Fall endgültig löschen')) ?></summary>
-              <p class="studio-detail-hint"><?= $escape($t('Domainsperren und das Sperrprotokoll bleiben auch nach dem Löschen erhalten.')) ?></p>
-              <p class="studio-detail-hint"><?= $escape($t('Dieser Fall, seine Bewertungen, technischen Beobachtungen, Screenshot-Aufträge und Belege werden dauerhaft entfernt.')) ?></p>
-              <form method="post" action="<?= $escape($findingPath) ?>/delete" data-studio-delete>
-                <?= $returnField ?>
-                <label class="studio-delete-confirmation" for="studio-delete-confirmation">
-                  <input id="studio-delete-confirmation" type="checkbox" name="confirm_delete" value="1" required>
-                  <span><?= $escape($t('Diesen Fall und sämtliche Belege endgültig löschen.')) ?></span>
-                </label>
-                <button class="studio-detail-button studio-detail-button-danger" type="submit"><?= $escape($t('Endgültig löschen')) ?></button>
-              </form>
-            </details>
-          </section>
         </aside>
       </div>
 
@@ -407,6 +391,22 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
       <?php require __DIR__.'/comparison.php'; ?>
 
       <?php require __DIR__.'/finding-history.php'; ?>
+      <section class="studio-danger-zone" aria-labelledby="studio-danger-title">
+        <h2 id="studio-danger-title"><?= $escape($t('Gefahrenbereich')) ?></h2>
+        <details class="studio-detail-fold studio-delete" data-studio-delete-section>
+          <summary><?= $escape($t('Fall endgültig löschen')) ?></summary>
+          <p class="studio-detail-hint"><?= $escape($t('Dieser Fall, seine Bewertungen, technischen Beobachtungen, Screenshot-Aufträge und Belege werden dauerhaft entfernt.')) ?></p>
+          <p class="studio-detail-hint"><?= $escape($t('Domainsperren und das Sperrprotokoll bleiben auch nach dem Löschen erhalten.')) ?></p>
+          <form method="post" action="<?= $escape($findingPath) ?>/delete" data-studio-delete autocomplete="off">
+            <?= $returnField ?>
+            <label class="studio-delete-confirmation" for="studio-delete-confirmation">
+              <input id="studio-delete-confirmation" type="checkbox" name="confirm_delete" value="1" required>
+              <span><?= $escape($t('Diesen Fall und sämtliche Belege endgültig löschen.')) ?></span>
+            </label>
+            <button class="studio-detail-button studio-detail-button-danger" type="submit"><?= $escape($t('Endgültig löschen')) ?></button>
+          </form>
+        </details>
+      </section>
     </main>
 
     <?php $activeWorkspace = 'finding'; require __DIR__.'/navigation.php'; ?>

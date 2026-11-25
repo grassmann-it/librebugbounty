@@ -567,7 +567,7 @@ final class ReviewQueueService
         return $candidates.' AND '.FindingWorkPolicy::pursuitActiveSql($connection).' AND '.ReviewDispositionService::activeSql($connection);
     }
 
-    /** Back explicitly clears the target judgment, including an older judgment. */
+    /** Explicitly clear the target judgment, including older assessment history. */
     public function resetForReview(string $id, string $expectedFingerprint, ?string $evidenceId): string
     {
         $connection = $this->entityManager->getConnection();
@@ -578,7 +578,7 @@ final class ReviewQueueService
         try {
             if ($connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$id]) !== 1
                 || !hash_equals($this->fingerprint($id), $expectedFingerprint)) {
-                throw new \UnexpectedValueException('Der vorherige Fall hat sich inzwischen geändert. Seine Bewertung wurde nicht zurückgesetzt.');
+                throw new \UnexpectedValueException('Der Fall hat sich inzwischen geändert. Seine Bewertung wurde nicht zurückgesetzt.');
             }
             $previous = $connection->fetchAssociative('SELECT manual_assessment, discard_reason, assessed_at, status, review_state FROM finding WHERE id = ?', [$id]);
             $finding = $this->findings->getFindingOrFail($id);

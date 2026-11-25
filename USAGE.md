@@ -389,7 +389,8 @@ technical errors, or cases without a technical observation.
 | **Vulnerable** / right arrow | A manual **Confirmed** assessment |
 | **Not vulnerable** / left arrow | A manual **Fixed** assessment |
 | **Skip** / Enter or number-pad Enter | No assessment change; the case remains open for a later round |
-| **Back** / down arrow | Returns to the previous case in this review round and resets its assessment to **Unassessed** |
+| **Back** / down arrow | Opens the previous case in this review round and preserves its assessment |
+| **Reset assessment** | Sets the displayed previous case to **Unassessed** after confirmation |
 | **Open PoC** / up arrow | Opens the stored URL in another tab; the review remains on the same case |
 | **Discard case** | Preserves the case in the archive and removes it from normal review |
 
@@ -462,25 +463,25 @@ further assessments and offers a reload before continuing.
 
 The shortcuts work when focus is outside editable fields and other controls.
 Enter still activates a deliberately focused button or link normally. Holding
-a key does not repeatedly assess, skip, reset, or open tabs.
+a key does not repeatedly assess, skip, go back, or open tabs.
 On touch devices, the dedicated gesture strip supports the same left/right
 decisions; the screenshot itself supports panning and zooming. Without JavaScript,
 Review uses the conventional layout and normal form navigation with the same
 save and reset checks.
 
 Back follows the review round one case at a time, including skipped cases, and
-can be used repeatedly. Each returned case becomes unassessed; it does not regain
-an older judgment. Notes, contact records, screenshots, and technical observations
-remain available. Previous judgments stay visible in history with their reset
-record, but cancelled judgments no longer count as effective assessment events
-or export evidence bases. Ordinary browser history navigation does not reset data.
+can be used repeatedly. To clear a previous case's assessment, go back to that
+case and open **Details & options → Reset assessment**. Check the confirmation
+and submit the form. Notes, contact records, screenshots, and technical observations
+remain available. Cancelled assessments appear in history with their reset record
+and are excluded from effective assessment events and export evidence bases.
 Reset cases remain available in the general review queue until assessed again,
 even when their last technical observation had a conclusive result. A narrower
 review-reason filter can still exclude them.
 
 The round survives page reloads while its browser session remains available.
-Opening a fresh review round starts a new return history. If a case has changed
-since the recorded action, Back reports a conflict instead of replacing that change.
+Opening a fresh review round starts a new return history. A reset applies only to
+the displayed version of the case. If it has changed, Review asks you to check it again.
 Each browser session keeps up to 20 review rounds with the latest 200 steps per
 round; the review displays a notice when older steps have been dropped.
 If the previous case has been deleted, Back removes that unavailable step and
@@ -615,7 +616,7 @@ or changes the judgment. A visual layout change alone does not prove a fix.
 | Mark contacted | Records contact that already happened; sends no message |
 | Mark sent | Records an owner report that already happened; sends no message |
 | Discard | Keeps the case and evidence in the archive |
-| Permanently delete | Removes the case and its assessments, observations, jobs, and evidence |
+| Permanently delete | In the **Danger zone** at the end of the page, confirm removal of the case and its assessments, observations, jobs, and evidence |
 
 Contact and sent timestamps are currently separate records. A sent marker does
 not imply a contact marker, and only Contacted appears in the dashboard's
@@ -693,7 +694,7 @@ expandable table. The calendar and chart links open the matching cases.
   unavailable.
 - **Contacted** uses the stored contact-marker timestamp.
 - **Fixed** uses the first effective manual Fixed assessment for each case.
-  Assessments cancelled by Review Back remain in history and are excluded.
+  Assessments cancelled by a reset remain in history and are excluded.
 
 Dates are grouped in the Europe/Berlin time zone. A case is counted at most once
 per event type. Longer periods can be grouped into weeks or months to keep the

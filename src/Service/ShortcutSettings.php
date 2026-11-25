@@ -27,7 +27,7 @@ final class ShortcutSettings
         'review.fixed' => 'Als behoben bewerten',
         'review.confirmed' => 'Als verwundbar bewerten',
         'review.skip' => 'Überspringen',
-        'review.back' => 'Zurück & Reset',
+        'review.back' => 'Vorherigen Fall ansehen',
         'review.poc' => 'PoC öffnen',
         'review.focus' => 'Fokusmodus',
         'review.menu' => 'Fokus-Menü',

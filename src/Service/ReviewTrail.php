@@ -85,8 +85,15 @@ final class ReviewTrail
 
     public function back(SessionInterface $session, array $trail, array $card): array
     {
-        unset($trail['queue_generation']);
         array_pop($trail['entries']);
+        $card['explicit'] = true;
+        $card['revisited'] = true;
+        return $this->replaceCurrent($session, $trail, $card);
+    }
+
+    public function replaceCurrent(SessionInterface $session, array $trail, array $card): array
+    {
+        unset($trail['queue_generation']);
         $trail['current'] = $card;
         ++$trail['version'];
         $this->save($session, $trail);

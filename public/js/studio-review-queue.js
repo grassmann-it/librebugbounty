@@ -264,6 +264,7 @@
       const data = new FormData(form);
       native = true; clearTimeout(timer); discardCards(); renderStatus();
       if (!dirty) return data;
+      if (form.matches('[data-review-reset-form]')) throw new Error('Reload before resetting a review assessment');
       await drain();
       // Skip/Back still use their audited native trail. Refresh only their
       // navigation credentials; user-selected claims/evidence stay captured.

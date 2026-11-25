@@ -93,9 +93,12 @@
 .studio-technical-actions .studio-detail-button { width: 100%; }
 .studio-technical-actions .studio-detail-hint { margin: 8px 0 0; }
 .studio-discard { padding-top: 7px; border-top: 1px solid #353d49; }
-.studio-delete > summary { color: #e1a9ae; }
+.studio-danger-zone { width: min(calc(100% - 32px), 1660px); margin: 28px auto; padding: 18px clamp(16px, 3vw, 26px); border: 1px solid #824a52; border-radius: 8px; background: #2b2327; color: #f0b6be; }
+.studio-danger-zone h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.studio-delete { margin-bottom: 0; }
+.studio-delete > summary { color: #e1a9ae; font-size: 13px; }
 .studio-delete > summary:hover { color: #ffc2c7; }
-.studio-inspector .studio-delete-confirmation { display: flex; align-items: flex-start; gap: 9px; margin: 13px 0; line-height: 1.6; }
+.studio-delete-confirmation { display: flex; align-items: flex-start; gap: 9px; margin: 13px 0; font-size: 12px; line-height: 1.6; }
 .studio-delete-confirmation input { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 2px; accent-color: #bc6770; }
 .studio-delete-confirmation span { min-width: 0; overflow-wrap: anywhere; }
 .studio-detail-button-danger { border-color: #824a52; background: #39252b; color: #f0b6be; }

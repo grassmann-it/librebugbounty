@@ -86,11 +86,16 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         [$backPath, $backFields] = $this->fields($current, 'review-back-form');
         $back = $this->request($backPath, 'POST', $backFields);
         self::assertSame(303, $back->getStatusCode());
+        self::assertSame('fixed', $this->assessment($b));
+        self::assertCount(0, $this->rows('finding_assessment_cancellation'));
+        $previous = $this->request($back->headers->get('Location'))->getContent();
+        [$resetPath, $resetFields] = $this->fields($previous, 'review-reset-form');
+        self::assertSame(303, $this->request($resetPath, 'POST', $resetFields + ['confirm_reset' => '1'])->getStatusCode());
         self::assertNull($this->assessment($b));
         self::assertNull($this->assessment($c));
-        $trailAfterBack = $this->session->get('studio_review_trails');
+        $trailAfterReset = $this->session->get('studio_review_trails');
         self::assertTrue($this->json($this->queued($b, $second))['replayed']);
-        self::assertSame($trailAfterBack, $this->session->get('studio_review_trails'));
+        self::assertSame($trailAfterReset, $this->session->get('studio_review_trails'));
         self::assertNull($this->assessment($b));
         self::assertCount(2, $this->rows('finding_assessment'));
         self::assertCount(1, $this->rows('finding_assessment_cancellation'));
