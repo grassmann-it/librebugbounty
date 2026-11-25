@@ -50,6 +50,14 @@ async function main() {
         assert.equal(await page.locator('[data-error-count=all]').textContent(), '4');
         assert.equal(await page.locator('[data-error-count=missing]').textContent(), '2');
         assert.equal(await page.locator('#untrusted, #error-markup').count(), 0);
+        const group = page.locator('[data-error-cause=other]');
+        assert.equal(await group.locator('[data-error-group-count]').textContent(), '1');
+        await group.locator(':scope > summary').click();
+        await page.locator('[data-error-case] > summary').click();
+        const log = page.locator('[data-problem-kind=screenshot] [data-error-log]');
+        assert.equal(await log.locator('pre').isVisible(), false);
+        await log.locator('summary').click();
+        assert.equal(await log.locator('pre').isVisible(), true);
         await Promise.all([page.waitForNavigation(), page.locator('[data-error-detail]').click()]);
         assert.ok((await page.locator('.studio-detail-back').getAttribute('href')).startsWith('/errors?'));
         assert.equal(await page.locator('[data-comparison-side=before]').getAttribute('data-evidence-id'), fixture.images.basis);

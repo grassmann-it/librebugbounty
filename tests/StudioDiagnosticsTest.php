@@ -7,6 +7,7 @@ use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
 use App\Service\EvidenceStorageInterface;
 use App\Service\FindingDetailService;
+use App\Service\FindingProblemCauseNormalizer;
 use App\Service\FindingProblemService;
 use App\Service\ScreenshotComparisonService;
 use App\Service\StoredImageInspector;
@@ -146,6 +147,13 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         $xpath = $this->xpath($response);
         self::assertSame(4, $xpath->query('//*[@data-error-case]')->length);
+        self::assertSame('2', $xpath->evaluate('string(//*[@data-error-cause="other"]/summary/*[@data-error-group-count])'));
+        self::assertSame('2', $xpath->evaluate('string(//*[@data-error-cause="missing-image"]/summary/*[@data-error-group-count])'));
+        self::assertSame(0, $xpath->query('//*[@data-error-cause or @data-error-case or @data-error-log][@open]')->length);
+        self::assertSame(3, $xpath->query('//*[@data-error-log]//pre')->length);
+        self::assertSame(0, $xpath->query('//pre[not(ancestor::details[@data-error-log])]')->length);
+        self::assertStringContainsString('failure 3 <b id="error-markup">literal</b>', $xpath->evaluate('string(//*[@data-error-log]//pre[contains(., "failure 3")])'));
+        self::assertSame(1, $xpath->query('//*[@data-error-cause="missing-image"]//form[@data-recovery-filtered]')->length);
         self::assertSame(0, $xpath->query('//*[@id="error-markup" or @id="untrusted"]')->length);
         self::assertSame(3, $xpath->query('//form[@method="post"]')->length);
         self::assertSame(0, $xpath->query('//img')->length);
@@ -165,7 +173,7 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
             $copy = $this->entityManager->find(Finding::class, $this->fixture['technical']);
             $new = (new Finding())->setDomain($copy->getDomain())->setTitle('Pagination '.$i)->setType('stored-case')->setUrl('https://diagnostics.invalid/page-'.$i);
             $this->entityManager->persist($new);
-            $this->entityManager->persist((new \App\Entity\RetestRun())->setFinding($new)->setResult('error'));
+            $this->entityManager->persist((new \App\Entity\RetestRun())->setFinding($new)->setResult('error')->setErrorMessage('page.goto: Timeout 45000ms exceeded.'));
         }
         $this->entityManager->flush();
         $first = $service->get(['pageSize' => '10']);
@@ -175,12 +183,42 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         self::assertCount(6, $second['rows']);
         self::assertSame([], array_values(array_intersect(array_column($first['rows'], 'id'), array_column($second['rows'], 'id'))));
         self::assertSame(2, $service->get(['page' => '999'])['page']);
+        self::assertSame(12, $first['groups']['timeout']['count']);
+        self::assertCount(12, array_merge($first['groups']['timeout']['rows'], $second['groups']['timeout']['rows']));
+        self::assertSame(2, $first['groups']['missing-image']['count']);
+        $overview = $this->xpath($this->request('/errors?pageSize=10'));
+        $groupUrl = $overview->evaluate('string(//*[@data-error-cause="timeout"]//a[@data-error-cause-filter]/@href)');
+        self::assertStringContainsString('cause=timeout', $groupUrl);
+        $group = $this->xpath($this->request($groupUrl));
+        self::assertSame(1, $group->query('//*[@data-error-cause and @open]')->length);
+        self::assertSame(10, $group->query('//*[@data-error-cause="timeout"]//*[@data-error-case]')->length);
+        $next = $group->evaluate('string(//a[@data-page="next"]/@href)');
+        $secondPage = $this->xpath($this->request($next));
+        self::assertSame(2, $secondPage->query('//*[@data-error-cause="timeout"]//*[@data-error-case]')->length);
+        self::assertSame(1, $secondPage->query('//*[@data-error-cause]')->length);
+    }
+
+    public function testOneCaseWithDifferentCausesAppearsInBothGroups(): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $id = $this->fixture['affected'];
+        $connection->executeStatement('UPDATE screenshot_job SET error_message = ? WHERE finding_id = ? AND status = ?', ['Screenshot was black.', $id, 'failed']);
+        $connection->executeStatement('UPDATE retest_run SET error_message = NULL, http_status = 403 WHERE finding_id = ?', [$id]);
+        $before = $this->snapshot();
+
+        $xpath = $this->xpath($this->request('/errors?q=fixture'));
+        self::assertSame('1 betroffene Fälle', $xpath->evaluate('string(//*[@data-error-total])'));
+        self::assertSame(1, $xpath->query('//*[@data-error-cause="empty-screenshot"]//*[@data-error-case="'.$id.'"]//*[@data-problem-kind="screenshot"]')->length);
+        self::assertSame(1, $xpath->query('//*[@data-error-cause="http-status"]//*[@data-error-case="'.$id.'"]//*[@data-problem-kind="technical"]')->length);
+        self::assertSame(1, $xpath->query('//*[@data-error-cause="http-status"]//p[.="HTTP 403"]')->length);
+        self::assertSame(0, $xpath->query('//*[@data-error-cause="http-status"]//*[@data-error-log]')->length);
+        self::assertSame($before, $this->snapshot());
     }
 
     public function testMalformedFiltersAndPostRequestsCannotTriggerWork(): void
     {
         $before = $this->snapshot();
-        foreach (['kind=unknown', 'kind[]=missing', 'page=-1', 'pageSize=all', 'q[]=x'] as $query) self::assertSame(400, $this->request('/errors?'.$query)->getStatusCode());
+        foreach (['kind=unknown', 'kind[]=missing', 'page=-1', 'pageSize=all', 'q[]=x', 'cause=unknown', 'cause[]=timeout'] as $query) self::assertSame(400, $this->request('/errors?'.$query)->getStatusCode());
         self::assertSame(405, $this->request('/errors', 'POST')->getStatusCode());
         self::assertSame($before, $this->snapshot());
     }
@@ -213,7 +251,7 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         $storage = $this->createMock(EvidenceStorageInterface::class);
         $storage->expects(self::never())->method('exists');
         $storage->expects(self::never())->method('read');
-        $service = new FindingProblemService($this->entityManager->getConnection(), new StoredImageInspector($storage), self::getContainer()->get(SettingsService::class));
+        $service = new FindingProblemService($this->entityManager->getConnection(), new StoredImageInspector($storage), self::getContainer()->get(SettingsService::class), new FindingProblemCauseNormalizer());
         self::getContainer()->set(FindingProblemService::class, $service);
         self::assertSame(['screenshot' => 1, 'technical' => 2], $service->currentCounts());
         $xpath = $this->xpath($this->request('/status'));
@@ -224,12 +262,13 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
 
     public function testDetailPreservesSafeErrorListReturnContext(): void
     {
-        $xpath = $this->xpath($this->request('/errors?kind=technical&q=fixture'));
+        $xpath = $this->xpath($this->request('/errors?kind=technical&q=fixture&cause=other'));
         $link = $xpath->evaluate('string(//a[@data-error-detail]/@href)');
         self::assertNotSame('', $link);
         $detail = $this->xpath($this->request($link));
         self::assertStringContainsString('Zur Fehlerübersicht', $detail->evaluate('string(//a[contains(@class,"studio-detail-back")])'));
         self::assertStringStartsWith('/errors?', $detail->evaluate('string(//a[contains(@class,"studio-detail-back")]/@href)'));
+        self::assertStringContainsString('cause=other', $detail->evaluate('string(//a[contains(@class,"studio-detail-back")]/@href)'));
         $unsafe = $this->xpath($this->request('/findings/'.$this->fixture['affected'].'?'.http_build_query(['return_to' => '//outside.invalid/errors'])));
         self::assertSame('/findings', $unsafe->evaluate('string(//a[contains(@class,"studio-detail-back")]/@href)'));
     }

@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Value\FindingProblemCause;
 use Doctrine\DBAL\Connection;
 
 /** One read-only row per case, independently of its number of historical jobs. */
@@ -13,6 +14,7 @@ final class FindingProblemService
         private readonly Connection $connection,
         private readonly StoredImageInspector $images,
         private readonly SettingsService $settings,
+        private readonly FindingProblemCauseNormalizer $normalizer,
     ) {
     }
 
@@ -35,10 +37,10 @@ final class FindingProblemService
         return ['screenshot' => (int) $row['screenshot'], 'technical' => (int) $row['technical']];
     }
 
-    /** @param array<string, mixed> $query @return array{kind: string, q: string, page: int, pageSize: int} */
+    /** @param array<string, mixed> $query @return array{kind: string, q: string, page: int, pageSize: int, cause?: string} */
     public function parse(array $query): array
     {
-        foreach (['kind', 'q', 'page', 'pageSize'] as $key) {
+        foreach (['kind', 'q', 'page', 'pageSize', 'cause'] as $key) {
             if (array_key_exists($key, $query) && !is_string($query[$key])) {
                 throw new \InvalidArgumentException('Filterangaben müssen einzelne Textwerte sein.');
             }
@@ -46,10 +48,13 @@ final class FindingProblemService
         $kind = trim($query['kind'] ?? 'all');
         $page = filter_var($query['page'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $size = $query['pageSize'] ?? (string) $this->settings->getInventoryPageSize();
-        if (!in_array($kind, self::KINDS, true) || $page === false || !in_array($size, ['10', '25', '50', '100'], true)) {
+        $cause = $query['cause'] ?? '';
+        if (!in_array($kind, self::KINDS, true) || $page === false || !in_array($size, ['10', '25', '50', '100'], true)
+            || ($cause !== '' && FindingProblemCause::tryFrom($cause) === null)) {
             throw new \InvalidArgumentException('Ungültiger Fehlerfilter oder ungültige Seite.');
         }
-        return ['kind' => $kind, 'q' => trim($query['q'] ?? ''), 'page' => $page, 'pageSize' => (int) $size];
+        return ['kind' => $kind, 'q' => trim($query['q'] ?? ''), 'page' => $page, 'pageSize' => (int) $size]
+            + ($cause === '' ? [] : ['cause' => $cause]);
     }
 
     /** @param array<string, mixed> $query @return array<string, mixed> */
@@ -59,7 +64,7 @@ final class FindingProblemService
         $allowed = FindingWorkPolicy::checksAllowedSql($this->connection).' AND '.ReviewDispositionService::activeSql($this->connection)
             ." AND f.status NOT IN ('discarded', 'duplicate') AND (f.manual_assessment IS NULL OR f.manual_assessment <> 'discarded')";
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT CASE WHEN '.$allowed.' THEN 1 ELSE 0 END AS recovery_allowed, f.id, f.poc_revision, COALESCE(f.poc_url, f.url) AS url, f.url AS original_url, f.title, f.manual_assessment, f.status, d.hostname, j.status AS job_status, j.error_message AS job_error, COALESCE(j.finished_at, j.started_at, j.requested_at) AS job_at, r.result AS run_result, r.error_message AS run_error, COALESCE(r.finished_at, r.started_at) AS run_at FROM finding f INNER JOIN domain d ON d.id = f.domain_id'.$this->latestJoins()
+            'SELECT CASE WHEN '.$allowed.' THEN 1 ELSE 0 END AS recovery_allowed, f.id, f.poc_revision, COALESCE(f.poc_url, f.url) AS url, f.url AS original_url, f.title, f.manual_assessment, f.status, d.hostname, j.status AS job_status, j.error_message AS job_error, COALESCE(j.finished_at, j.started_at, j.requested_at) AS job_at, r.result AS run_result, r.error_message AS run_error, r.http_status AS run_http_status, COALESCE(r.finished_at, r.started_at) AS run_at FROM finding f INNER JOIN domain d ON d.id = f.domain_id'.$this->latestJoins()
         );
         $byId = [];
         foreach ($rows as $row) {
@@ -77,12 +82,22 @@ final class FindingProblemService
         }
         $counts = array_fill_keys(self::KINDS, 0);
         $selected = [];
+        $causeFilter = $filter['cause'] ?? null;
         foreach ($byId as $row) {
             if ($row['problems'] === []) continue;
             ++$counts['all'];
             foreach (array_keys($row['problems']) as $kind) ++$counts[$kind];
             if ($filter['kind'] !== 'all' && !isset($row['problems'][$filter['kind']])) continue;
             if ($filter['q'] !== '' && !str_contains(mb_strtolower($row['hostname'].' '.$row['url'].' '.$row['original_url'].' '.$row['title']), mb_strtolower($filter['q']))) continue;
+            foreach ($row['problems'] as $kind => $problem) {
+                $cause = match ($kind) {
+                    'missing' => FindingProblemCause::MISSING_IMAGE,
+                    'technical' => $this->normalizer->normalize($problem['message'], $row['run_http_status']),
+                    default => $this->normalizer->normalize($problem['message']),
+                };
+                $row['problems'][$kind]['cause'] = $cause->value;
+            }
+            if ($causeFilter !== null && !in_array($causeFilter, array_column($row['problems'], 'cause'), true)) continue;
             $row['latestAt'] = max(array_column($row['problems'], 'at'));
             $selected[] = $row;
         }
@@ -90,6 +105,39 @@ final class FindingProblemService
         $total = count($selected);
         $pages = max(1, (int) ceil($total / $filter['pageSize']));
         $filter['page'] = min($filter['page'], $pages);
-        return $filter + ['rows' => $paginate ? array_slice($selected, ($filter['page'] - 1) * $filter['pageSize'], $filter['pageSize']) : $selected, 'missingTotal' => count(array_filter($selected, static fn (array $row): bool => isset($row['problems']['missing']))), 'counts' => $counts, 'total' => $total, 'pages' => $pages, 'checkedAt' => new \DateTimeImmutable()];
+        $rows = $paginate ? array_slice($selected, ($filter['page'] - 1) * $filter['pageSize'], $filter['pageSize']) : $selected;
+        return $filter + [
+            'rows' => $rows,
+            'groups' => $this->groupByCause($selected, $rows, $causeFilter),
+            'counts' => $counts,
+            'total' => $total,
+            'pages' => $pages,
+            'checkedAt' => new \DateTimeImmutable(),
+        ];
+    }
+
+    /** Count each case once per cause across the filter, while listing only cases on this page. */
+    private function groupByCause(array $selected, array $rows, ?string $causeFilter): array
+    {
+        $pageIds = array_fill_keys(array_column($rows, 'id'), true);
+        $groups = [];
+        foreach ($selected as $row) {
+            $byCause = [];
+            foreach ($row['problems'] as $kind => $problem) {
+                $cause = $problem['cause'];
+                if ($causeFilter === null || $cause === $causeFilter) {
+                    $byCause[$cause][$kind] = $problem;
+                }
+            }
+            foreach ($byCause as $cause => $problems) {
+                $groups[$cause] ??= ['count' => 0, 'rows' => []];
+                ++$groups[$cause]['count'];
+                if (isset($pageIds[$row['id']])) {
+                    $groups[$cause]['rows'][] = array_replace($row, ['problems' => $problems]);
+                }
+            }
+        }
+        uasort($groups, static fn (array $a, array $b): int => $b['count'] <=> $a['count']);
+        return $groups;
     }
 }
