@@ -115,8 +115,14 @@ use App\Value\FindingReadLabels;
               <?php if ($view->runs === []): ?><p class="studio-detail-hint"><?= $escape($t('Noch keine technische Beobachtung aufgezeichnet.')) ?></p><?php endif; ?>
               <ol class="studio-record-list">
                 <?php foreach ($view->runs as $run): ?>
+                  <?php $transition = $run->getRawResult()['inconclusiveTransition'] ?? null; ?>
                   <li class="studio-record">
                     <div class="studio-record-heading"><strong><?= $escape($t(FindingReadLabels::observation($run->getResult()))) ?></strong><code><?= $escape($run->getId()) ?></code></div>
+                    <?php if (($transition['decision'] ?? null) === 'fixed'): ?>
+                      <p class="studio-detail-hint"><?= $escape($t('Nach uneindeutigem Retest automatisch als behoben eingestuft.')) ?> · <?= $escape($t('Manuelle Prüfung bis {date}', ['date' => $storedTime($transition['reviewDueAt'])])) ?></p>
+                    <?php elseif (($transition['decision'] ?? null) === 'manual_review'): ?>
+                      <p class="studio-detail-hint"><?= $escape($t('Uneindeutiger Retest nach manueller Bestätigung. Das bisherige Urteil bleibt bis zur manuellen Prüfung bestehen.')) ?></p>
+                    <?php endif; ?>
                     <dl class="studio-record-data"><dt><?= $escape($t('Modus')) ?></dt><dd><?= $escape($run->getMode()) ?></dd><dt><?= $escape($t('Begonnen')) ?></dt><dd><?= $escape($formatTime($run->getStartedAt())) ?></dd><dt><?= $escape($t('Abgeschlossen')) ?></dt><dd><?= $escape($formatTime($run->getFinishedAt())) ?></dd><dt>HTTP</dt><dd><?= $escape($run->getHttpStatus() !== null ? (string) $run->getHttpStatus() : $t('Nicht aufgezeichnet')) ?></dd></dl>
                     <?php if ($run->getFinalUrl() !== null): ?><p class="studio-detail-hint"><?= $escape($t('Letzte URL')) ?>: <code><?= $escape($run->getFinalUrl()) ?></code></p><?php endif; ?>
                     <?php if ($run->getObservedEvidence() !== null): ?><pre><?= $escape($run->getObservedEvidence()) ?></pre><?php endif; ?>

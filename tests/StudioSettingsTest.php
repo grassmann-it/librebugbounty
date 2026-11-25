@@ -55,12 +55,34 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame(5, $xpath->query('//fieldset/legend')->length);
             self::assertSame(SettingsService::DEFAULTS['recheck.interval_days'], $xpath->evaluate('string(//input[@name="recheck_interval_days"]/@value)'));
             self::assertSame(SettingsService::DEFAULTS['recheck.error_backoff_days'], $xpath->evaluate('string(//input[@name="recheck_error_backoff_days"]/@value)'));
+            self::assertSame('14', $xpath->evaluate('string(//input[@name="recheck_fixed_review_days"]/@value)'));
+            self::assertSame('1', $xpath->evaluate('string(//input[@name="recheck_fixed_review_days"]/@min)'));
+            self::assertSame('90', $xpath->evaluate('string(//input[@name="recheck_fixed_review_days"]/@max)'));
             self::assertSame(0, $xpath->query('//*[@data-health-kind or @data-about-release or @data-documentation-links]')->length);
             self::assertSame(1, $xpath->query('//*[@data-restrictions]')->length);
             self::assertSame(0, $xpath->query('//a[starts-with(@href,"/legacy")]')->length);
             self::assertSame(1, $xpath->query('//a[@href="/settings" and @aria-current="page" and contains(concat(" ", normalize-space(@class), " "), " studio-settings-link-active ")]')->length);
         }
         self::assertSame($before, $this->rows());
+    }
+
+    public function testFixedReviewWindowAcceptsBothLimitsAndRejectsInvalidValues(): void
+    {
+        $settings = self::getContainer()->get(SettingsService::class);
+        $core = ['default_payload' => 'FIXTURE', 'review_timeout_ms' => '45000'];
+        self::assertSame(14, $settings->getRecheckFixedReviewDays());
+
+        foreach (['1', '90'] as $days) {
+            $response = $this->request('/settings', 'POST', $core + ['recheck_fixed_review_days' => $days]);
+            self::assertSame(Response::HTTP_FOUND, $response->getStatusCode());
+            self::assertSame((int) $days, $settings->getRecheckFixedReviewDays());
+        }
+        foreach (['0', '91', '3.5', '1e1', ''] as $invalid) {
+            $response = $this->request('/settings', 'POST', $core + ['recheck_fixed_review_days' => $invalid]);
+            self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
+            self::assertStringContainsString('The review window must be a whole number between 1 and 90 days.', $response->getContent());
+            self::assertSame(90, $settings->getRecheckFixedReviewDays());
+        }
     }
 
     public static function aboutLocales(): iterable

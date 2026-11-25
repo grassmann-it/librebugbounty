@@ -18,6 +18,7 @@ final class SettingsService
         'export.screenshot_mode' => 'latest',
         'recheck.interval_days' => '14',
         'recheck.error_backoff_days' => '3',
+        'recheck.fixed_review_days' => '14',
     ];
 
     public function __construct(
@@ -139,6 +140,15 @@ final class SettingsService
     public function getRecheckErrorBackoffDays(): int
     {
         return min(30, max(1, $this->getInt('recheck.error_backoff_days', (int) self::DEFAULTS['recheck.error_backoff_days'])));
+    }
+
+    public function getRecheckFixedReviewDays(): int
+    {
+        $value = trim($this->getString('recheck.fixed_review_days'));
+
+        return ctype_digit($value) && (int) $value >= 1 && (int) $value <= 90
+            ? (int) $value
+            : (int) self::DEFAULTS['recheck.fixed_review_days'];
     }
 
     /** @param list<string> $choices */

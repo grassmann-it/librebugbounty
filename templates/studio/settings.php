@@ -126,6 +126,13 @@
               <div class="studio-settings-unit"><input id="settings-recheck-error-backoff" name="recheck_error_backoff_days" value="<?= $escape($recheckErrorBackoffDays) ?>" inputmode="numeric" pattern="[0-9]+" min="1" max="30" aria-describedby="settings-recheck-error-backoff-hint<?= isset($errors['recheck_error_backoff_days']) ? ' settings-recheck-error-backoff-error' : '' ?>"<?= isset($errors['recheck_error_backoff_days']) ? ' aria-invalid="true"' : '' ?>><span aria-hidden="true"><?= $escape($t('Tage')) ?></span></div>
               <p class="studio-settings-field-hint" id="settings-recheck-error-backoff-hint"><?= $escape($t('Standard sind 3 Tage. Zulässig sind 1 bis 30 Tage.')) ?></p>
               <?php if (isset($errors['recheck_error_backoff_days'])): ?><p class="studio-settings-field-error" id="settings-recheck-error-backoff-error"><?= $escape($errors['recheck_error_backoff_days']) ?></p><?php endif; ?>
+
+              <label for="settings-recheck-fixed-review"><?= $escape($t('Prüffrist nach automatisch gesetzter Behebung')) ?>
+                <span><?= $escape($t('So lange bleibt ein nach uneindeutigem Retest als behoben eingestufter Fall zur manuellen Prüfung vorgemerkt.')) ?></span>
+              </label>
+              <div class="studio-settings-unit"><input id="settings-recheck-fixed-review" name="recheck_fixed_review_days" type="number" value="<?= $escape($recheckFixedReviewDays) ?>" min="1" max="90" required aria-describedby="settings-recheck-fixed-review-hint<?= isset($errors['recheck_fixed_review_days']) ? ' settings-recheck-fixed-review-error' : '' ?>"<?= isset($errors['recheck_fixed_review_days']) ? ' aria-invalid="true"' : '' ?>><span aria-hidden="true"><?= $escape($t('Tage')) ?></span></div>
+              <p class="studio-settings-field-hint" id="settings-recheck-fixed-review-hint"><?= $escape($t('Standard sind 14 Tage. Zulässig sind 1 bis 90 Tage.')) ?></p>
+              <?php if (isset($errors['recheck_fixed_review_days'])): ?><p class="studio-settings-field-error" id="settings-recheck-fixed-review-error"><?= $escape($errors['recheck_fixed_review_days']) ?></p><?php endif; ?>
               </fieldset>
 
               <fieldset class="studio-settings-group">

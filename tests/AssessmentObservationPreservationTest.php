@@ -37,7 +37,7 @@ final class AssessmentObservationPreservationTest extends DatabaseTestCase
     }
 
     #[DataProvider('decisionsAndObservations')]
-    public function testNewObservationKeepsDecisionContactNotesAndEvidence(string $decision, string $result): void
+    public function testNewObservationKeepsDecisionHistoryContactNotesAndEvidence(string $decision, string $result): void
     {
         $finding = $this->finding();
         $storage = self::getContainer()->get(EvidenceStorageInterface::class);
@@ -59,7 +59,18 @@ final class AssessmentObservationPreservationTest extends DatabaseTestCase
         $this->entityManager->clear();
         $loaded = $this->entityManager->find(Finding::class, $finding->getId());
 
-        self::assertSame($before, $this->assessmentSnapshot($loaded));
+        if ($result === 'inconclusive' && in_array($decision, ['confirmed', 'legacy-confirmed'], true)) {
+            // These confirmations had no preceding inconclusive observation.
+            $expected = array_replace($before, ['fixed', null, null, null, null]);
+            self::assertNotNull($loaded->getFixedReviewDueAt());
+            self::assertSame($before[0], $run->getRawResult()['inconclusiveTransition']['previousStatus']);
+            self::assertSame($before[1], $run->getRawResult()['inconclusiveTransition']['previousReviewState']);
+            self::assertSame($before[2], $run->getRawResult()['inconclusiveTransition']['previousManualAssessment']);
+            self::assertSame($before[4], $run->getRawResult()['inconclusiveTransition']['previousAssessedAt']);
+        } else {
+            $expected = $before;
+        }
+        self::assertSame($expected, $this->assessmentSnapshot($loaded));
         self::assertSame($historyCount, $this->entityManager->getRepository(FindingAssessment::class)->count(['finding' => $loaded]));
         self::assertNotNull($loaded->getLastRetestedAt());
         self::assertNotNull($this->entityManager->find(RetestRun::class, $run->getId()));

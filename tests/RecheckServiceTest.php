@@ -140,6 +140,25 @@ final class RecheckServiceTest extends UnitTestCase
         self::assertNull($manualChecking->getNextDueAt(), 'A finding currently in manual checking pauses its recheck slot.');
     }
 
+    public function testInconclusiveRecheckOfVerifiedFindingSetsFixedAndLeavesTheAutomaticSchedule(): void
+    {
+        $repos = $this->createRepositories();
+        $entityManager = $this->createEntityManagerMock();
+        $this->wirePersistCallbacks($entityManager, $repos['domains'], $repos['evidence'], $repos['findings'], $repos['retestRuns']);
+        $this->wireClaimConnection($entityManager, $repos);
+        $finding = $this->dueFinding($entityManager, 'review.example', '-1 day', 'verified');
+        $client = $this->createMock(BrowserRetestClientInterface::class);
+        $client->expects(self::once())->method('retest')->willReturn(new RetestResultData(RetestResult::INCONCLUSIVE));
+        $service = $this->createService($entityManager, $repos, $client);
+
+        self::assertSame(RetestResult::INCONCLUSIVE, $service->processNext());
+        self::assertSame('fixed', $finding->getStatus());
+        self::assertNotNull($finding->getFixedReviewDueAt());
+        self::assertNull($finding->getNextDueAt());
+        self::assertSame([$finding], $this->queuedScreenshots);
+        self::assertNull($service->processNext());
+    }
+
     public function testProtectedAssessmentIsSkippedWithoutBrowserWork(): void
     {
         $repos = $this->createRepositories();

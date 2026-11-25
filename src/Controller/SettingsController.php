@@ -48,6 +48,7 @@ final class SettingsController
             exportScreenshotMode: $this->settings->getExportScreenshotMode(),
             recheckIntervalDays: (string) $this->settings->getRecheckIntervalDays(),
             recheckErrorBackoffDays: (string) $this->settings->getRecheckErrorBackoffDays(),
+            recheckFixedReviewDays: (string) $this->settings->getRecheckFixedReviewDays(),
             errors: [],
             message: $request->query->getString('message') ?: null,
         );
@@ -79,6 +80,7 @@ final class SettingsController
             'export_screenshot_mode' => $this->settings->getExportScreenshotMode(),
             'recheck_interval_days' => (string) $this->settings->getRecheckIntervalDays(),
             'recheck_error_backoff_days' => (string) $this->settings->getRecheckErrorBackoffDays(),
+            'recheck_fixed_review_days' => (string) $this->settings->getRecheckFixedReviewDays(),
         ];
         if (!is_string($parameters['default_payload'] ?? null)
             || !is_string($parameters['review_timeout_ms'] ?? null)
@@ -103,6 +105,7 @@ final class SettingsController
         $exportScreenshotMode = $optional['export_screenshot_mode'];
         $recheckIntervalDays = $optional['recheck_interval_days'];
         $recheckErrorBackoffDays = $optional['recheck_error_backoff_days'];
+        $recheckFixedReviewDays = $optional['recheck_fixed_review_days'];
         $errors = [];
         if (array_key_exists('shortcut_bindings', $parameters)) {
             try {
@@ -149,9 +152,12 @@ final class SettingsController
         if ($recheckErrorBackoffDays === '' || !ctype_digit($recheckErrorBackoffDays) || (int) $recheckErrorBackoffDays < 1 || (int) $recheckErrorBackoffDays > 30) {
             $errors['recheck_error_backoff_days'] = $this->i18n->trans('Der Fehler-Backoff muss eine ganze Zahl zwischen 1 und 30 Tagen sein.');
         }
+        if (!ctype_digit($recheckFixedReviewDays) || (int) $recheckFixedReviewDays < 1 || (int) $recheckFixedReviewDays > 90) {
+            $errors['recheck_fixed_review_days'] = $this->i18n->trans('Die Prüffrist muss eine ganze Zahl zwischen 1 und 90 Tagen sein.');
+        }
 
         if ($errors !== []) {
-            return $this->render($request, $defaultPayload, $reviewTimeout, $reviewDecisionDelay, $reviewPreloadCount, $inventoryPageSize, $exportProfile, $exportScreenshotMode, $recheckIntervalDays, $recheckErrorBackoffDays, $errors, null, Response::HTTP_UNPROCESSABLE_ENTITY, $shortcutBindings, $pasteSubmitEnabled);
+            return $this->render($request, $defaultPayload, $reviewTimeout, $reviewDecisionDelay, $reviewPreloadCount, $inventoryPageSize, $exportProfile, $exportScreenshotMode, $recheckIntervalDays, $recheckErrorBackoffDays, $recheckFixedReviewDays, $errors, null, Response::HTTP_UNPROCESSABLE_ENTITY, $shortcutBindings, $pasteSubmitEnabled);
         }
 
         $previousIntervalDays = $this->settings->getRecheckIntervalDays();
@@ -173,6 +179,7 @@ final class SettingsController
             'export_screenshot_mode' => 'export.screenshot_mode',
             'recheck_interval_days' => 'recheck.interval_days',
             'recheck_error_backoff_days' => 'recheck.error_backoff_days',
+            'recheck_fixed_review_days' => 'recheck.fixed_review_days',
         ] as $field => $key) {
             if (array_key_exists($field, $parameters)) {
                 $values[$key] = $optional[$field];
@@ -272,6 +279,7 @@ final class SettingsController
         string $exportScreenshotMode,
         string $recheckIntervalDays,
         string $recheckErrorBackoffDays,
+        string $recheckFixedReviewDays,
         array $errors,
         ?string $message,
         int $status = Response::HTTP_OK,

@@ -135,6 +135,9 @@ final class FindingDetailService
             && ($latestRun?->getResult() === 'inconclusive'
                 || ($assessment === null && $finding->getReviewState() === ReviewState::MANUAL_CHECKING));
         if ($assessment !== null && $this->reviewNotices->available()) { $needsConfirmation = $newerObservation; }
+        if ($finding->getFixedReviewDueAt() !== null) {
+            $needsConfirmation = $finding->getFixedReviewDueAt() > new \DateTimeImmutable();
+        }
         // Preserve explicit corrections and legacy fixed cases while keeping
         // technical activity separate from a stored manual decision.
         $canConfirm = $needsConfirmation || $assessment === 'fixed' || $finding->isDiscarded()

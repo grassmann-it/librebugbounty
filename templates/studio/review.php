@@ -12,6 +12,7 @@ use App\Value\CribrumBadgeCatalog;
 /** @var string $contextToken */
 $detail = $view->detail;
 $finding = $detail?->finding;
+$fixedReviewDueAt = $finding?->getFixedReviewDueAt();
 $state = $detail?->assessmentState;
 $latestRun = $state?->latestRun;
 $isNotice = $view->notice ?? false;
@@ -269,6 +270,9 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
               <div><span><?= $escape($t('Manuelle Bewertung')) ?></span><strong><?= $escape($t(FindingReadLabels::assessment($finding->getManualAssessment(), $finding->getDiscardReason()))) ?></strong></div>
               <div><span><?= $escape($t('Letzte technische Beobachtung')) ?></span><strong><?= $escape($t(FindingReadLabels::observation($latestRun?->getResult()))) ?></strong></div>
             </div>
+                <?php if ($fixedReviewDueAt !== null): ?>
+                  <p class="review-history"><strong><?= $escape($t('Nach uneindeutigem Retest automatisch als behoben eingestuft.')) ?></strong><br><?= $escape($t($state->needsConfirmation ? 'Manuelle Prüfung bis {date}' : 'Prüffrist am {date} abgelaufen. Der Fall bleibt behoben.', ['date' => $formatTime($fixedReviewDueAt, true)])) ?></p>
+                <?php endif; ?>
                 <?php $reportSummaryCompact = false; $reportSummaryDeferDetails = false; require __DIR__.'/report-summary.php'; ?>
                 <div class="review-cribrum-host" data-cribrum-panel-host></div>
 
@@ -307,7 +311,7 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
                   <?php if ($latestRun?->getErrorMessage() !== null && $latestRun->getErrorMessage() !== ''): ?><p class="review-observation-error"><?= $escape($latestRun->getErrorMessage()) ?></p><?php endif; ?>
                   <p class="review-observation-note"><?= $escape($t($latestRun === null ? 'Beim Eingang wird keine automatische technische Prüfung gestartet.' : 'Ein uneindeutiges Ergebnis oder ein Fehler beweist weder einen Befund noch eine Behebung.')) ?></p>
                 </section>
-                <section class="review-manual-state"><h4><?= $escape($t('Manuelle Bewertung')) ?></h4><p><?= $escape($t(FindingReadLabels::assessment($finding->getManualAssessment(), $finding->getDiscardReason()))) ?></p><?php if ($finding->getManualAssessment() !== null): ?><p class="review-muted"><?= $escape($formatTime($finding->getAssessedAt(), true)) ?></p><?php elseif ($finding->getStatus() !== 'new' || $finding->getReviewState() !== null): ?><p class="review-history"><?= $escape($t('Historischer Bestand · Herkunft und Entscheidungsgrundlage unbekannt. Status: {status} · Review: {review}.', ['status' => $finding->getStatus(), 'review' => $finding->getReviewState() ?? $t('unbekannt')])) ?></p><?php endif; ?></section>
+                <section class="review-manual-state"><h4><?= $escape($t('Manuelle Bewertung')) ?></h4><p><?= $escape($t(FindingReadLabels::assessment($finding->getManualAssessment(), $finding->getDiscardReason()))) ?></p><?php if ($finding->getManualAssessment() !== null): ?><p class="review-muted"><?= $escape($formatTime($finding->getAssessedAt(), true)) ?></p><?php elseif ($fixedReviewDueAt === null && ($finding->getStatus() !== 'new' || $finding->getReviewState() !== null)): ?><p class="review-history"><?= $escape($t('Historischer Bestand · Herkunft und Entscheidungsgrundlage unbekannt. Status: {status} · Review: {review}.', ['status' => $finding->getStatus(), 'review' => $finding->getReviewState() ?? $t('unbekannt')])) ?></p><?php endif; ?></section>
                 <section class="review-note"><h4><?= $escape($t('Notiz')) ?></h4><p<?= $notes === null || $notes === '' ? ' class="review-absent"' : '' ?>><?= $escape($notes === null || $notes === '' ? $t('Keine Notiz gespeichert.') : $notes) ?></p></section>
                 </details>
             <?php

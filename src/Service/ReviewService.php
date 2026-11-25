@@ -61,7 +61,8 @@ final class ReviewService
             return false;
         }
 
-        if (\in_array($finding->getReviewState(), [ReviewState::MANUAL_CHECKING, ReviewState::CONFIRMED_FIXED], true)) {
+        if ($finding->getFixedReviewDueAt() !== null
+            || in_array($finding->getReviewState(), [ReviewState::MANUAL_CHECKING, ReviewState::CONFIRMED_FIXED], true)) {
             return false;
         }
 
@@ -95,7 +96,7 @@ final class ReviewService
         (new FindingWorkPolicy($this->entityManager->getConnection()))->assertChecksAllowed($finding);
 
         $wasManualCheck = $finding->getReviewState() === ReviewState::MANUAL_CHECKING;
-        $preserveAssessment = $wasManualCheck || $finding->hasProtectedAssessment();
+        $preserveAssessment = $wasManualCheck || $finding->hasProtectedAssessment() || $finding->getFixedReviewDueAt() !== null;
 
         $context = $this->retestService->captureContext($finding);
         $chromiumRequest = new \App\Dto\BrowserRetestRequest(

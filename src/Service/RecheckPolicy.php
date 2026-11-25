@@ -80,6 +80,13 @@ final class RecheckPolicy
         return $this->settings?->getRecheckErrorBackoffDays() ?? self::ERROR_BACKOFF_DAYS;
     }
 
+    public function fixedReviewDueAt(\DateTimeImmutable $finishedAt): \DateTimeImmutable
+    {
+        $days = $this->settings?->getRecheckFixedReviewDays() ?? (int) SettingsService::DEFAULTS['recheck.fixed_review_days'];
+
+        return $finishedAt->modify(sprintf('+%d days', $days));
+    }
+
     /**
      * Window in which next_due_at can only be a live claim: leases run 24
      * hours and a browser retest finishes within minutes, so any slot between

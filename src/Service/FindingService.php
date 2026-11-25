@@ -377,6 +377,11 @@ final class FindingService
         try {
         if ($withObservationStates) {
             $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
+            // A retest can open a review window after this case was loaded.
+            $storedDeadline = $connection->fetchOne('SELECT fixed_review_due_at FROM finding WHERE id = ?', [$finding->getId()]);
+            if ($storedDeadline !== $finding->getFixedReviewDueAt()?->format('Y-m-d H:i:s') && $this->entityManager->contains($finding)) {
+                $this->entityManager->refresh($finding);
+            }
         }
         $snapshot = [];
         if ($observationId !== null) {

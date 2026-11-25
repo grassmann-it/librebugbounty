@@ -18,18 +18,6 @@ use Symfony\Component\Uid\Uuid;
 /** Reads an unresolved review supply; GET never creates work or changes a case. */
 final class ReviewQueueService
 {
-    private const CANDIDATES = <<<'SQL'
-        SELECT f.id, f.created_at, r.result
-        FROM finding f
-        LEFT JOIN retest_run r ON r.rowid = (
-            SELECT latest.rowid FROM retest_run latest
-            WHERE latest.finding_id = f.id
-            ORDER BY COALESCE(latest.finished_at, latest.started_at) DESC, latest.rowid DESC LIMIT 1
-        )
-        WHERE f.manual_assessment IS NULL AND f.status NOT IN ('duplicate', 'discarded')
-          AND (r.id IS NULL OR r.result IN ('inconclusive', 'error'))
-        SQL;
-
     private readonly SettingsService $settings;
 
     public function __construct(
@@ -117,6 +105,8 @@ final class ReviewQueueService
         // decision about unseen data.
         $stateFingerprint = $id === null ? '' : $this->fingerprint($id);
         $currentDetail = $id === null ? null : $this->detail->get($id, true);
+        $reviewDueAt = $currentDetail?->finding->getFixedReviewDueAt();
+        $expired = $reviewDueAt !== null && $reviewDueAt <= new \DateTimeImmutable();
         $currentNotice = $currentDetail?->notice;
         $selectionView = $currentDetail === null || $this->selection === null ? null : $this->selection->view($currentDetail->finding);
         $claims = $selectionView['rows'] ?? ($currentDetail === null ? [] : $this->claimsFor($currentDetail->finding));
@@ -170,7 +160,7 @@ final class ReviewQueueService
             restartPath: $this->path($kind, $images),
             currentPath: $this->path($kind, $images, $after, is_string($query['evidence'] ?? null) && $query['evidence'] === $selectedEvidenceId ? $selectedEvidenceId : null, $trail, $card),
             after: $after,
-            eligible: $currentId === null ? $currentDetail !== null : ($eligible || $explicitReview),
+            eligible: !$expired && ($currentId === null ? $currentDetail !== null : ($eligible || $explicitReview)),
             lastReviewedId: $lastReviewedId,
             stateFingerprint: $stateFingerprint,
             selectedEvidenceId: $selectedEvidenceId,
@@ -188,13 +178,16 @@ final class ReviewQueueService
     private function supply(): array
     {
         $connection = $this->entityManager->getConnection();
-        $candidates = $connection->fetchAllAssociative($this->candidatesSql().' ORDER BY f.created_at ASC, f.id ASC');
+        $candidates = $connection->fetchAllAssociative(
+            $this->candidatesSql().' ORDER BY f.created_at ASC, f.id ASC',
+            ['now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')],
+        );
         $noticesAvailable = $this->notices->available();
         $notices = $this->notices->forFindings();
         $noticeIds = array_keys(array_filter($notices, static fn ($notice): bool => $notice->observations !== []));
         if ($noticeIds !== []) {
             $byId = array_column($candidates, null, 'id');
-            foreach ($connection->fetchAllAssociative('SELECT id, created_at FROM finding WHERE id IN ('.implode(',', array_fill(0, count($noticeIds), '?')).')', $noticeIds) as $candidate) {
+            foreach ($connection->fetchAllAssociative('SELECT id, created_at FROM finding WHERE fixed_review_due_at IS NULL AND id IN ('.implode(',', array_fill(0, count($noticeIds), '?')).')', $noticeIds) as $candidate) {
                 $byId[$candidate['id']] = $candidate + ['result' => 'changed'];
             }
             $candidates = array_values($byId);
@@ -390,12 +383,22 @@ final class ReviewQueueService
             if (ReviewDispositionService::isDeferred($connection, $id)
                 || !hash_equals($this->fingerprint($id), $fingerprint)
                 || !$this->csrf->isTokenValid(new CsrfToken('review_context_'.$id.'_'.$fingerprint, $token))
-                || (!$explicitReview && $connection->fetchOne('SELECT id FROM ('.$this->candidatesSql().') c WHERE c.id = ?', [$id]) === false && ($this->notices->get($id)?->observations ?? []) === [])
             ) {
                 throw new \UnexpectedValueException('Der Fall oder seine letzte Beobachtung hat sich geändert. Bitte die angezeigten Daten erneut prüfen.');
             }
             $finding = $this->findings->getFindingOrFail($id);
             $this->entityManager->refresh($finding);
+            $now = new \DateTimeImmutable();
+            $reviewDueAt = $finding->getFixedReviewDueAt();
+            if ($reviewDueAt !== null && $reviewDueAt <= $now) {
+                throw new \UnexpectedValueException('Die Prüffrist ist abgelaufen. Der Fall bleibt behoben.');
+            }
+            if (!$explicitReview && $connection->fetchOne('SELECT id FROM ('.$this->candidatesSql().') c WHERE c.id = :id', [
+                'id' => $id,
+                'now' => $now->format('Y-m-d H:i:s'),
+            ]) === false && ($reviewDueAt !== null || ($this->notices->get($id)?->observations ?? []) === [])) {
+                throw new \UnexpectedValueException('Der Fall oder seine letzte Beobachtung hat sich geändert. Bitte die angezeigten Daten erneut prüfen.');
+            }
             $selectionPlan = null;
             if ($claimSelection !== null && $assessment === 'confirmed') {
                 if ($this->selection === null) throw new \UnexpectedValueException('Die Schwachstellen-Auswahl ist nicht verfügbar.');
@@ -547,24 +550,38 @@ final class ReviewQueueService
     private function candidatesSql(): string
     {
         $connection = $this->entityManager->getConnection();
-        $candidates = str_replace('WHERE latest.finding_id = f.id', 'WHERE latest.finding_id = f.id AND '.PocObservation::currentSql($connection), self::CANDIDATES);
-        $extra = [];
+        $current = PocObservation::currentSql($connection);
+        $unassessed = 'f.manual_assessment IS NULL';
+        $pending = ["r.id IS NULL", "r.result IN ('inconclusive', 'error')"];
         if (ReviewDispositionService::available($connection)) {
             $resumed = "EXISTS (SELECT 1 FROM finding_review_disposition resumed WHERE resumed.finding_id = f.id AND resumed.state = 'active')";
-            $extra[] = $resumed;
-            $candidates = str_replace('f.manual_assessment IS NULL AND', '(f.manual_assessment IS NULL OR '.$resumed.') AND', $candidates);
+            $pending[] = $resumed;
+            $unassessed .= ' OR '.$resumed;
         }
         if (AssessmentHistoryProjection::available($connection)) {
-            $extra[] = 'EXISTS (SELECT 1 FROM finding_assessment_reset reset WHERE reset.finding_id = f.id)';
+            $pending[] = 'EXISTS (SELECT 1 FROM finding_assessment_reset reset WHERE reset.finding_id = f.id)';
         }
-        if ($extra !== []) {
-            $candidates = str_replace(
-                ['SELECT f.id, f.created_at, r.result', "AND (r.id IS NULL OR r.result IN ('inconclusive', 'error'))"],
-                ["SELECT f.id, f.created_at, CASE WHEN r.result IS NOT NULL AND r.result NOT IN ('inconclusive', 'error') THEN 'reset' ELSE r.result END AS result", "AND (r.id IS NULL OR r.result IN ('inconclusive', 'error') OR ".implode(' OR ', $extra).')'],
-                $candidates,
-            );
-        }
-        return $candidates.' AND '.FindingWorkPolicy::pursuitActiveSql($connection).' AND '.ReviewDispositionService::activeSql($connection);
+        $pending = implode(' OR ', $pending);
+        $active = FindingWorkPolicy::pursuitActiveSql($connection).' AND '.ReviewDispositionService::activeSql($connection);
+
+        // The deadline stays on expired fixes so they do not re-enter via the
+        // ordinary inconclusive or unchecked supply on a later queue read.
+        return <<<SQL
+            SELECT f.id, f.created_at, CASE
+                WHEN f.fixed_review_due_at IS NOT NULL THEN 'inconclusive'
+                WHEN r.result NOT IN ('inconclusive', 'error') THEN 'reset'
+                ELSE r.result
+            END AS result
+            FROM finding f
+            LEFT JOIN retest_run r ON r.rowid = (
+                SELECT latest.rowid FROM retest_run latest
+                WHERE latest.finding_id = f.id AND $current
+                ORDER BY COALESCE(latest.finished_at, latest.started_at) DESC, latest.rowid DESC LIMIT 1
+            )
+            WHERE f.status NOT IN ('duplicate', 'discarded') AND $active
+              AND ((f.fixed_review_due_at IS NULL AND ($unassessed) AND ($pending))
+                   OR (f.status = 'fixed' AND f.fixed_review_due_at > :now))
+            SQL;
     }
 
     /** Explicitly clear the target judgment, including older assessment history. */
@@ -579,6 +596,11 @@ final class ReviewQueueService
             if ($connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$id]) !== 1
                 || !hash_equals($this->fingerprint($id), $expectedFingerprint)) {
                 throw new \UnexpectedValueException('Der Fall hat sich inzwischen geändert. Seine Bewertung wurde nicht zurückgesetzt.');
+            }
+            if ($connection->fetchOne('SELECT fixed_review_due_at FROM finding WHERE id = ?', [$id]) !== null) {
+                // Returning to a skipped card does not undo the automatic fix.
+                $connection->commit();
+                return $expectedFingerprint;
             }
             $previous = $connection->fetchAssociative('SELECT manual_assessment, discard_reason, assessed_at, status, review_state FROM finding WHERE id = ?', [$id]);
             $finding = $this->findings->getFindingOrFail($id);

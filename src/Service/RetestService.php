@@ -9,6 +9,8 @@ use App\Entity\Finding;
 use App\Entity\RetestRun;
 use App\Repository\RetestRunRepository;
 use App\Value\EvidenceKind;
+use App\Value\FindingStatus;
+use App\Value\ManualAssessment;
 use App\Value\RetestMode;
 use App\Value\RetestResult;
 use App\Value\ReviewState;
@@ -152,6 +154,7 @@ final class RetestService
             'manual_assessment' => $finding->getManualAssessment(),
             'assessed_at' => $finding->getAssessedAt()?->format(DATE_ATOM),
             'assessment_history_id' => $this->entityManager->getConnection()->fetchOne('SELECT id FROM finding_assessment WHERE finding_id = ? ORDER BY rowid DESC LIMIT 1', [$finding->getId()]),
+            'fixed_review_due_at' => $finding->getFixedReviewDueAt()?->format(DATE_ATOM),
             'expected_evidence' => $finding->getExpectedEvidence(),
             'active_poc_url' => $finding->getPocUrl(),
             'poc_revision' => $finding->getPocRevision(),
@@ -226,7 +229,9 @@ final class RetestService
         $connection = $this->entityManager->getConnection();
         $deferred = !$recovery && ReviewDispositionService::isDeferred($connection, $finding->getId());
         $blocked = !$recovery && !(new FindingWorkPolicy($connection))->checksAllowed($finding);
-        $run->setRawResult(array_merge($result->raw, [
+        $raw = $result->raw;
+        unset($raw['inconclusiveTransition']);
+        $run->setRawResult(array_merge($raw, [
             // Only a context pinned before dispatch is trusted; a worker cannot supply it.
             'proofContext' => is_array($expectedFindingContext['proofContext'] ?? null) ? $expectedFindingContext['proofContext'] : null,
             'screenshotRequested' => $screenshot,
@@ -236,7 +241,8 @@ final class RetestService
             'staleFindingContext' => $staleContext || $deferred || $blocked,
             'recovery' => $recovery,
         ]));
-        $run->setFinishedAt(new \DateTimeImmutable());
+        $finishedAt = new \DateTimeImmutable();
+        $run->setFinishedAt($finishedAt);
 
         if ($stalePoc || $staleContext || $deferred || $blocked) {
             // Keep an auditable historical result without presenting its proof
@@ -256,30 +262,94 @@ final class RetestService
         }
 
         if (!$recovery) {
-            $finding->setLastRetestedAt(new \DateTimeImmutable());
+            $finding->setLastRetestedAt($finishedAt);
         }
 
-        if (!$noStatusUpdate && !$recovery && !$finding->hasProtectedAssessment() && !$finding->isDiscarded()) {
-            if ($result->result === RetestResult::FIXED) {
-                // An automatically observed fix is authoritative; only
-                // inconclusive outcomes enter manual review (D2).
-                $finding->setStatus('fixed');
-            } elseif ($result->result === RetestResult::STILL_VULNERABLE) {
-                if (in_array($finding->getStatus(), ['new', 'fixed'], true)) {
-                    $finding->setStatus('verified');
-                }
-            }
+        if (!$noStatusUpdate && !$recovery && !$finding->isDiscarded()) {
             if ($result->result === RetestResult::INCONCLUSIVE) {
-                $finding->setReviewState(ReviewState::MANUAL_CHECKING);
+                $this->applyInconclusiveTransition($finding, $run, $finishedAt);
+            } elseif (!$finding->hasProtectedAssessment()) {
+                if ($result->result === RetestResult::FIXED) {
+                    $finding->setStatus(FindingStatus::FIXED);
+                } elseif ($result->result === RetestResult::STILL_VULNERABLE
+                    && in_array($finding->getStatus(), [FindingStatus::NEW, FindingStatus::FIXED], true)) {
+                    $finding->setStatus(FindingStatus::VERIFIED);
+                }
             }
         }
 
         if (!$recovery) {
-            $finding->setNextDueAt($this->recheckPolicy->nextDueAfter($finding, $result->result, new \DateTimeImmutable()));
+            $finding->setNextDueAt($this->recheckPolicy->nextDueAfter($finding, $result->result, $finishedAt));
         }
 
         $this->entityManager->persist($run);
         $this->entityManager->flush();
+    }
+
+    private function applyInconclusiveTransition(Finding $finding, RetestRun $run, \DateTimeImmutable $finishedAt): void
+    {
+        if ($finding->getFixedReviewDueAt() !== null || $finding->getManualAssessment() === ManualAssessment::FIXED
+            || $finding->getReviewState() === ReviewState::CONFIRMED_FIXED) {
+            return;
+        }
+
+        $status = $finding->getStatus();
+        $manualConfirmation = $finding->getManualAssessment() === ManualAssessment::CONFIRMED;
+        if ($manualConfirmation && $this->precedingBrowserResult($finding, beforeConfirmation: true) === RetestResult::INCONCLUSIVE) {
+            // The existing review notice queues the new observation against the retained judgment.
+            $run->setRawResult(array_replace($run->getRawResult(), ['inconclusiveTransition' => ['previousStatus' => $status, 'decision' => 'manual_review']]));
+            return;
+        }
+        if ($status !== FindingStatus::FIXED && ($manualConfirmation || $status === FindingStatus::VERIFIED
+            || $this->precedingBrowserResult($finding) === RetestResult::STILL_VULNERABLE)) {
+            $dueAt = $this->recheckPolicy->fixedReviewDueAt($finishedAt);
+            $run->setRawResult(array_replace($run->getRawResult(), ['inconclusiveTransition' => [
+                'decision' => 'fixed',
+                'previousStatus' => $status,
+                'previousReviewState' => $finding->getReviewState(),
+                'previousManualAssessment' => $finding->getManualAssessment(),
+                'previousAssessedAt' => $finding->getAssessedAt()?->format(DATE_ATOM),
+                'reviewDueAt' => $dueAt->format(DATE_ATOM),
+            ]]));
+            $finding->markFixedAfterInconclusiveRetest($dueAt);
+            return;
+        }
+
+        if (!$finding->hasProtectedAssessment()) {
+            $finding->setReviewState(ReviewState::MANUAL_CHECKING);
+        }
+    }
+
+    private function precedingBrowserResult(Finding $finding, bool $beforeConfirmation = false): ?string
+    {
+        $connection = $this->entityManager->getConnection();
+        $join = '';
+        $boundary = '';
+        if ($beforeConfirmation) {
+            // Known IDs capture the observations that preceded the judgment,
+            // even when SQLite stores both actions in the same second.
+            $join = " LEFT JOIN finding_assessment a ON a.id = (
+                SELECT decision.id FROM finding_assessment decision
+                WHERE decision.finding_id = f.id AND decision.source = 'manual'
+                  AND decision.assessment = f.manual_assessment AND decision.assessed_at = f.assessed_at
+                  AND ".AssessmentHistoryProjection::activeSql($connection, 'decision')."
+                ORDER BY decision.rowid DESC LIMIT 1
+            )";
+            $boundary = " AND (
+                latest.id = a.observation_id
+                OR latest.id IN (SELECT value FROM json_each(a.known_observation_ids))
+                OR (a.id IS NULL AND latest.finished_at < f.assessed_at)
+            )";
+        }
+        $result = $connection->fetchOne(
+            "SELECT latest.result FROM retest_run latest INNER JOIN finding f ON f.id = latest.finding_id".$join
+            ." WHERE f.id = ? AND latest.mode = 'browser' AND latest.finished_at IS NOT NULL
+                AND latest.result IN ('still_vulnerable', 'fixed', 'inconclusive') AND "
+            .PocObservation::currentSql($connection).$boundary.' ORDER BY latest.finished_at DESC, latest.rowid DESC LIMIT 1',
+            [$finding->getId()],
+        );
+
+        return is_string($result) ? $result : null;
     }
 
     private function storeScreenshot(Finding $finding, RetestRun $run, string $base64): string

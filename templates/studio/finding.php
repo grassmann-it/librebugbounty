@@ -12,6 +12,7 @@ use App\Value\FindingReadLabels;
 $finding = $view->finding;
 $assessment = $finding->getManualAssessment();
 $state = $view->assessmentState;
+$fixedReviewDueAt = $finding->getFixedReviewDueAt();
 $latestRun = $state->latestRun;
 $latestJob = $view->screenshotJobs[0] ?? null;
 // New P7 labels stay local; P6 exclusively owns translation catalogs.
@@ -257,9 +258,12 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
           <section class="studio-inspector-section">
             <p class="studio-eyebrow"><?= $escape($t('Inspector')) ?></p>
             <h2 id="studio-decision-title"><?= $escape($t('Bewertung')) ?></h2>
-            <p class="studio-assessment-value" data-assessment="<?= $escape($assessment ?? 'unknown') ?>"><?= $escape($t(FindingReadLabels::assessment($assessment, $finding->getDiscardReason()))) ?></p>
+            <p class="studio-assessment-value" data-assessment="<?= $escape($assessment ?? 'unknown') ?>"><?= $escape($fixedReviewDueAt !== null ? $t('Behoben') : $t(FindingReadLabels::assessment($assessment, $finding->getDiscardReason()))) ?></p>
             <?php if ($assessment !== null): ?>
               <p class="studio-detail-hint"><?= $escape($t('Manuell')) ?> · <?= $escape($formatTime($finding->getAssessedAt())) ?></p>
+            <?php elseif ($fixedReviewDueAt !== null): ?>
+              <p class="studio-detail-hint"><?= $escape($t('Nach uneindeutigem Retest automatisch als behoben eingestuft.')) ?></p>
+              <p class="studio-detail-hint"><?= $escape($t($state->needsConfirmation ? 'Manuelle Prüfung bis {date}' : 'Prüffrist am {date} abgelaufen. Der Fall bleibt behoben.', ['date' => $formatTime($fixedReviewDueAt, true)])) ?></p>
             <?php elseif ($finding->getStatus() !== 'new' || $finding->getReviewState() !== null): ?>
               <p class="studio-detail-hint"><?= $escape($t('Historischer Bestand · Herkunft und Entscheidungsgrundlage unbekannt. Status: {status} · Review: {review}.', ['status' => $finding->getStatus(), 'review' => $finding->getReviewState() ?? $t('unbekannt')])) ?></p>
             <?php endif; ?>
@@ -276,7 +280,7 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
               <p><?= $escape($t(FindingReadLabels::observation($latestRun?->getResult()))) ?></p>
               <?php if ($latestRun !== null): ?><span class="studio-detail-muted"><?= $escape($formatTime($state->latestAt)) ?> · <?= $escape($latestRun->getMode()) ?></span><?php endif; ?>
               <?php if ($state->newerObservation): ?><p class="studio-observation-callout" data-review-detail-notice><?= $escape($t('Neue Widersprüche, Unklarheiten oder Fehler sind noch nicht gesichtet. Die Bewertung bleibt erhalten.')) ?> <a href="/review?kind=changed&amp;images=all"><?= $escape($t('Neue Hinweise im Review prüfen ↗')) ?></a></p><?php endif; ?>
-              <?php if ($state->needsConfirmation && !$state->newerObservation): ?><p class="studio-observation-callout"><?= $escape($t('Manuelle Beurteilung erforderlich. Ein uneindeutiges Ergebnis bedeutet keine Behebung.')) ?></p><?php endif; ?>
+              <?php if ($fixedReviewDueAt === null && $state->needsConfirmation && !$state->newerObservation): ?><p class="studio-observation-callout"><?= $escape($t('Manuelle Beurteilung erforderlich. Ein uneindeutiges Ergebnis bedeutet keine Behebung.')) ?></p><?php endif; ?>
             </div>
 
             <form method="post" action="<?= $escape($findingPath) ?>/assessment" class="studio-assessment-form" id="assessment-form">
