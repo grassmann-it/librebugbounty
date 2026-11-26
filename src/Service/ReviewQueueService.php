@@ -10,6 +10,7 @@ use App\Entity\RetestRun;
 use App\Entity\FindingReviewAcknowledgement;
 use App\Entity\FindingAssessmentReset;
 use App\Entity\FindingAssessmentCancellation;
+use App\Pipeline\FindingState\RetestReviewState;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
@@ -70,7 +71,7 @@ final class ReviewQueueService
         if ($lastReviewedId !== null && $connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$lastReviewedId]) === false) {
             $lastReviewedId = null;
         }
-        [$candidates, $ready, $noticesAvailable] = $supply;
+        [$candidates, $ready, $noticesAvailable, $now] = $supply;
 
         $anchor = $after === null ? false : $connection->fetchAssociative('SELECT created_at, id FROM finding WHERE id = ?', [$after]);
         if ($after !== null && $anchor === false && !$explicitReview) {
@@ -106,7 +107,7 @@ final class ReviewQueueService
         $stateFingerprint = $id === null ? '' : $this->fingerprint($id);
         $currentDetail = $id === null ? null : $this->detail->get($id, true);
         $reviewDueAt = $currentDetail?->finding->getFixedReviewDueAt();
-        $expired = $reviewDueAt !== null && $reviewDueAt <= new \DateTimeImmutable();
+        $expired = RetestReviewState::deadlineExpired($reviewDueAt, $now);
         $currentNotice = $currentDetail?->notice;
         $selectionView = $currentDetail === null || $this->selection === null ? null : $this->selection->view($currentDetail->finding);
         $claims = $selectionView['rows'] ?? ($currentDetail === null ? [] : $this->claimsFor($currentDetail->finding));
@@ -178,9 +179,10 @@ final class ReviewQueueService
     private function supply(): array
     {
         $connection = $this->entityManager->getConnection();
+        $now = new \DateTimeImmutable();
         $candidates = $connection->fetchAllAssociative(
             $this->candidatesSql().' ORDER BY f.created_at ASC, f.id ASC',
-            ['now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')],
+            ['now' => $now->format('Y-m-d H:i:s')],
         );
         $noticesAvailable = $this->notices->available();
         $notices = $this->notices->forFindings();
@@ -207,7 +209,7 @@ final class ReviewQueueService
             }
         }
 
-        return [$candidates, $ready, $noticesAvailable];
+        return [$candidates, $ready, $noticesAvailable, $now];
     }
 
     /** @return list<array<string,mixed>> */
@@ -563,6 +565,7 @@ final class ReviewQueueService
         }
         $pending = implode(' OR ', $pending);
         $active = FindingWorkPolicy::pursuitActiveSql($connection).' AND '.ReviewDispositionService::activeSql($connection);
+        $openAutomaticFix = RetestReviewState::openAutomaticFixSql();
 
         // The deadline stays on expired fixes so they do not re-enter via the
         // ordinary inconclusive or unchecked supply on a later queue read.
@@ -580,7 +583,7 @@ final class ReviewQueueService
             )
             WHERE f.status NOT IN ('duplicate', 'discarded') AND $active
               AND ((f.fixed_review_due_at IS NULL AND ($unassessed) AND ($pending))
-                   OR (f.status = 'fixed' AND f.fixed_review_due_at > :now))
+                   OR $openAutomaticFix)
             SQL;
     }
 

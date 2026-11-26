@@ -6,6 +6,8 @@ namespace App\Service;
 
 use App\Dto\StatisticsPeriod;
 use App\Dto\FindingReadFilter;
+use App\Pipeline\FindingState\ClaimStateProjection;
+use App\Pipeline\FindingState\EvidenceState;
 use App\Repository\StatisticsRepository;
 use App\Value\HostnameTld;
 
@@ -24,6 +26,7 @@ final class StatisticsService
     public function __construct(
         private readonly StatisticsRepository $statistics,
         private readonly ?\App\Repository\FindingReadRepository $findings = null,
+        private readonly ?ClaimStateProjection $claimStates = null,
     )
     {
     }
@@ -183,7 +186,7 @@ final class StatisticsService
         }
         $kpis['hosts'] = $this->kpi('Hosts', count($hosts), $comparison === null ? null : count($comparisonHosts), $comparison === null ? null : count($previousHosts), null);
         $snapshot = [];
-        foreach (['confirmed' => 'Manuell bestätigt', 'fixed' => 'Manuell behoben', 'unknown' => 'Ohne aufgezeichnete Bewertung'] as $key => $label) {
+        foreach (['confirmed' => 'Bestätigt', 'fixed' => 'Behoben', 'unknown' => 'Ohne aufgezeichnete Bewertung'] as $key => $label) {
             $snapshot[] = ['key' => $key, 'label' => $label, 'count' => $snapshotCounts[$key], 'url' => $this->listUrl(['scope' => 'active', 'assessment' => $key], $filters['tld'])];
         }
         $aging = [
@@ -197,7 +200,7 @@ final class StatisticsService
             'items' => [
                 ['key' => 'fixed_marker', 'label' => 'Als behoben markiert', 'count' => $legacyCounts['fixed_marker'], 'url' => $this->listUrl(['scope' => 'all', 'assessment' => 'unknown', 'legacy_review' => 'confirmed_fixed'], $filters['tld'])],
                 ['key' => 'checked_marker', 'label' => 'Als geprüft markiert', 'count' => $legacyCounts['checked_marker'], 'url' => $this->listUrl(['scope' => 'all', 'assessment' => 'unknown', 'legacy_review' => 'manually_checked'], $filters['tld'])],
-                ['key' => 'fixed_status', 'label' => 'Historischer Status „fixed“', 'count' => $legacyCounts['fixed_status'], 'url' => $this->listUrl(['scope' => 'all', 'assessment' => 'unknown', 'legacy_status' => 'fixed'], $filters['tld'])],
+                ['key' => 'fixed_status', 'label' => 'Historischer Status „Behoben“', 'count' => $legacyCounts['fixed_status'], 'url' => $this->listUrl(['scope' => 'all', 'assessment' => 'unknown', 'legacy_status' => 'fixed'], $filters['tld'])],
             ],
             'hasUndated' => array_sum($legacyCounts) > 0,
         ];
@@ -221,12 +224,15 @@ final class StatisticsService
             unset($row['_from'], $row['_until']);
         }
         unset($row);
-        $claimCounts = $this->statistics->claimCounts($filters['tld']);
+        $claimCounts = $this->claimStates?->counts($filters['tld']) ?? $this->statistics->claimCounts($filters['tld']);
         foreach ($claimCounts as &$row) {
             $row['label'] = \App\Value\CribrumBadgeCatalog::entry($row['claim'])['label'];
             $row['stateLabel'] = \App\Value\CribrumBadgeCatalog::stateLabel($row['state']);
             $row['scope'] = 'active';
-            $row['url'] = $this->listUrl(['scope' => 'active', 'claim' => $row['claim'], 'claim_state' => $row['state']], $filters['tld']);
+            $selection = EvidenceState::rank($row['state']) > 0
+                ? ['cribrum' => [$row['claim']]]
+                : ['claim' => $row['claim'], 'claim_state' => $row['state']];
+            $row['url'] = $this->listUrl(['scope' => 'active'] + $selection, $filters['tld']);
         }
         unset($row);
         return [

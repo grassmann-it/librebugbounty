@@ -7,6 +7,7 @@ use App\Dto\RetestResultData;
 use App\Entity\Evidence;
 use App\Entity\Finding;
 use App\Entity\RetestRun;
+use App\Pipeline\FindingState\RetestReviewState;
 use App\Repository\RetestRunRepository;
 use App\Value\EvidenceKind;
 use App\Value\FindingStatus;
@@ -297,14 +298,14 @@ final class RetestService
         $manualConfirmation = $finding->getManualAssessment() === ManualAssessment::CONFIRMED;
         if ($manualConfirmation && $this->precedingBrowserResult($finding, beforeConfirmation: true) === RetestResult::INCONCLUSIVE) {
             // The existing review notice queues the new observation against the retained judgment.
-            $run->setRawResult(array_replace($run->getRawResult(), ['inconclusiveTransition' => ['previousStatus' => $status, 'decision' => 'manual_review']]));
+            $run->setRawResult(array_replace($run->getRawResult(), ['inconclusiveTransition' => ['previousStatus' => $status, 'decision' => RetestReviewState::MANUAL_REVIEW]]));
             return;
         }
         if ($status !== FindingStatus::FIXED && ($manualConfirmation || $status === FindingStatus::VERIFIED
             || $this->precedingBrowserResult($finding) === RetestResult::STILL_VULNERABLE)) {
             $dueAt = $this->recheckPolicy->fixedReviewDueAt($finishedAt);
             $run->setRawResult(array_replace($run->getRawResult(), ['inconclusiveTransition' => [
-                'decision' => 'fixed',
+                'decision' => RetestReviewState::FIXED,
                 'previousStatus' => $status,
                 'previousReviewState' => $finding->getReviewState(),
                 'previousManualAssessment' => $finding->getManualAssessment(),
