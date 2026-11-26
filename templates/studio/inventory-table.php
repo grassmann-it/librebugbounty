@@ -28,7 +28,7 @@
           $finding->discarded, $finding->pursuit === 'closed' => ['Fall öffnen', $detailUrl],
           $finding->reviewDeferred => ['Wiedervorlage ansehen', $detailUrl.'#review-recovery'],
           $finding->reviewNotice => ['Neue Erkenntnisse sichten', $detailUrl.'#review-notice'],
-          $finding->checksBlocked => ['Prüfungen gesperrt', $detailUrl.'#entscheidung'],
+          $finding->checksBlocked => ['Prüfungen gesperrt', $detailUrl.'#nachverfolgung'],
           $status4['Erfassung']['tone'] === 'err' => ['Diagnose ansehen', $detailUrl.'#beleg'],
           $status4['Urteil']['label'] === 'Offen' => ['Im Review prüfen', $reviewUrl],
           $status4['Meldung']['label'] === 'Kontakt fehlt' && !$finding->contactBlocked => ['Kontakt aufnehmen', $detailUrl.'#kontakte'],

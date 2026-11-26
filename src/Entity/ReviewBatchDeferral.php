@@ -15,7 +15,8 @@ class ReviewBatchDeferral
     public Finding $finding;
 
     #[ORM\Id]
-    #[ORM\Column]
+    // SQLite gives INT integer affinity without DBAL mistaking this part of the composite key for a rowid.
+    #[ORM\Column(columnDefinition: 'INT NOT NULL')]
     public int $revision;
 
     #[ORM\Column(length: 32)]

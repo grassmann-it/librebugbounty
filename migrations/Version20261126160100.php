@@ -17,10 +17,12 @@ final class Version20261126160100 extends AbstractMigration
     public function up(Schema $schema): void
     {
         $this->addSql('CREATE TABLE finding_review_batch_deferral (
-            finding_id VARCHAR(36) NOT NULL REFERENCES finding(id) ON DELETE CASCADE,
-            revision INTEGER NOT NULL, reason VARCHAR(32) NOT NULL, changed_at DATETIME NOT NULL,
-            PRIMARY KEY (finding_id, revision)
+            revision INT NOT NULL, reason VARCHAR(32) NOT NULL, changed_at DATETIME NOT NULL,
+            finding_id VARCHAR(36) NOT NULL,
+            PRIMARY KEY (finding_id, revision),
+            CONSTRAINT FK_44A6F59D4323B5E7 FOREIGN KEY (finding_id) REFERENCES finding (id) ON UPDATE NO ACTION ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE
         )');
+        $this->addSql('CREATE INDEX IDX_44A6F59D4323B5E7 ON finding_review_batch_deferral (finding_id)');
     }
 
     public function down(Schema $schema): void

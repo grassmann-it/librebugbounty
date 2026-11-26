@@ -22,7 +22,7 @@
   const selectedTab = root.querySelector('[data-case-selected]')?.dataset.casePanel;
   const syncNavigation = () => {
     const target = root.querySelector(':target');
-    const activeTab = target?.closest('[data-case-panel]')?.dataset.casePanel ?? selectedTab;
+    const activeTab = target?.dataset.caseAnchor ?? target?.closest('[data-case-panel]')?.dataset.casePanel ?? selectedTab;
     tabs.forEach(tab => {
       if (tab.dataset.caseTab === activeTab) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');

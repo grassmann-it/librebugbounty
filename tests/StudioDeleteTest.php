@@ -40,11 +40,16 @@ final class StudioDeleteTest extends DatabaseTestCase
         $before = $this->snapshot();
         $returnTo = '/findings?scope=active&q=confirmation&pageSize=25';
         $response = $this->request('/findings/'.$finding->getId().'?'.http_build_query(['return_to' => $returnTo]));
+        $detail = $this->xpath($response->getContent());
+        $technicalTab = $detail->evaluate('string(//a[@data-case-tab="technical"]/@href)');
+        self::assertNotSame('', $technicalTab);
+        $response = $this->request($technicalTab);
         self::assertSame(200, $response->getStatusCode());
         $xpath = $this->xpath($response->getContent());
         $form = '//details[@data-studio-delete-section]//form[@data-studio-delete]';
         self::assertSame(1, $xpath->query($form)->length);
-        self::assertSame(1, $xpath->query($form.'/ancestor::section[@aria-labelledby="studio-danger-title" and parent::main and not(following-sibling::*)]')->length);
+        self::assertSame(1, $xpath->query($form.'/ancestor::section[@aria-labelledby="studio-danger-title" and parent::*[@data-case-panel="technical" and @data-case-selected] and not(following-sibling::*)]')->length);
+        self::assertSame($returnTo, $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
         self::assertSame(0, $xpath->query('//*[@id="entscheidung"]//form[@data-studio-delete]')->length);
         self::assertSame('/findings/'.$finding->getId().'/delete', $xpath->evaluate('string('.$form.'/@action)'));
         self::assertSame('post', $xpath->evaluate('string('.$form.'/@method)'));
@@ -56,22 +61,23 @@ final class StudioDeleteTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
-    public function testJumpLinksFollowTheOrderOfTheirSections(): void
+    public function testCaseTabsFollowPanelOrderAndLegacyAnchorsKeepTheirTargets(): void
     {
         $finding = $this->finding('section-order');
         $xpath = $this->xpath($this->request('/findings/'.$finding->getId())->getContent());
-        $anchors = [];
-        foreach ($xpath->query('//nav[@class="studio-detail-sections"]/a/@href') as $link) {
-            $anchors[] = substr($link->nodeValue, 1);
+        $tabs = array_map(static fn (\DOMAttr $tab): string => $tab->value, iterator_to_array($xpath->query('//nav/a/@data-case-tab')));
+        $panels = array_map(static fn (\DOMAttr $panel): string => $panel->value, iterator_to_array($xpath->query('//main//*/@data-case-panel')));
+        self::assertSame(['overview', 'evidence', 'review', 'analysis', 'contacts', 'disclosure', 'technical'], $tabs);
+        self::assertSame($tabs, $panels);
+        foreach ([
+            'beleg' => 'evidence', 'vergleich' => 'evidence', 'entscheidung' => 'review',
+            'befundanalyse' => 'analysis', 'kontakte' => 'contacts', 'meldung' => 'disclosure',
+            'nachverfolgung' => 'disclosure', 'verlauf' => 'technical',
+        ] as $anchor => $tab) {
+            $target = '//*[@id="'.$anchor.'"]';
+            self::assertSame(1, $xpath->query($target)->length, $anchor);
+            self::assertSame($tab, $xpath->evaluate('string('.$target.'/@data-case-anchor | '.$target.'/ancestor::*[@data-case-panel]/@data-case-panel)'), $anchor);
         }
-        self::assertContains('entscheidung', $anchors);
-        self::assertContains('vergleich', $anchors);
-        $targetQuery = implode(' or ', array_map(static fn (string $id): string => '@id="'.$id.'"', $anchors));
-        $sections = [];
-        foreach ($xpath->query('//main//*['.$targetQuery.']/@id') as $id) {
-            $sections[] = $id->nodeValue;
-        }
-        self::assertSame($sections, $anchors);
     }
 
     public function testMissingOrInvalidConfirmationPreservesTheEntireCaseAndItsFiles(): void
@@ -88,6 +94,7 @@ final class StudioDeleteTest extends DatabaseTestCase
             self::assertSame(302, $response->getStatusCode());
             self::assertSame('/findings/'.$finding->getId(), parse_url($response->headers->get('Location'), PHP_URL_PATH));
             parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
+            self::assertSame('technical', $query['tab']);
             self::assertSame($returnTo, $query['return_to']);
             self::assertStringContainsString('bestätige', $query['error']);
             self::assertSame($before, $this->snapshot());

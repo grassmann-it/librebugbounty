@@ -591,22 +591,35 @@ final class StudioReviewTest extends DatabaseTestCase
         foreach (['https://example.test/review', '//example.test/review', '/review?kind[]=all', '/review?after=broken', '/review?evidence=broken', '/review#fragment', '/review?images=other'] as $invalid) {
             self::assertNull($navigation->listReturnPath($invalid));
         }
-        $detailPath = '/findings/'.$finding->getId().'?'.http_build_query(['return_to' => $path], '', '&', PHP_QUERY_RFC3986);
-        $response = $this->request($detailPath);
-        self::assertStringContainsString('Zur Review', $response->getContent());
+        $detailPath = '/findings/'.$finding->getId();
+        $response = $this->request($detailPath.'?'.http_build_query(['return_to' => $path], '', '&', PHP_QUERY_RFC3986));
         $xpath = $this->xpath($response->getContent());
-        $token = $xpath->evaluate('string(//form[contains(@action,"/notes")]//input[@name="_token"]/@value)');
-        $saved = $this->request('/findings/'.$finding->getId().'/notes', 'POST', [
-            '_token' => $token, 'return_to' => $path, 'notes' => 'updated via normal detail',
+        self::assertSame($path, $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
+        $notesForm = '//form[@data-studio-notes]';
+        $saved = $this->request($detailPath.'/notes', 'POST', [
+            '_token' => $xpath->evaluate('string('.$notesForm.'//input[@name="_token"]/@value)'),
+            'return_to' => $xpath->evaluate('string('.$notesForm.'//input[@name="return_to"]/@value)'),
+            'notes' => 'updated via normal detail',
         ]);
         self::assertSame(302, $saved->getStatusCode());
-        self::assertStringStartsWith($detailPath.'&message=', $saved->headers->get('Location'));
+        $location = $saved->headers->get('Location');
+        self::assertSame($detailPath, parse_url($location, PHP_URL_PATH));
+        parse_str(parse_url($location, PHP_URL_QUERY), $query);
+        self::assertSame('overview', $query['tab']);
+        self::assertSame($path, $query['return_to']);
+        self::assertSame('Notiz gespeichert.', $query['message']);
+        $savedDetail = $this->xpath($this->request($location)->getContent());
+        self::assertSame($path, $savedDetail->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
+        self::assertSame('updated via normal detail', $savedDetail->evaluate('string('.$notesForm.'//textarea)'));
         $assessmentToken = $xpath->evaluate('string(//form[contains(@action,"/assessment")]//input[@name="_token"]/@value)');
-        $assessed = $this->request('/findings/'.$finding->getId().'/assessment', 'POST', [
+        $assessed = $this->request($detailPath.'/assessment', 'POST', [
             '_token' => $assessmentToken, 'return_to' => $path, 'assessment' => 'confirmed',
         ]);
         self::assertSame(302, $assessed->getStatusCode());
-        self::assertStringStartsWith($detailPath.'&message=', $assessed->headers->get('Location'));
+        self::assertSame($detailPath, parse_url($assessed->headers->get('Location'), PHP_URL_PATH));
+        parse_str(parse_url($assessed->headers->get('Location'), PHP_URL_QUERY), $query);
+        self::assertSame($path, $query['return_to']);
+        self::assertArrayHasKey('message', $query);
         self::assertCount(1, $this->history($finding));
     }
 

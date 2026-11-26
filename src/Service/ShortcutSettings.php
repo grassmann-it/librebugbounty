@@ -115,6 +115,7 @@ final class ShortcutSettings
                 && self::overlaps($scope, $providedScopes[$default] ?? [])) {
                 $value = '';
             }
+            $scope = strstr($action, '.', true);
             if ($value !== '' && $scope === 'nav' && !preg_match('/(?:Ctrl|Alt|Meta)\+/', $value)) {
                 throw new \InvalidArgumentException('Seitenwechsel benötigen eine Tastenkombination mit Ctrl, Alt oder Meta.');
             }

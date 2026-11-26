@@ -1,7 +1,7 @@
 <?php
 use App\Value\FindingReadLabels;
 ?>
-<aside class="studio-inspector" id="entscheidung" aria-labelledby="studio-decision-title" tabindex="-1">
+<aside class="studio-inspector" id="entscheidung" data-case-anchor="review" aria-labelledby="studio-decision-title" tabindex="-1">
   <section class="studio-inspector-section">
     <h2 id="studio-decision-title"><?= $escape($t('Urteil')) ?></h2>
     <p class="studio-assessment-value" data-assessment="<?= $escape($fixedReviewDueAt !== null ? 'fixed' : ($assessment ?? 'unknown')) ?>"><?= $escape($fixedReviewDueAt !== null ? $t('Behoben') : $t(FindingReadLabels::assessment($assessment, $finding->getDiscardReason()))) ?></p>

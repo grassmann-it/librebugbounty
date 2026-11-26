@@ -28,10 +28,11 @@
 }
 /* The current tab remains marked when a legacy fragment overrides the URL's tab. */
 .studio-case-tabs a:hover,
-.studio-detail-workspace:not(:has(.studio-case-panel :target)) [data-case-tab][aria-current],
+.studio-detail-workspace:not(:has(.studio-case-panel :target, [data-case-anchor]:target)) [data-case-tab][aria-current],
 .studio-detail-workspace:has([data-case-panel="overview"] :target) [data-case-tab="overview"],
 .studio-detail-workspace:has([data-case-panel="evidence"] :target) [data-case-tab="evidence"],
 .studio-detail-workspace:has([data-case-panel="review"] :target) [data-case-tab="review"],
+.studio-detail-workspace:has([data-case-anchor="review"]:target) [data-case-tab="review"],
 .studio-detail-workspace:has([data-case-panel="analysis"] :target) [data-case-tab="analysis"],
 .studio-detail-workspace:has([data-case-panel="contacts"] :target) [data-case-tab="contacts"],
 .studio-detail-workspace:has([data-case-panel="disclosure"] :target) [data-case-tab="disclosure"],
@@ -54,7 +55,8 @@
 /* Fragments are kept in the browser. A legacy anchor takes precedence over
    the query tab, including with JavaScript disabled. */
 .studio-case-panels:has(> .studio-case-panel :target) > .studio-case-panel:not(:has(:target)),
-.studio-case-panels:not(:has(> .studio-case-panel :target)) > .studio-case-panel:not([data-case-selected]) {
+.studio-case-layout:has(> [data-case-anchor="review"]:target) .studio-case-panel:not([data-case-panel="review"]),
+.studio-case-layout:not(:has(> [data-case-anchor]:target)) .studio-case-panels:not(:has(> .studio-case-panel :target)) > .studio-case-panel:not([data-case-selected]) {
   display: none;
 }
 

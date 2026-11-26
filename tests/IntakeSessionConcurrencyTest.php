@@ -116,9 +116,10 @@ final class IntakeSessionConcurrencyTest extends DatabaseTestCase
             $processes[] = $browser;
             $browser->start();
             $this->waitForFile($fixtureDir.'/competing', $browser);
-            // A deferred read-then-write transaction fails immediately with
-            // SQLITE_BUSY here, even though its busy timeout is one second.
-            usleep(200000);
+            // A deferred read-then-write transaction fails immediately here.
+            // Hold the rollback-journal duplicate past the old fixture's
+            // one-second timeout to exercise the application's actual wait.
+            usleep($duplicate && $journalMode === 'DELETE' ? 1250000 : 200000);
             self::assertTrue($browser->isRunning(), $browser->getOutput().$browser->getErrorOutput());
             self::assertFileDoesNotExist($fixtureDir.'/result-browser.json');
             self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM finding'));

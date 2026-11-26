@@ -140,6 +140,21 @@ final class FollowUpTest extends DatabaseTestCase
         self::assertSame(0, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
     }
 
+    public function testInventoryRestrictionLinkTargetsFollowUpWithListContext(): void
+    {
+        $finding = $this->finding();
+        $this->followUp->save($finding, ['checks_blocked' => '1']);
+        $response = $this->request('/findings?q=policy.invalid&pageSize=10');
+        $document = new \DOMDocument();
+        @$document->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($document);
+        $href = $xpath->evaluate('string(//tr[@data-finding-id="'.$finding->getId().'"]//td[@data-dimension="next-step"]/a/@href)');
+        self::assertSame('/findings/'.$finding->getId(), parse_url($href, PHP_URL_PATH));
+        self::assertSame('nachverfolgung', parse_url($href, PHP_URL_FRAGMENT));
+        parse_str(parse_url($href, PHP_URL_QUERY), $query);
+        self::assertSame('/findings?scope=active&q=policy.invalid&pageSize=10&page=1', $query['return_to']);
+    }
+
     public function testRestrictionDuringWorkerReadinessPreventsClaimAndCapture(): void
     {
         $f = $this->finding();

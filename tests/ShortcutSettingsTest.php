@@ -58,6 +58,11 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertStringContainsString('Jedes Tastenkürzel darf nur einmal vergeben werden.', $response->getContent());
         self::assertStringContainsString('value="SHOULD-NOT-SAVE"', $response->getContent());
         self::assertSame($before, $this->entityManager->getConnection()->fetchAllAssociative('SELECT * FROM setting ORDER BY id'));
+        $parameters['shortcut_bindings'] = ['nav.status' => 'Shift+B'];
+        $response = $this->request('/settings', 'POST', $parameters);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertStringContainsString('Seitenwechsel benötigen eine Tastenkombination mit Ctrl, Alt oder Meta.', $response->getContent());
+        self::assertSame($before, $this->entityManager->getConnection()->fetchAllAssociative('SELECT * FROM setting ORDER BY id'));
         unset($parameters['paste_submit']);
         $parameters['shortcut_bindings'] = ShortcutSettings::DEFAULTS;
         self::assertSame(302, $this->request('/settings', 'POST', $parameters)->getStatusCode());
