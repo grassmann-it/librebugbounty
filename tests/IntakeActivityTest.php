@@ -46,6 +46,7 @@ final class IntakeActivityTest extends DatabaseTestCase
         $global = $this->activity->snapshot($this->browser, 'today', 15, 'all', $now);
         self::assertSame(1, $global['stats']['count']);
         self::assertSame($import->getId(), $global['history']['findings'][0]['id']);
+        self::assertSame([], $global['history']['sessionUrls']);
 
         $receipt = $this->capture('https://import.example.test/old', $now);
         self::assertFalse($receipt['result']->created);
@@ -72,6 +73,9 @@ final class IntakeActivityTest extends DatabaseTestCase
         self::assertSame(61, $snapshot['stats']['count']);
         self::assertSame(61, $snapshot['activeSession']['count']);
         self::assertCount(50, $snapshot['history']['findings']);
+        $global = $this->activity->snapshot($this->browser, history: 'all', now: $now->modify('+3 minutes'));
+        self::assertContains('https://count.example.test/import', array_column($global['history']['findings'], 'url'));
+        self::assertSame(array_column($snapshot['history']['findings'], 'url'), $global['history']['sessionUrls']);
         self::assertNull($snapshot['stats']['averagePerWindow']);
         $this->intake->assess($first, 'discarded');
         self::assertSame(61, $this->activity->snapshot($this->browser, now: $now->modify('+3 minutes'))['stats']['count']);

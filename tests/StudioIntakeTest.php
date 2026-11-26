@@ -123,6 +123,30 @@ final class StudioIntakeTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public static function batchLocales(): iterable
+    {
+        yield 'German' => ['de', 'URL-Prüfliste', 'Alle hinzufügen', 'Optionen für alle URLs'];
+        yield 'English' => ['en', 'URL checklist', 'Add all', 'Options for all URLs'];
+    }
+
+    #[DataProvider('batchLocales')]
+    public function testBatchChecklistUsesTheExistingFormAndLocalizedControls(string $locale, string $title, string $submit, string $options): void
+    {
+        self::getContainer()->set(UiTranslator::class, new UiTranslator($locale));
+        $xpath = $this->xpath($this->request('/')->getContent());
+        $form = $this->intakeForm($xpath);
+
+        self::assertSame('/findings', $form->getAttribute('action'));
+        self::assertSame(1, $xpath->query('.//input[@name="url"][@type="url"][@required]', $form)->length);
+        self::assertSame(1, $xpath->query('.//button[@type="submit"]', $form)->length);
+        self::assertSame(1, $xpath->query('.//section[@data-intake-batch][@hidden][@aria-labelledby="studio-intake-batch-title"]', $form)->length);
+        self::assertSame($title, $xpath->evaluate('string(.//h2[@id="studio-intake-batch-title"][@tabindex="-1"])', $form));
+        self::assertSame($submit, $xpath->evaluate('string(.//button[@data-intake-batch-submit][@type="button"])', $form));
+        self::assertSame(1, $xpath->query('.//button[@data-intake-batch-cancel][@type="button"]', $form)->length);
+        self::assertSame($options, $xpath->evaluate('string(.//summary//*[@data-intake-batch-options])', $form));
+        self::assertSame(1, $xpath->query('//*[@data-intake-batch-status][@role="status"][@aria-live="polite"]')->length);
+    }
+
     public static function helpLocales(): iterable
     {
         yield 'German' => ['de', 'URL erfassen – so funktioniert’s', '23 Tagen', '7 Tagen'];

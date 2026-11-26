@@ -23,6 +23,20 @@
     const toasts = root.querySelector('#intake-toasts');
     if (![urlInput, payloadInput, notesInput, submitButton, list, notice, statusNotice, storageNotice, history, toasts].every(Boolean)) return;
     const submitLabel = submitButton.textContent.trim();
+    const batchPanel = form.querySelector('[data-intake-batch]');
+    const batchTitle = batchPanel.querySelector('h2');
+    const batchList = batchPanel.querySelector('[data-intake-batch-list]');
+    const batchSubmit = batchPanel.querySelector('[data-intake-batch-submit]');
+    const batchClear = batchPanel.querySelector('[data-intake-batch-clear]');
+    const batchCancel = batchPanel.querySelector('[data-intake-batch-cancel]');
+    const batchStatus = root.querySelector('[data-intake-batch-status]');
+    const batchOptions = form.querySelector('[data-intake-batch-options]');
+    const singleOptions = form.querySelector('[data-intake-single-options]');
+    const detailFields = [payloadInput, notesInput, declaredTypeInput].filter(Boolean);
+    const batchViews = new WeakMap();
+    const validationInput = document.createElement('input');
+    validationInput.type = 'url';
+    validationInput.required = true;
     const countLabel = root.querySelector('[data-intake-count]');
     const payloadLabel = root.querySelector('[data-intake-payload-label]');
     const storageKey = root.dataset.intakeStorageKey || 'librebugbounty.intake.v1';
@@ -46,6 +60,9 @@
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let entries = [];
     let saving = false;
+    let batchRows = [];
+    let batchRun;
+    let batchRowId = 0;
     let polling = false;
     let pollTimer;
     let refreshAll = true;
@@ -72,6 +89,7 @@
     const findingLink = (id) => uuidPattern.test(text(id)) ? '/findings/' + encodeURIComponent(id) : null;
     const declaredType = (value) => declaredTypeInput && Array.from(declaredTypeInput.options).some((option) => option.value === value) ? value : 'unclassified';
     const draft = () => ({ url: urlInput.value, payload: payloadInput.value, defaultPayload: payloadInput.defaultValue, notes: notesInput.value, declaredType: declaredType(declaredTypeInput?.value) });
+    const unconfirmedError = 'Die Speicherung wurde nicht bestätigt. Die Anfrage kann angekommen sein. Deine Eingabe bleibt erhalten; eine erneute Übernahme erfolgt nur auf deinen Klick.';
     const updatePayloadLabel = () => { if (payloadLabel) payloadLabel.textContent = payloadInput.value.trim() || payloadInput.placeholder; };
     const observationLabelKeys = {
       still_vulnerable: 'Nachweis (still_vulnerable)',
@@ -92,7 +110,7 @@
     function persist() {
       updatePayloadLabel();
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, entries, draft: draft() }));
+        sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, entries, draft: draft(), batchRows }));
       } catch (_) {
         storageNotice.textContent = t('Der Sitzungsverlauf kann in diesem Browser gerade nicht gespeichert werden. Er bleibt bis zum Neuladen sichtbar.');
       }
@@ -133,9 +151,15 @@
     }
 
     function restoreState() {
+      batchRows = [];
       try {
         const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
         if (stored && stored.version === 1 && Array.isArray(stored.entries)) {
+          if (Array.isArray(stored.batchRows)) {
+            batchRows = stored.batchRows.filter((row) => typeof row?.value === 'string').map((row) => ({
+              value: row.value, error: text(row.error), knownDuplicate: row.knownDuplicate === true,
+            }));
+          }
           restored.clear();
           entries = stored.entries.slice(0, maxEntries).filter((entry) => entry && typeof entry.localId === 'string' && typeof entry.url === 'string').map((entry) => {
             const findingId = findingLink(entry.findingId) ? entry.findingId : null;
@@ -345,6 +369,7 @@
     }
 
     function render() {
+      renderBatch();
       const displayed = visibleEntries();
       const globalHistory = activitySnapshot ? activitySnapshot.history.scope === 'all' : sessionOnly?.checked === false;
       if (countLabel) countLabel.textContent = t('Letzte {count}', { count: displayed.length });
@@ -641,7 +666,7 @@
 
     function schedulePoll(delay) {
       clearTimeout(pollTimer);
-      if (document.visibilityState !== 'visible') return;
+      if (batchRun || document.visibilityState !== 'visible') return;
       if (idsToRefresh().length > 0) {
         pollTimer = setTimeout(poll, delay);
         return;
@@ -655,7 +680,7 @@
     }
 
     async function poll() {
-      if (polling || document.visibilityState !== 'visible') return;
+      if (batchRun || polling || document.visibilityState !== 'visible') return;
       clearTimeout(pollTimer);
       const fullRefresh = refreshAll;
       const ids = idsToRefresh();
@@ -708,7 +733,7 @@
         }
         changes.forEach((change) => toast(change.entry, change.previousStatus, change.wasMissing));
       } catch (_) {
-        if (requestLifecycle !== lifecycle) return;
+        if (requestLifecycle !== lifecycle || batchRun) return;
         statusNotice.textContent = t('Der Ergebnisstand konnte gerade nicht aktualisiert werden. Der letzte bekannte Stand bleibt sichtbar.');
         nextDelay = 5000;
       } finally {
@@ -719,23 +744,12 @@
       }
     }
 
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (saving || !form.reportValidity()) return;
+    function beginSave() {
+      if (saving) return false;
       if (activityActionPending) {
         notice.textContent = t('Die Session wird gerade aktualisiert. Bitte danach erneut erfassen.');
-        return;
+        return false;
       }
-      const submitted = draft();
-      const entry = {
-        localId: globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(16).slice(2),
-        sessionId: activitySnapshot?.activeSession?.id || null, legacy: false,
-        url: submitted.url.trim(), notes: submitted.notes, payload: submitted.payload, declaredType: submitted.declaredType,
-        submittedAt: new Date().toISOString(), saveState: 'saving', findingId: null,
-        outcome: null, status: null, missing: false, errorKey: '', error: '',
-      };
-      entries.unshift(entry);
-      entries = entries.slice(0, maxEntries);
       saving = true;
       ++activitySequence;
       activityController?.abort();
@@ -743,10 +757,41 @@
       submitButton.disabled = true;
       submitButton.textContent = t('Speichert …');
       form.setAttribute('aria-busy', 'true');
-      notice.textContent = t('Wird gespeichert …');
+      renderActivity();
+      return true;
+    }
+
+    function finishSave(confirmed) {
+      saving = false;
+      submitButton.disabled = false;
+      submitButton.textContent = submitLabel;
+      form.removeAttribute('aria-busy');
       render();
       renderActivity();
       persist();
+      if (confirmed) {
+        poll();
+        channel?.postMessage({ type: 'activity' });
+      }
+      refreshActivity();
+    }
+
+    function createEntry(submitted) {
+      return {
+        localId: globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(16).slice(2),
+        sessionId: activitySnapshot?.activeSession?.id || null, legacy: false,
+        url: submitted.url.trim(), notes: submitted.notes, payload: submitted.payload, declaredType: submitted.declaredType,
+        submittedAt: new Date().toISOString(), saveState: 'saving', findingId: null,
+        outcome: null, status: null, missing: false, errorKey: '', error: '',
+      };
+    }
+
+    function recordEntry(entry) {
+      entries.unshift(entry);
+      entries = entries.slice(0, maxEntries);
+    }
+
+    async function saveEntry(entry) {
       const controller = new AbortController();
       submissionController = controller;
       const requestLifecycle = lifecycle;
@@ -762,8 +807,7 @@
             entry.saveState = 'failed';
             entry.errorKey = text(data.errorKey);
             entry.error = t(entry.errorKey || text(data.error)) || t('Die Eingabe wurde nicht gespeichert. Bitte prüfen oder die Seite neu laden.');
-            notice.textContent = entry.error;
-            return;
+            return response.status;
           }
           throw new Error('save unconfirmed');
         }
@@ -779,39 +823,238 @@
           knownGeneration = 0;
         }
         knownGeneration = Math.max(knownGeneration, Number(data.intakeSessionGeneration) || 0);
-        announceMilestone = data.outcome === 'stored';
         const status = normalizeStatus(data.status);
         const current = rememberStatus(entry.findingId, status?.id === entry.findingId ? status : null, false, statusRead);
         entry.status = current.status;
         entry.missing = current.missing;
+      } catch (_) {
+        if (requestLifecycle !== lifecycle) return;
+        entry.saveState = 'unconfirmed';
+        entry.errorKey = unconfirmedError;
+        entry.error = t(unconfirmedError);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (saving || !form.reportValidity() || !beginSave()) return;
+      const submitted = draft();
+      const entry = createEntry(submitted);
+      recordEntry(entry);
+      notice.textContent = t('Wird gespeichert …');
+      render();
+      persist();
+      const requestLifecycle = lifecycle;
+      await saveEntry(entry);
+      if (requestLifecycle !== lifecycle) return;
+      if (entry.saveState === 'confirmed') {
+        announceMilestone = entry.outcome === 'stored';
         const activeField = document.activeElement;
         // Preserve edits typed while the request was still in flight.
         if (urlInput.value === submitted.url) urlInput.value = '';
         if (notesInput.value === submitted.notes) notesInput.value = '';
-        notice.textContent = t(data.outcome === 'duplicate' ? 'Bereits vorhanden. Der bestehende Fall bleibt erhalten.'
+        notice.textContent = t(entry.outcome === 'duplicate' ? 'Bereits vorhanden. Der bestehende Fall bleibt erhalten.'
           : 'Gespeichert. Bereit für die nächste URL.');
         if (![urlInput, payloadInput, notesInput, declaredTypeInput].includes(activeField)) urlInput.focus();
-      } catch (_) {
-        if (requestLifecycle !== lifecycle) return;
-        entry.saveState = 'unconfirmed';
-        entry.error = t('Die Speicherung wurde nicht bestätigt. Die Anfrage kann angekommen sein. Deine Eingabe bleibt erhalten; eine erneute Übernahme erfolgt nur auf deinen Klick.');
-        notice.textContent = t('Speicherung nicht bestätigt. Deine Eingabe bleibt erhalten.');
-      } finally {
-        clearTimeout(timeout);
-        if (requestLifecycle !== lifecycle) return;
-        saving = false;
-        submitButton.disabled = false;
-        submitButton.textContent = submitLabel;
-        form.removeAttribute('aria-busy');
-        render();
-        renderActivity();
-        persist();
-        if (entry.saveState === 'confirmed') {
-          poll();
-          channel?.postMessage({ type: 'activity' });
-        }
-        refreshActivity();
+      } else {
+        notice.textContent = entry.saveState === 'failed' ? entry.error : t('Speicherung nicht bestätigt. Deine Eingabe bleibt erhalten.');
       }
+      finishSave(entry.saveState === 'confirmed');
+    });
+
+    function batchUrl(value) {
+      const trimmed = value.trim();
+      // A pasted bare domain is shorthand for HTTPS. Preserve the submitted
+      // path, query and encoding, since the API compares exact URL strings.
+      const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
+      validationInput.value = url;
+      const authority = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1];
+      const host = authority?.split('@').pop().match(/^([^:\\%]+)(?::[0-9]+)?$/)?.[1]?.replace(/^\.+|\.+$/g, '');
+      if (!host || !validationInput.validity.valid || Array.from(url).length > 4096) return '';
+      try {
+        const ascii = /[^\x00-\x7f]/.test(host) ? new URL('http://' + host).hostname : host;
+        return /^(?=.{1,255}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(ascii) ? url : '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function checkBatch() {
+      if (batchRows.length === 0) return [];
+      const history = activitySnapshot?.history;
+      const sessionUrls = history?.scope === 'all' ? history.sessionUrls || [] : activityEntries.filter((entry) => !entry.missing).map((entry) => entry.url);
+      const sessionId = currentSession()?.id;
+      const snapshotBehind = knownScope && knownGeneration > Number(activitySnapshot?.sessionGeneration);
+      const local = entries.filter((entry) => entry.saveState === 'confirmed' && !entry.missing && (!activitySnapshot
+        || entry.sessionId === sessionId || (snapshotBehind && entry.pendingHistoryScope === knownScope)));
+      const known = new Set([...sessionUrls, ...local.map((entry) => entry.status?.url || entry.url)]);
+      const seen = new Set();
+      return batchRows.map((row) => {
+        const url = batchUrl(row.value);
+        const repeated = seen.has(url);
+        if (url) seen.add(url);
+        return { row, url, repeated, duplicate: row.knownDuplicate || known.has(url) };
+      });
+    }
+
+    function batchRowView(row) {
+      if (batchViews.has(row)) return batchViews.get(row);
+      const item = element('li');
+      const input = element('input');
+      input.inputMode = 'url';
+      input.spellcheck = false;
+      input.value = row.value;
+      const status = element('span', undefined, 'studio-status');
+      status.id = 'intake-batch-row-' + ++batchRowId;
+      input.setAttribute('aria-describedby', status.id);
+      input.addEventListener('input', () => {
+        row.value = input.value;
+        row.error = '';
+        row.knownDuplicate = false;
+        renderBatch();
+      });
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') event.preventDefault();
+      });
+      const remove = element('button', t('Entfernen'), 'studio-entry-retry');
+      remove.type = 'button';
+      remove.addEventListener('click', () => {
+        const index = batchRows.indexOf(row);
+        batchRows.splice(index, 1);
+        renderBatch();
+        persist();
+        (batchViews.get(batchRows[index] || batchRows[index - 1])?.remove || batchSubmit).focus();
+        if (batchPanel.hidden) urlInput.focus();
+        batchStatus.textContent = t('Zeilen in der Prüfliste: {count}.', { count: batchRows.length });
+      });
+      item.append(input, remove, status);
+      const view = { item, input, remove, status };
+      batchViews.set(row, view);
+      return view;
+    }
+
+    function renderBatch() {
+      batchPanel.hidden = batchRows.length === 0 && !batchRun;
+      batchOptions.hidden = batchPanel.hidden;
+      singleOptions.hidden = !batchPanel.hidden;
+      batchCancel.hidden = !batchRun;
+      batchCancel.setAttribute('aria-disabled', String(Boolean(batchRun?.cancelled)));
+      batchClear.disabled = saving;
+      const checked = checkBatch();
+      const count = checked.filter(({ url, repeated, duplicate }) => url && !repeated && !duplicate).length;
+      batchSubmit.textContent = count ? t('Alle hinzufügen ({count})', { count }) : t('Alle hinzufügen');
+      batchSubmit.disabled = saving || count === 0;
+      const items = checked.map(({ row, url, repeated, duplicate }, index) => {
+        const { item, input, remove, status } = batchRowView(row);
+        input.disabled = remove.disabled = Boolean(batchRun);
+        input.setAttribute('aria-label', t('URL in Zeile {line}', { line: index + 1 }));
+        remove.setAttribute('aria-label', t('Zeile {line} entfernen', { line: index + 1 }));
+        input.setAttribute('aria-invalid', String(!url));
+        if (batchRun?.current === row) {
+          status.textContent = t('Speichert …');
+          status.dataset.tone = 'pending';
+        } else if (!url || row.error) {
+          status.textContent = url ? t(row.error) : t('Die URL oder ihre Domain ist ungültig.');
+          status.dataset.tone = 'error';
+        } else {
+          status.textContent = repeated ? t('Doppelt in der Prüfliste') : duplicate ? t('Schon vorhanden') : t('Neu');
+          status.dataset.tone = repeated || duplicate ? 'pending' : 'success';
+        }
+        return item;
+      });
+      if (items.length !== batchList.children.length || items.some((item, index) => item !== batchList.children[index])) {
+        batchList.replaceChildren(...items);
+      }
+    }
+
+    batchClear.addEventListener('click', () => {
+      batchRows = [];
+      renderBatch();
+      persist();
+      urlInput.focus();
+      batchStatus.textContent = t('Prüfliste geleert.');
+    });
+
+    batchCancel.addEventListener('click', () => {
+      if (!batchRun || batchRun.cancelled) return;
+      batchRun.cancelled = true;
+      batchCancel.setAttribute('aria-disabled', 'true');
+      batchStatus.textContent = t('Wartet auf die laufende Speicherung und bricht dann ab.');
+    });
+
+    batchSubmit.addEventListener('click', async () => {
+      const queue = checkBatch().filter(({ url, repeated, duplicate }) => url && !repeated && !duplicate);
+      if (queue.length === 0 || !beginSave()) return;
+      const submitted = draft();
+      const requestLifecycle = lifecycle;
+      const run = { current: null, cancelled: false };
+      batchRun = run;
+      clearTimeout(pollTimer);
+      statusController?.abort();
+      detailFields.forEach((field) => { field.disabled = true; });
+      notice.textContent = '';
+      let done = 0;
+      let saved = 0;
+      let confirmed = false;
+      let stopped = false;
+      const progress = () => ({ done, total: queue.length, saved });
+      batchStatus.textContent = t('{done} von {total} verarbeitet · {saved} hinzugefügt', progress());
+      for (const { row, url } of queue) {
+        run.current = row;
+        // A reload after dispatch leaves the URL available for a deliberate retry.
+        row.error = unconfirmedError;
+        renderBatch();
+        if (done === 0) batchCancel.focus();
+        persist();
+        const entry = createEntry({ ...submitted, url });
+        const responseStatus = await saveEntry(entry);
+        if (requestLifecycle !== lifecycle) return;
+        run.current = null;
+        done++;
+        row.error = entry.errorKey || entry.error;
+        if (entry.saveState === 'confirmed') {
+          confirmed = true;
+          recordEntry(entry);
+          if (entry.outcome === 'stored') {
+            announceMilestone = true;
+            saved++;
+            batchRows = batchRows.filter((item) => item !== row);
+          } else {
+            row.knownDuplicate = true;
+          }
+        }
+        render();
+        persist();
+        if (run.cancelled) break;
+        // A missing receipt can leave a write in progress on the server.
+        stopped = entry.saveState === 'unconfirmed' || responseStatus === 403;
+        if (stopped) break;
+        batchStatus.textContent = t('{done} von {total} verarbeitet · {saved} hinzugefügt', progress());
+      }
+      const returnFocus = document.activeElement === batchCancel;
+      batchRun = null;
+      detailFields.forEach((field) => { field.disabled = false; });
+      batchStatus.textContent = run.cancelled
+        ? t('Abgebrochen · {done} von {total} verarbeitet · {saved} hinzugefügt', progress())
+        : stopped ? t('Angehalten · {done} von {total} verarbeitet · {saved} hinzugefügt', progress())
+          : t('Sammelerfassung fertig · {done} von {total} verarbeitet · {saved} hinzugefügt', progress());
+      finishSave(confirmed);
+      if (!confirmed) schedulePoll(0);
+      if (returnFocus) (batchPanel.hidden ? urlInput : batchTitle).focus();
+    });
+
+    urlInput.addEventListener('paste', (event) => {
+      const values = (event.clipboardData?.getData('text/plain') || '').split(/\r\n?|\n/).map((value) => value.trim()).filter(Boolean);
+      if (event.defaultPrevented || values.length < 2) return;
+      event.preventDefault();
+      if (saving) return;
+      batchRows.push(...values.map((value) => ({ value, error: '', knownDuplicate: false })));
+      renderBatch();
+      persist();
+      batchStatus.textContent = t('Zeilen in der Prüfliste: {count}.', { count: batchRows.length });
+      batchTitle.focus();
     });
 
     // With manual intake, a second paste of the same complete URL must not
@@ -883,6 +1126,9 @@
       activityController?.abort();
       ++activitySequence;
       restoreState();
+      batchRun = null;
+      detailFields.forEach((field) => { field.disabled = false; });
+      batchStatus.textContent = '';
       saving = false;
       polling = false;
       activityActionPending = false;
@@ -931,6 +1177,7 @@
     }
     openChannel();
     history.hidden = false;
+    form.querySelector('[data-intake-batch-hint]').hidden = false;
     updatePayloadLabel();
     render();
     poll();

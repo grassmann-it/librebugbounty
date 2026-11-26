@@ -101,6 +101,8 @@ async function main() {
       await realPaste(page, '#studio-url', 'https://callback.example/finish?case=Exact');
       assert.equal(await page.locator('#studio-url').inputValue(), 'https://paste.example/redirect?next=https://callback.example/finish?case=Exact', 'A different URL pasted into a query remains a native edit');
       assert.equal(await paste(page, '#studio-url', 'partial_marker'), false);
+      assert.equal(await paste(page, '#studio-url', 'https://paste.example/a\nhttps://paste.example/b'), true);
+      assert.equal(await page.locator('[data-intake-batch-list] > li').count(), 2);
       assert.equal(await page.evaluate(() => window.pasteSubmits), 0);
       await page.close();
     }
@@ -160,11 +162,11 @@ async function main() {
     await page.locator('#studio-url').fill('https://paste.example/untouched');
     for (const value of ['ordinary text', 'https://paste.example/one\nhttps://paste.example/two', 'https://paste.example/one\ncontinued', 'ftp://paste.example/file', 'javascript:alert(1)', 'https://', 'hello', 'hello world.example']) {
       assert.equal(await paste(page, 'body', value), false, value);
-      assert.equal(await paste(page, '#studio-url', value), false, value);
+      if (!value.includes('\n')) assert.equal(await paste(page, '#studio-url', value), false, value);
     }
     assert.equal(await page.locator('#studio-url').inputValue(), 'https://paste.example/untouched');
     assert.equal(await page.evaluate(() => window.pasteSubmits), submissions);
-    mark('Notes, other inputs, contenteditable, dialogs, iframe and non-URL/multiline text never auto-submit');
+    mark('Notes, other inputs, contenteditable, dialogs, iframe and text outside the URL field never auto-submit');
 
     let release;
     const gate = new Promise(resolve => { release = resolve; });
@@ -219,6 +221,118 @@ async function main() {
     mark('Manual in-flight repeat preserves the request and newer draft; explicit same-URL submission still returns the existing case');
     assert.deepEqual(await counts(), { finding: stored, screenshot_job: stored, retest_run: 0, evidence: 0, queued: stored });
     assert.equal(posts.length, submissions + 3);
+
+    await context.addCookies([{ name: 'lbb_locale', value: 'en', url: origin }]);
+    const batch = await open('1');
+    const checklist = batch.locator('[data-intake-batch-list] > li');
+    const addAll = batch.getByRole('button', { name: /^Add all/ });
+    const batchProgress = batch.locator('[data-intake-batch-status]');
+    const historyFilter = batch.locator('[data-intake-session-only]');
+    const globalHistory = batch.waitForResponse(response => response.url().includes('/api/intake/activity?') && response.url().includes('history=all'));
+    await historyFilter.uncheck();
+    const globalResponse = await globalHistory;
+    assert.equal(globalResponse.status(), 200, await globalResponse.text());
+    const activity = await globalResponse.json();
+    assert.equal(activity.history.scope, 'all');
+    assert.ok(activity.history.sessionUrls.includes(manualUrl));
+    await batch.waitForFunction(() => document.querySelector('[data-intake-history-hint]').textContent.includes('regardless of session'));
+    await batch.locator('#studio-payload').fill('SHARED MARKER');
+    await batch.locator('#studio-declared-type').selectOption('information_disclosure');
+    await batch.locator('#studio-notes').fill('Shared note');
+
+    const urls = Array.from({ length: 20 }, (_, index) => `https://batch.example/item-${index}?case=Exact%2f${index}`);
+    const rejected = 'https://batch.example/rejected';
+    const existing = 'https://batch.example/already-stored';
+    const inputs = [...urls, manualUrl, urls[0].slice('https://'.length), 'invalid URL', 'https://batch.example/remove', rejected, existing];
+    const firstBatchPost = posts.length;
+    await realPaste(batch, '#studio-url', inputs.join('\r\n'));
+    await batchProgress.filter({ hasText: 'Lines in the checklist: 26.' }).waitFor();
+    assert.equal(await checklist.count(), 26);
+    assert.equal(await checklist.nth(20).locator('.studio-status').innerText(), 'Already exists');
+    assert.equal(await checklist.nth(21).locator('.studio-status').innerText(), 'Duplicate in checklist');
+    assert.equal(await checklist.nth(22).locator('input').getAttribute('aria-invalid'), 'true');
+    assert.equal(await batch.evaluate(() => document.activeElement.id), 'studio-intake-batch-title');
+    assert.equal(await batch.evaluate(() => window.pasteSubmits), 0);
+    assert.equal(posts.length, firstBatchPost);
+    await checklist.nth(23).getByRole('button', { name: 'Remove line 24' }).press('Enter');
+    assert.equal(await checklist.count(), 25);
+    assert.equal(await addAll.innerText(), 'Add all (22)');
+
+    const sessionHistory = batch.waitForResponse(response => response.url().includes('/api/intake/activity?') && response.url().includes('history=session'));
+    await historyFilter.check();
+    await sessionHistory;
+    await batch.waitForFunction(() => document.querySelector('[data-intake-history-hint]').textContent.includes('in this session'));
+    await batch.route('**/api/findings/status?*', route => route.fulfill({ json: { findings: [], missingIds: [] } }));
+    const batchBodies = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let unblock;
+    let blockNext = new Promise(resolve => { unblock = resolve; });
+    await batch.route('**/api/findings', async route => {
+      assert.equal(route.request().method(), 'POST');
+      assert.equal(new URL(route.request().url()).origin, origin);
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const body = new URLSearchParams(route.request().postData());
+      batchBodies.push(body);
+      const gate = blockNext;
+      blockNext = null;
+      await gate;
+      const url = body.get('url');
+      const duplicate = url === existing;
+      const id = '00000000-0000-4000-8000-' + String(batchBodies.length).padStart(12, '0');
+      inFlight--;
+      if (url === rejected) return route.fulfill({ status: 422, json: { errorKey: 'Eingabefelder müssen Text enthalten.' } });
+      return route.fulfill({ status: duplicate ? 200 : 201, json: {
+        outcome: duplicate ? 'duplicate' : 'stored', finding: { id, url },
+        status: { id, url, screenshot: { state: 'queued' } },
+        intakeSessionId: activity.activeSession.id, intakeScopeId: activity.scopeId,
+        intakeSessionGeneration: activity.sessionGeneration,
+      } });
+    });
+    await addAll.press('Enter');
+    await batchProgress.filter({ hasText: '0 of 22 processed' }).waitFor();
+    await checklist.first().locator('.studio-status').filter({ hasText: 'Saving' }).waitFor();
+    unblock();
+    await batchProgress.filter({ hasText: 'Batch complete · 22 of 22 processed · 20 added' }).waitFor();
+    const postedUrls = batchBodies.map(body => body.get('url'));
+    assert.deepEqual(postedUrls, [...urls, rejected, existing]);
+    assert.equal(maxInFlight, 1);
+    for (const body of batchBodies) {
+      assert.equal(body.get('payload'), 'SHARED MARKER');
+      assert.equal(body.get('declaredType'), 'information_disclosure');
+      assert.equal(body.get('annotate'), 'Shared note');
+      assert.ok(body.get('_token'));
+      assert.equal(body.get('browserIntake'), '1');
+    }
+    const savedBatchUrls = await batch.locator('#intake-history-list [data-save-state="confirmed"] .studio-entry-url').allTextContents();
+    assert.deepEqual(savedBatchUrls.filter(url => urls.includes(url)).sort(), [...urls].sort());
+    assert.equal(await checklist.count(), 5);
+    assert.equal(await checklist.nth(2).locator('.studio-status').innerText(), 'The URL or its domain is invalid.');
+    assert.match(await checklist.nth(3).locator('.studio-status').innerText(), /text/i);
+    assert.equal(await checklist.nth(4).locator('.studio-status').innerText(), 'Already exists');
+    await checklist.nth(2).locator('input').fill('https://batch.example/corrected');
+    assert.equal(await checklist.nth(2).locator('.studio-status').innerText(), 'New');
+    assert.equal(await addAll.innerText(), 'Add all (2)');
+    mark('20 pasted URLs use sequential mocked writes and normal history; invalid URLs, duplicates and failures stay in the editable checklist');
+
+    await batch.getByRole('button', { name: 'Clear list' }).click();
+    blockNext = new Promise(resolve => { unblock = resolve; });
+    await realPaste(batch, '#studio-url', ['one', 'two', 'three'].map(name => `https://batch.example/${name}`).join('\n'));
+    await addAll.click();
+    await batch.getByRole('button', { name: 'Cancel batch' }).press('Enter');
+    await batchProgress.filter({ hasText: 'Waiting for the current save' }).waitFor();
+    unblock();
+    await batchProgress.filter({ hasText: 'Cancelled · 1 of 3 processed · 1 added' }).waitFor();
+    assert.equal(batchBodies.length, 23);
+    assert.equal(posts.length, firstBatchPost + 23);
+    assert.equal(await checklist.count(), 2);
+    assert.equal(await addAll.innerText(), 'Add all (2)');
+    await batch.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await batch.evaluate(() => document.documentElement.scrollWidth), 390);
+    assert.deepEqual(await counts(), { finding: stored, screenshot_job: stored, retest_run: 0, evidence: 0, queued: stored });
+    mark('Keyboard cancellation waits for the active write, keeps unsent URLs and makes no real batch writes');
+
     assert.ok(posts.every(post => new URL(post.url).pathname === '/api/findings'));
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     mark('Only expected intake POSTs, queued jobs without workers, no target requests or JS errors');

@@ -145,7 +145,12 @@ final class IntakeActivityService
                 'activeSession' => $active !== null ? $this->sessionView($active, $timestamp) : null,
                 'resumableSession' => $resumable !== null ? $this->sessionView($resumable, $timestamp) : null,
                 'stats' => $this->stats($browserId, $display, $period, $minutes, $timestamp),
-                'history' => ['scope' => $history, 'findings' => $this->history($history, $display), 'limit' => 50],
+                'history' => [
+                    'scope' => $history,
+                    'findings' => $this->history($history, $display),
+                    'limit' => 50,
+                    ...($history === 'all' ? ['sessionUrls' => array_column($this->sessionHistoryRows($display), 'url')] : []),
+                ],
             ];
         });
     }
@@ -273,7 +278,7 @@ final class IntakeActivityService
         // ordinary Doctrine timestamps share one storage format/source zone.
         $rows = $scope === 'all'
             ? $this->connection->fetchAllAssociative('SELECT id, COALESCE(submitted_at, created_at) AS recorded_at FROM finding ORDER BY COALESCE(submitted_at, created_at) DESC, rowid DESC LIMIT 50')
-            : ($session !== null ? $this->connection->fetchAllAssociative('SELECT f.id, e.recorded_at FROM intake_session_entry e INNER JOIN finding f ON f.id = e.finding_id WHERE e.session_id = ? ORDER BY e.recorded_at DESC, e.rowid DESC LIMIT 50', [$session['id']]) : []);
+            : $this->sessionHistoryRows($session);
         $result = [];
         foreach ($rows as $row) {
             $finding = $this->findings->find($row['id']);
@@ -282,6 +287,14 @@ final class IntakeActivityService
             $result[] = ['id' => $finding->getId(), 'url' => $finding->getUrl(), 'detailUrl' => '/findings/'.$finding->getId(), 'createdAt' => $this->date($date), 'status' => $this->status->status($finding)];
         }
         return $result;
+    }
+
+    private function sessionHistoryRows(?array $session): array
+    {
+        return $session === null ? [] : $this->connection->fetchAllAssociative(
+            'SELECT f.id, f.url, e.recorded_at FROM intake_session_entry e INNER JOIN finding f ON f.id = e.finding_id WHERE e.session_id = ? ORDER BY e.recorded_at DESC, e.rowid DESC LIMIT 50',
+            [$session['id']],
+        );
     }
 
     private function date(int $timestamp): string

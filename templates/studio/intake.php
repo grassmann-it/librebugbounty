@@ -38,17 +38,18 @@ ob_start();
             <label class="studio-url-field" for="studio-url">
               <span class="studio-sr-only">URL</span>
               <svg class="studio-url-icon" width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m8 12 4-4m-5 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m0 8a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-1 1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-              <input id="studio-url" name="url" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://example.com/" required autofocus>
+              <input id="studio-url" name="url" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://example.com/" aria-describedby="studio-intake-save-hint" required autofocus>
             </label>
             <button class="studio-submit" type="submit">
               <?= $escape($t('Erfassen')) ?>
             </button>
           </div>
-          <p class="studio-intake-save-hint"><?= $escape($t('Erfassen speichert den Fall vor der Browseraufnahme. Ob ein Screenshot vorliegt, siehst du anschließend im Verlauf.')) ?></p>
+          <p class="studio-intake-save-hint" id="studio-intake-save-hint"><?= $escape($t('Erfassen speichert den Fall vor der Browseraufnahme. Ob ein Screenshot vorliegt, siehst du anschließend im Verlauf.')) ?> <span data-intake-batch-hint hidden><?= $escape($t('Mehrere URLs auf einmal einfügen, eine pro Zeile.')) ?></span></p>
 
           <details class="studio-details">
             <summary>
-              <span class="studio-details-label"><?= $escape($t('Details hinzufügen')) ?></span>
+              <span class="studio-details-label" data-intake-single-options><?= $escape($t('Details hinzufügen')) ?></span>
+              <span class="studio-details-label" data-intake-batch-options hidden><?= $escape($t('Optionen für alle URLs')) ?></span>
               <span class="studio-payload-preview"><?= $escape($t('Kennzeichen')) ?> <span data-intake-payload-label><?= $escape($defaultPayload) ?></span></span>
             </summary>
             <div class="studio-details-fields">
@@ -70,8 +71,19 @@ ob_start();
               </label>
             </div>
           </details>
+
+          <section class="studio-intake-batch" data-intake-batch hidden aria-labelledby="studio-intake-batch-title">
+            <h2 id="studio-intake-batch-title" tabindex="-1"><?= $escape($t('URL-Prüfliste')) ?></h2>
+            <div class="studio-intake-batch-actions">
+              <button class="studio-submit" type="button" data-intake-batch-submit><?= $escape($t('Alle hinzufügen')) ?></button>
+              <button class="studio-entry-retry" type="button" data-intake-batch-clear><?= $escape($t('Liste leeren')) ?></button>
+              <button class="studio-entry-retry" type="button" data-intake-batch-cancel hidden><?= $escape($t('Sammelerfassung abbrechen')) ?></button>
+            </div>
+            <ol data-intake-batch-list></ol>
+          </section>
         </form>
 
+        <p class="studio-notice" data-intake-batch-status role="status" aria-live="polite" aria-atomic="true"></p>
         <p id="intake-notice" class="studio-notice" role="status" aria-live="polite"></p>
         <noscript><p class="studio-notice"><?= $escape($t('JavaScript ist deaktiviert. Erfassen speichert den Fall und öffnet seine Detailseite.')) ?></p></noscript>
       </section>
