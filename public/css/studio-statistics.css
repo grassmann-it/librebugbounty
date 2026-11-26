@@ -119,8 +119,9 @@ a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #2
 .stat-card-note { margin: 15px 0 0; color: #96a8c0; font-size: 10px; }
 .stat-snapshot-list, .stat-aging-list { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
 .stat-snapshot-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; min-width: 0; padding: 3px 0; }
-.stat-snapshot-list a:hover .stat-row-label, .stat-aging-list a:hover .stat-row-label { color: #c9ddff; }
+.stat-snapshot-list a:hover .stat-row-label:not([data-certainty="confirmed"]), .stat-aging-list a:hover .stat-row-label { color: #c9ddff; }
 .stat-row-label { color: #b7c8df; font-size: 11px; }
+.stat-snapshot-list a:is([data-snapshot="confirmed"], [data-snapshot="fixed"]) .stat-row-label { color: var(--metric-color); }
 .stat-row-count { color: #dfe9f8; font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .stat-snapshot-track { grid-column: 1 / -1; display: block; height: 5px; border-radius: 3px; background: #293342; overflow: hidden; }
 .stat-snapshot-fill { display: block; height: 100%; border-radius: inherit; background: var(--metric-color, #8d9eb6); }

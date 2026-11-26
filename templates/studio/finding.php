@@ -285,7 +285,7 @@ ob_start();
                   <?= $returnField ?>
                   <input type="hidden" name="fix_window" value="<?= $escape($fixWindow) ?>">
                   <label><input type="checkbox" name="confirm_correction" value="1" required> <?= $escape($t('Ich habe den Fall erneut fachlich geprüft und bestätige, dass er wieder geöffnet werden soll.')) ?></label>
-                  <button class="studio-detail-button" type="submit"><?= $escape($t('Fall wieder öffnen und bestätigen')) ?></button>
+                  <button class="studio-detail-button" type="submit"><?= $escape($t('Fall wieder öffnen und als verwundbar bewerten')) ?></button>
                 </form>
               </details>
             <?php else: ?>
@@ -308,7 +308,7 @@ ob_start();
                 </select>
               </details>
               <div class="studio-assessment-actions">
-                <?php if ($state->canConfirm): ?><button class="studio-detail-button studio-detail-button-primary" type="submit" name="assessment" value="confirmed"><?= $escape($t('Bestätigen')) ?></button><?php endif; ?>
+                <?php if ($state->canConfirm): ?><button class="studio-detail-button" type="submit" name="assessment" value="confirmed"><?= $escape($t('Verwundbar')) ?></button><?php endif; ?>
                 <?php if ($state->canMarkFixed): ?><button class="studio-detail-button" type="submit" name="assessment" value="fixed"><?= $escape($t('Behoben')) ?></button><?php endif; ?>
               </div>
               <?php if ($state->canDiscard): ?>

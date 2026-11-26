@@ -105,7 +105,7 @@ ob_start();
               </label>
               <label class="studio-export-field"><?= $escape($t('Manuelle Bewertung')) ?>
                 <select name="assessment">
-                  <?php foreach (['' => 'Alle Bewertungen', 'confirmed' => 'Befund bestätigt', 'fixed' => 'Behoben', 'discarded' => 'Verworfen', 'unknown' => 'Keine aufgezeichnete Bewertung'] as $value => $label): ?><option value="<?= $escape($value) ?>"<?= $filter->assessment === $value ? ' selected' : '' ?>><?= $escape($t($label)) ?></option><?php endforeach; ?>
+                  <?php foreach (['' => 'Alle Bewertungen', 'confirmed' => 'Verwundbar', 'fixed' => 'Behoben', 'discarded' => 'Verworfen', 'unknown' => 'Keine aufgezeichnete Bewertung'] as $value => $label): ?><option value="<?= $escape($value) ?>"<?= $filter->assessment === $value ? ' selected' : '' ?>><?= $escape($t($label)) ?></option><?php endforeach; ?>
                 </select>
               </label>
               <label class="studio-export-field"><?= $escape($t('Letzte technische Beobachtung')) ?>

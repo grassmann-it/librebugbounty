@@ -65,8 +65,8 @@
 .studio-finding-history p { margin: 7px 0 0; color: #b5c0ce; overflow-wrap: anywhere; }
 .studio-finding-dimension { display: flex; flex-direction: column; gap: 5px; font-size: 11px; overflow-wrap: anywhere; }
 .studio-finding-dimension small { color: var(--studio-muted); font-size: 10px; line-height: 1.5; }
-.studio-finding-state[data-tone="confirmed"] { color: #adcbfb; }
-.studio-finding-state[data-tone="fixed"] { color: var(--studio-green); }
+.studio-finding-state[data-tone="confirmed"] { color: var(--c-err); }
+.studio-finding-state[data-tone="fixed"] { color: var(--c-ok); }
 .studio-finding-state[data-tone="archived"],
 .studio-finding-state[data-tone="unknown"] { color: #b5c0ce; }
 .studio-finding-state[data-tone="pending"] { color: var(--studio-amber); }

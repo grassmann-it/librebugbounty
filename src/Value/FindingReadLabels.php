@@ -25,7 +25,7 @@ final class FindingReadLabels
     public static function assessment(?string $assessment, ?string $reason = null): string
     {
         return match ($assessment) {
-            ManualAssessment::CONFIRMED => 'Befund bestätigt',
+            ManualAssessment::CONFIRMED => 'Verwundbar',
             ManualAssessment::FIXED => 'Behoben',
             ManualAssessment::DISCARDED => $reason === ManualAssessment::DUPLICATE ? 'Verworfen · Duplikat' : 'Verworfen',
             null => 'Keine aufgezeichnete manuelle Bewertung',

@@ -240,7 +240,7 @@
     }
 
     function assessmentLabel(value) {
-      if (value.value === 'confirmed') return t('Befund bestätigt');
+      if (value.value === 'confirmed') return t('Verwundbar');
       if (value.value === 'fixed') return t('Behoben');
       if (value.value === 'discarded') return t(value.reason === 'duplicate' ? 'Verworfen · Duplikat' : 'Verworfen');
       return t('Keine aufgezeichnete manuelle Bewertung');

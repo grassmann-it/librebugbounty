@@ -18,5 +18,5 @@ return array_replace(array_combine(array_keys($english), array_keys($english)), 
     '„Not vulnerable“ speichert „Behoben“. „Vulnerable“ bestätigt den Befund. {keep}Überspringen lässt den Fall unverändert.' => 'Die Bewertung speichert „Behoben“ oder „Bestätigt“. {keep}Überspringen lässt den Fall unverändert.',
     'Cribrum-Claims nach Zustand' => 'Cribrum-Erkenntnisse nach Zustand',
     'Aktive Fälle · gespeicherte Claim-Zustände · unabhängig vom Zeitraum' => 'Aktive Fälle · Belegstand aus Cribrum · unabhängig vom Zeitraum',
-    'Diese Bestandszahlen folgen dem TLD-Filter, nicht dem Aktivitätszeitraum. Die Karten kennzeichnen ihren jeweiligen Zählumfang; jede Gruppe verlinkt genau ihre gezählten Fälle.' => 'Diese Bestandszahlen folgen dem TLD-Filter und sind unabhängig vom Aktivitätszeitraum. Links zu aktuellen Cribrum-Zuständen öffnen die jeweilige Befundgruppe.',
+    'Diese Bestandszahlen folgen dem TLD-Filter, nicht dem Aktivitätszeitraum. Die Karten kennzeichnen ihren jeweiligen Zählumfang; jede Gruppe verlinkt genau ihre gezählten Fälle.' => 'Diese Bestandszahlen folgen dem TLD-Filter und sind unabhängig vom Aktivitätszeitraum. Jeder Link öffnet die Fälle, die in seiner Gruppe gezählt werden.',
 ]);

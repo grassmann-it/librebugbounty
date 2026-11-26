@@ -388,7 +388,7 @@
 .cribrum-badge-item { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .45rem; max-width: 100%; }
 .cribrum-badge { display: inline-flex; gap: .4rem; align-items: center; padding: .45rem .8rem; border: 1px solid #8297ab; border-radius: 999px; color: #edf5ff; background: #243444; font-size: .85rem; font-weight: 700; line-height: 1.4; text-decoration: none; overflow-wrap: anywhere; }
 .cribrum-badge[data-certainty="suspected"] { color: var(--studio-amber); background: #49391b; border-color: #cda951; }
-.cribrum-badge[data-certainty="confirmed"] { color: var(--studio-green); background: #163d32; border-color: #6bb99c; }
+.cribrum-badge[data-certainty="confirmed"] { color: var(--c-info); background: var(--c-info-surface); border-color: var(--c-info); }
 .cribrum-badge[data-additional="true"] { border-width: 2px; }
 .cribrum-badge:hover { filter: brightness(1.2); }
 .cribrum-summary a:focus-visible, .cribrum-summary summary:focus-visible, .cribrum-filters :focus-visible { outline: 3px solid #c5ddff; outline-offset: 4px; }

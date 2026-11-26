@@ -290,6 +290,7 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame(303, $saved->getStatusCode());
         self::assertStringContainsString('after='.$first->getId(), $saved->headers->get('Location'));
         self::assertStringContainsString('reviewed='.$first->getId(), $saved->headers->get('Location'));
+        self::assertStringContainsString(rawurlencode('Bewertung „Verwundbar“ gespeichert.'), $saved->headers->get('Location'));
         self::assertSame('confirmed', $this->state($first)['manual_assessment']);
         $history = $this->history($first);
         self::assertCount(1, $history);
@@ -311,8 +312,8 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame(0, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
     }
 
-    #[TestWith(['de', 'Behoben', 'Bestätigt', 'Nach links wischen für „Behoben“, nach rechts für „Bestätigt“.', 'Prüftasten'])]
-    #[TestWith(['en', 'Fixed', 'Confirmed', 'Swipe left for “Fixed” or right for “Confirmed”.', 'Review keys'])]
+    #[TestWith(['de', 'Behoben', 'Verwundbar', 'Nach links wischen für „Behoben“, nach rechts für „Verwundbar“.', 'Prüftasten'])]
+    #[TestWith(['en', 'Fixed', 'Vulnerable', 'Swipe left for “Fixed” or right for “Vulnerable”.', 'Review keys'])]
     public function testDecisionControlsUseTheSameLocalizedLabels(string $locale, string $fixed, string $confirmed, string $swipe, string $keys): void
     {
         $this->image($this->finding('Localized decision'));
@@ -330,9 +331,8 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame($keys, $xpath->evaluate('string(//*[@class="review-keypad"][@role="group"]/@aria-label)'));
         $catalog = json_decode($xpath->evaluate('string(//script[@id="studio-i18n"])'), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame($fixed, $catalog['messages']['Behoben']);
-        self::assertSame($confirmed, $catalog['messages']['Bestätigt']);
+        self::assertSame($confirmed, $catalog['messages']['Verwundbar']);
         self::assertStringNotContainsString('Not vulnerable', $html);
-        self::assertStringNotContainsString('>Vulnerable<', $html);
     }
 
     public function testFixedManualJudgmentStoresItsBasisAndAdvancesWithoutTechnicalChanges(): void

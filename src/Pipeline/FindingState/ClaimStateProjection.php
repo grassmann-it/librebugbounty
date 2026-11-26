@@ -52,10 +52,8 @@ final class ClaimStateProjection
 
     public static function rowsSql(Connection $connection): string
     {
-        $reports = (bool) $connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'finding_report_current'");
-        $observations = (bool) $connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'http_observation'");
-        $rows = CribrumFindingQuery::badgeRows('f', $reports, observationsAvailable: $observations);
-        $codes = implode(', ', array_map(static fn (string $code): string => "'$code'", FindingClaim::CLAIMS));
+        $rows = self::currentRowsSql($connection);
+        $codes = self::claimCodesSql();
         $states = "'rejected', 'resolved', 'stale'";
         $rank = EvidenceState::rankSql('state');
         $effective = EvidenceState::rankedStateSql('MAX('.$rank.')');
@@ -65,5 +63,48 @@ final class ClaimStateProjection
             ." FROM (SELECT code, state FROM ($rows)"
             ." UNION ALL SELECT claim, state FROM finding_claim WHERE finding_id = f.id AND state IN ($states))"
             ." WHERE code IN ($codes) GROUP BY code";
+    }
+
+    /**
+     * Strongest current machine claim and, separately, a current WAF block.
+     *
+     * @return array<string, array{state: string, evidence_at: ?string}>
+     */
+    public function machineEvidence(string $findingId): array
+    {
+        if (!CribrumClaimService::available($this->connection)) {
+            return [];
+        }
+
+        $rows = self::currentRowsSql($this->connection, machineOnly: true);
+        $codes = self::claimCodesSql();
+        $rank = EvidenceState::rankSql('state');
+        $bucket = "CASE WHEN code = 'waf_block' THEN 'waf' ELSE 'claim' END";
+
+        $evidence = $this->connection->fetchOne(
+            "SELECT (SELECT json_group_object(bucket, json_object('state', state, 'evidence_at', evidence_at)) FROM (
+                SELECT $bucket AS bucket, state, evidence_at, ROW_NUMBER() OVER (
+                    PARTITION BY $bucket
+                    ORDER BY $rank DESC, julianday(evidence_at) IS NULL, julianday(evidence_at), code
+                ) AS position
+                FROM ($rows) WHERE (code IN ($codes) AND $rank > 0) OR code = 'waf_block'
+            ) WHERE position = 1) FROM finding f WHERE f.id = :id",
+            ['id' => $findingId],
+        );
+
+        return $evidence === false ? [] : json_decode($evidence, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private static function currentRowsSql(Connection $connection, bool $machineOnly = false): string
+    {
+        $reports = (bool) $connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'finding_report_current'");
+        $observations = (bool) $connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'http_observation'");
+
+        return CribrumFindingQuery::badgeRows('f', $reports, observationsAvailable: $observations, machineOnly: $machineOnly);
+    }
+
+    private static function claimCodesSql(): string
+    {
+        return implode(', ', array_map(static fn (string $code): string => "'$code'", FindingClaim::CLAIMS));
     }
 }

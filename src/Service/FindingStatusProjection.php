@@ -5,8 +5,9 @@ namespace App\Service;
 use App\Dto\FindingReadView;
 use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
-use App\Pipeline\FindingState\EvidenceState;
+use App\Pipeline\FindingState\ClaimStateProjection;
 use App\Value\FindingProblemCause;
+use App\Value\FindingReadLabels;
 use App\Value\FindingStatus;
 use App\Value\ManualAssessment;
 use App\Value\RetestResult;
@@ -16,8 +17,10 @@ use App\Value\ScreenshotJobStatus;
 /** Read-only status strip for a stored finding. Labels, sources and causes are UI catalog keys. */
 final class FindingStatusProjection
 {
-    public function __construct(private readonly FindingProblemCauseNormalizer $causes)
-    {
+    public function __construct(
+        private readonly FindingProblemCauseNormalizer $causes,
+        private readonly ClaimStateProjection $claims,
+    ) {
     }
 
     /**
@@ -32,16 +35,16 @@ final class FindingStatusProjection
         ?RetestRun $retest = null,
         ?\DateTimeImmutable $draftAt = null,
     ): array {
-        $badges = $this->cribrumBadges($finding);
+        $evidence = $this->claims->machineEvidence($finding->id);
         return [
-            'Erfassung' => $this->intake($finding, $badges, $capture, $retest),
-            'Maschine' => $this->machine($badges),
+            'Erfassung' => $this->intake($finding, $evidence['waf'] ?? null, $capture, $retest),
+            'Maschine' => $this->machine($evidence['claim'] ?? null),
             'Urteil' => $this->verdict($finding),
             'Meldung' => $this->disclosure($finding, $draftAt),
         ];
     }
 
-    private function intake(FindingReadView $finding, array $badges, ?ScreenshotJob $capture, ?RetestRun $retest): array
+    private function intake(FindingReadView $finding, ?array $waf, ?ScreenshotJob $capture, ?RetestRun $retest): array
     {
         $captureMetadata = $capture?->getCaptureMetadata() ?? [];
         $captureAt = $capture?->getCapturedAt() ?? $capture?->getFinishedAt()
@@ -64,10 +67,8 @@ final class FindingStatusProjection
                 $this->causeLabel($capture->getErrorMessage(), is_int($status) ? $status : null));
         }
 
-        foreach ($badges as $badge) {
-            if ($badge['code'] === 'waf_block') {
-                $problems[] = $this->cell('Browser-Schutz aktiv', 'warn', $this->date($badge['observedAt']), 'Cribrum', 'WAF-Blockade');
-            }
+        if ($waf !== null) {
+            $problems[] = $this->cell('Browser-Schutz aktiv', 'warn', $this->date($waf['evidence_at']), 'Cribrum', 'WAF-Blockade');
         }
 
         if ($problems !== []) {
@@ -78,7 +79,7 @@ final class FindingStatusProjection
         return match ($capture?->getStatus()) {
             ScreenshotJobStatus::QUEUED => $this->cell('Aufnahme ausstehend', 'info', $captureAt, 'Bildaufnahme'),
             ScreenshotJobStatus::RUNNING => $this->cell('Aufnahme läuft', 'info', $captureAt, 'Bildaufnahme'),
-            ScreenshotJobStatus::AVAILABLE => $this->cell('Aufnahme abgeschlossen', 'ok', $captureAt, 'Bildaufnahme'),
+            ScreenshotJobStatus::AVAILABLE => $this->cell('Aufnahme abgeschlossen', 'info', $captureAt, 'Bildaufnahme'),
             default => $finding->observationResult === RetestResult::INCONCLUSIVE
                 ? $this->cell('Uneindeutig', 'warn', $finding->observationAt, 'Retest')
                 : $this->cell('Erfasst', 'info', $finding->submittedAt ?? $finding->createdAt),
@@ -90,46 +91,11 @@ final class FindingStatusProjection
         return ($metadata['challengeDetected'] ?? null) === true && ($metadata['challengeCleared'] ?? null) === false;
     }
 
-    /** @return list<array<string, mixed>> */
-    private function cribrumBadges(FindingReadView $finding): array
+    private function machine(?array $evidence): array
     {
-        $snapshot = $finding->reportProjection;
-        $claims = $finding->cribrumClaims ?: ($snapshot['claims'] ?? []);
-        $manualHints = [];
-        $machineClaims = [];
-        foreach ($claims as $claim) {
-            if (($claim['source'] ?? null) === 'manual') {
-                $manualHints[] = 'claim:'.$claim['claim'];
-            } else {
-                $machineClaims[] = $claim;
-            }
-        }
-        if ($snapshot !== null && $manualHints !== []) {
-            // A report hint can mirror a stored manual claim.
-            $snapshot['tags'] = array_diff($snapshot['tags'] ?? [], $manualHints);
-            $snapshot['caseSummary']['hints'] = array_diff($snapshot['caseSummary']['hints'] ?? [], $manualHints);
-        }
-        if (!isset($snapshot['wafReview']['pending']) && is_bool($snapshot['wafBlockReview']['pending'] ?? null)) {
-            // Older snapshots record only whether a WAF block was pending.
-            $snapshot['wafReview']['pending'] = $snapshot['wafBlockReview']['pending'] ? [['observedAt' => $snapshot['decidedAt'] ?? null]] : [];
-        }
-
-        return CribrumFindingSummary::derive($snapshot, $machineClaims, $finding->reportProjectionCurrent)['badges'];
-    }
-
-    private function machine(array $badges): array
-    {
-        $strongest = null;
-        foreach ($badges as $badge) {
-            if ($badge['code'] !== 'waf_block'
-                && EvidenceState::rank($badge['state']) > EvidenceState::rank($strongest['state'] ?? 'unknown')) {
-                $strongest = $badge;
-            }
-        }
-
-        $at = $this->date($strongest['observedAt'] ?? $strongest['recognizedAt'] ?? null);
-        return match ($strongest['state'] ?? null) {
-            'confirmed' => $this->cell('Bestätigt', 'ok', $at, 'Cribrum'),
+        $at = $this->date($evidence['evidence_at'] ?? null);
+        return match ($evidence['state'] ?? null) {
+            'confirmed' => $this->cell('Bestätigt', 'info', $at, 'Cribrum'),
             'suspected' => $this->cell('Verdacht', 'warn', $at, 'Cribrum'),
             'observed' => $this->cell('Beobachtet', 'info', $at, 'Cribrum'),
             default => $this->cell('Offen'),
@@ -147,7 +113,7 @@ final class FindingStatusProjection
         }
 
         return match (true) {
-            $finding->assessment === ManualAssessment::CONFIRMED => $this->cell('Verwundbar', 'err', $finding->assessedAt, 'Manuelle Prüfung'),
+            $finding->assessment === ManualAssessment::CONFIRMED => $this->cell(FindingReadLabels::assessment(ManualAssessment::CONFIRMED), 'err', $finding->assessedAt, 'Manuelle Prüfung'),
             $finding->assessment === ManualAssessment::FIXED,
             $finding->legacyReviewState === ReviewState::CONFIRMED_FIXED => $this->cell('Behoben', 'ok', $finding->assessedAt, 'Manuelle Prüfung'),
             $finding->legacyStatus === FindingStatus::FIXED => $this->cell('Behoben', 'ok'),
@@ -160,12 +126,12 @@ final class FindingStatusProjection
         return match (true) {
             $finding->pursuit === 'closed' => $this->cell('Erledigt', 'outline'),
             $finding->reminderDueOn !== null => $this->cell('Wiedervorlage', 'info', $finding->reminderDueOn),
-            $finding->sentAt !== null => $this->cell('Gemeldet', 'ok', $finding->sentAt),
-            $finding->lastDisclosureActivity === 'reported' => $this->cell('Gemeldet', 'ok', $finding->lastDisclosureActivityOn, 'Meldeakte'),
-            $finding->legacyStatus === FindingStatus::REPORTED => $this->cell('Gemeldet', 'ok'),
+            $finding->sentAt !== null => $this->cell('Gemeldet', 'info', $finding->sentAt),
+            $finding->lastDisclosureActivity === 'reported' => $this->cell('Gemeldet', 'info', $finding->lastDisclosureActivityOn, 'Meldeakte'),
+            $finding->legacyStatus === FindingStatus::REPORTED => $this->cell('Gemeldet', 'info'),
             $draftAt !== null => $this->cell('Entwurf angelegt', 'info', $draftAt),
             $finding->contactedAt !== null => $this->cell('Kontaktiert', 'info', $finding->contactedAt),
-            $finding->contactRouteChannel !== null => $this->cell('Kontakt belegt', 'ok'),
+            $finding->contactRouteChannel !== null => $this->cell('Kontakt belegt', 'info'),
             $finding->assessment === ManualAssessment::CONFIRMED => $this->cell('Kontakt fehlt', 'warn'),
             default => $this->cell('Offen'),
         };

@@ -18,6 +18,7 @@ use App\Service\StudioErrorPage;
 use App\Service\StudioRequestOrigin;
 use App\Service\StudioView;
 use App\Service\UiTranslator;
+use App\Value\FindingReadLabels;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -205,7 +206,7 @@ final class ReviewController
 
         $message = match ($submitted['assessment']) {
             'confirmed', 'fixed' => $this->i18n->trans('Bewertung „{assessment}“ gespeichert.', [
-                'assessment' => $submitted['assessment'] === 'confirmed' ? $this->i18n->trans('Bestätigt') : $this->i18n->trans('Behoben'),
+                'assessment' => $this->i18n->trans(FindingReadLabels::assessment($submitted['assessment'])),
             ]),
             'discarded' => $this->i18n->trans('Fall verworfen.'),
             'acknowledge_change' => $this->i18n->trans('Klassifikationshinweis geprüft.'),

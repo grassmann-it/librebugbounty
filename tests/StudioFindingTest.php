@@ -335,7 +335,7 @@ final class StudioFindingTest extends DatabaseTestCase
         $detail = $this->request($this->studioPath($finding));
         self::assertSame(200, $detail->getStatusCode());
         $detailText = $this->xpath($detail->getContent())->evaluate('string(//body)');
-        self::assertStringContainsString('Befund bestätigt', $detailText);
+        self::assertStringContainsString('Verwundbar', $detailText);
         self::assertStringContainsString($notes, $detailText);
         self::assertStringContainsString('Kontaktiert', $detailText);
     }

@@ -59,8 +59,8 @@
 .studio-inspector-section:last-child { border-bottom: 0; }
 .studio-inspector-section > .studio-eyebrow { margin-bottom: 10px; }
 .studio-assessment-value { margin: 12px 0 3px; font-size: 16px; line-height: 1.4; letter-spacing: -.2px; font-weight: 550; }
-.studio-assessment-value[data-assessment="confirmed"] { color: var(--studio-red); }
-.studio-assessment-value[data-assessment="fixed"] { color: var(--studio-green); }
+.studio-assessment-value[data-assessment="confirmed"] { color: var(--c-err); }
+.studio-assessment-value[data-assessment="fixed"] { color: var(--c-ok); }
 .studio-assessment-value[data-assessment="discarded"] { color: #b3bed0; }
 .studio-observation { margin: 18px 0 16px; padding: 12px 13px; border: 1px solid #3c4655; border-radius: 4px; background: #222932; }
 .studio-observation > p { margin: 5px 0; color: #d1dbe9; font-size: 12px; }
@@ -75,6 +75,15 @@
 .studio-detail-button:hover { background: #354257; border-color: #819abf; }
 .studio-detail-button-primary { border-color: #6797d9; background: #5689cf; color: #101d30; }
 .studio-detail-button-primary:hover { border-color: #8fbaff; background: #7cacf0; }
+.studio-assessment-actions button[value="confirmed"], .studio-assessment-actions button[value="confirmed"]:hover {
+  background: var(--c-err-surface); border-color: var(--c-err); color: var(--c-err);
+}
+.studio-assessment-actions button[value="fixed"], .studio-assessment-actions button[value="fixed"]:hover {
+  background: var(--c-ok-surface); border-color: var(--c-ok); color: var(--c-ok);
+}
+.studio-assessment-actions button:is([value="confirmed"], [value="fixed"]):hover:enabled {
+  box-shadow: inset 0 0 0 var(--stroke) currentColor;
+}
 .studio-detail-button-discard { background: #322b30; border-color: #6a5058; color: #e0c4cc; }
 .studio-detail-button-discard:hover { background: #49343c; border-color: #a07382; }
 .studio-detail-fold { margin: 12px 0; }

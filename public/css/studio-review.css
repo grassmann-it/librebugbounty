@@ -135,11 +135,12 @@
 .review-claim-badge[data-review-claim-state="suspected"] { border-color: #a8894f; background: #3d321f; }
 .review-claim-badge[data-review-claim-state="suspected"]:has(input:checked) { border-color: var(--studio-amber); background: #523f21; }
 .review-claim-badge[data-review-claim-state="suspected"] small { color: var(--studio-amber); }
-.review-claim-badge[data-review-claim-state="confirmed"]:has(input:checked) { border-color: #81b79c; background: #254737; color: var(--studio-green); }
+.review-claim-badge[data-review-claim-state="confirmed"],
+.review-claim-badge[data-review-claim-state="confirmed"]:has(input:checked) { border-color: var(--c-info); background: var(--c-info-surface); color: var(--c-info); }
 .review-claim-badge:focus-within { outline: 2px solid #b2d1ff; outline-offset: 1px; }
 .review-claim-badge[data-review-claim-historical] { opacity: .68; cursor: not-allowed; }
 .review-claim-badge[data-review-claim-proof] { border-color: #809fb5; background: #284050; cursor: default; }
-.review-claim-badge input { flex: 0 0 auto; width: 13px; height: 13px; margin: 0; accent-color: #9cdeb8; }
+.review-claim-badge input { flex: 0 0 auto; width: 13px; height: 13px; margin: 0; accent-color: var(--c-info); }
 .review-claim-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-claim-badge small { flex: 0 0 auto; color: #adc4da; font-size: 10px; }
 .review-claim-more { margin-left: 8px; color: #aec4da; font-size: 9px; font-weight: 400; white-space: nowrap; }
@@ -153,8 +154,9 @@
 .review-basis-fields label, .review-discard label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: #b4c3d9; font-size: 10px; }
 .review-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; max-width: 580px; margin: 16px auto 0; }
 .review-actions .review-button { min-height: 46px; font-size: 13px !important; }
-.review-button-fixed { background: #2b415a; border-color: #6e95c4; color: #d1e5ff; }
-.review-button-fixed:hover { background: #355574; border-color: #93b9e8; }
+.review-button-fixed, .review-button-fixed:hover { background: var(--c-ok-surface); border-color: var(--c-ok); color: var(--c-ok); }
+.review-key-confirm, .review-key-confirm:hover { background: var(--c-err-surface); border-color: var(--c-err); color: var(--c-err); }
+:is(.review-button-fixed, .review-key-confirm):hover:enabled { box-shadow: inset 0 0 0 var(--stroke) currentColor; }
 .review-button-primary { border-color: #87c9ac; background: #88d2ae; color: #122d20 !important; box-shadow: 0 3px 15px color-mix(in srgb, var(--studio-green) 6.25%, transparent); }
 .review-button-primary:hover { border-color: #a0e2c3; background: #a0e0c1; }
 .review-decision-hint { margin: 10px 0 0; color: #92a3bc; font-size: 10px; text-align: center; }

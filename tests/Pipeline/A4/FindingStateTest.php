@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Pipeline\A4;
 
+use App\Dto\FindingReadFilter;
 use App\Dto\RetestResultData;
+use App\Pipeline\FindingState\ClaimStateProjection;
 use App\Pipeline\FindingState\RetestReviewState;
+use App\Repository\FindingReadRepository;
 use App\Service\CribrumClaimService;
+use App\Service\FindingProblemCauseNormalizer;
 use App\Service\FindingService;
+use App\Service\FindingStatusProjection;
 use App\Service\RetestService;
 use App\Service\ReviewQueueService;
 use App\Service\SettingsService;
@@ -77,7 +82,8 @@ final class FindingStateTest extends DatabaseTestCase
         $archived = $findings->createFinding('https://a4.example.test/archived');
         $archived->setManualAssessment('discarded', null, new \DateTimeImmutable('2026-11-25'));
         $this->entityManager->flush();
-        foreach ([$observed, $otherTld, $archived] as $case) {
+        $claims->apply($observed, 'xss', 'observed', false, 'migration');
+        foreach ([$otherTld, $archived] as $case) {
             $claims->apply($case, 'xss', 'observed', false, 'manual');
         }
         $claims->apply($resolved, 'xss', 'resolved', false, 'manual');
@@ -86,6 +92,21 @@ final class FindingStateTest extends DatabaseTestCase
         $xss = array_values(array_filter($stats['claims'], static fn (array $row): bool => $row['claim'] === 'xss'));
         self::assertSame(['observed' => 1, 'confirmed' => 1, 'resolved' => 1], array_column($xss, 'count', 'state'));
         self::assertSame(['observed' => 1], array_column(array_filter($stats['claims'], static fn (array $row): bool => $row['claim'] === 'error_disclosure'), 'count', 'state'));
+
+        $read = self::getContainer()->get(FindingReadRepository::class);
+        $status = new FindingStatusProjection(new FindingProblemCauseNormalizer(), new ClaimStateProjection($connection));
+        $machineLabels = ['confirmed' => 'Bestätigt', 'observed' => 'Beobachtet', 'resolved' => 'Offen'];
+        foreach ($xss as $row) {
+            $filter = new FindingReadFilter(tld: '.test', claim: 'xss', claimState: $row['state'], claimProjection: true);
+            $cases = $read->findPage($filter);
+            self::assertCount($row['count'], $cases);
+            foreach ($cases as $case) {
+                self::assertSame($machineLabels[$row['state']], $status->project($case)['Maschine']['label']);
+            }
+        }
+        $activeCases = array_column($read->findPage(new FindingReadFilter(tld: '.test')), null, 'id');
+        self::assertSame('Offen', $status->project($activeCases[$stale->getId()])['Maschine']['label']);
+
         $document = new \DOMDocument();
         @$document->loadHTML($this->request('/statistics?tld=.test')->getContent());
         $xpath = new \DOMXPath($document);

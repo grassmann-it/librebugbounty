@@ -56,7 +56,7 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
         self::assertNull($history[0]->getEvidenceId());
         self::assertNull($history[0]->getReferenceSnapshot());
         $updated = $this->request('/findings/'.$finding->getId())->getContent();
-        self::assertStringContainsString('Befund bestätigt', $updated);
+        self::assertStringContainsString('Verwundbar', $updated);
         self::assertStringContainsString('Unbekannt / keine konkrete Beobachtung', $updated);
         self::assertStringContainsString('Unbekannt / kein konkreter Beleg', $updated);
         self::assertStringNotContainsString('name="assessment" value="confirmed"', $updated);

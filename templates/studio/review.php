@@ -23,7 +23,7 @@ $selectedEvidenceId = $view->selectedEvidenceId;
 $lastReviewedId = $view->lastReviewedId;
 $submitted ??= [];
 $fixedLabel = $t('Behoben');
-$confirmedLabel = $t('Bestätigt');
+$confirmedLabel = $t('Verwundbar');
 $kindLabels = ['all' => 'Alle offenen', 'changed' => 'Neue Hinweise', 'inconclusive' => 'Uneindeutig', 'error' => 'Technischer Fehler', 'unchecked' => 'Ohne technische Prüfung'];
 $noticeReasonLabels = ['classification_changed' => 'Klassifikation geändert · Sichtung erforderlich', 'waf_block' => 'Neue WAF-Blockade · Mail wartet auf Sichtung', 'contradiction' => 'Widerspruch zum Urteil', 'inconclusive' => 'Uneindeutiges Ergebnis', 'error' => 'Technischer Fehler'];
 $storedTime = static function (?string $value) use ($formatTime): string {
@@ -422,7 +422,7 @@ ob_start();
               <button class="review-button review-key-skip" data-shortcut-action="review.skip" type="submit" form="review-skip-form" data-review-skip<?= $finding === null ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.skip" hidden>Enter</kbd><span><?= $escape($t('Überspringen')) ?></span></button>
               <button class="review-button review-button-fixed review-key-fixed" data-shortcut-action="review.fixed" type="submit" form="review-assessment-form" name="assessment" value="fixed" data-review-fixed<?= !$canAssess ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.fixed" aria-hidden="true" hidden>←</kbd><span><?= $escape($fixedLabel) ?></span></button>
               <button class="review-button review-key-back" data-shortcut-action="review.back" type="submit" form="review-back-form" title="<?= $escape($t('Vorherigen Fall ansehen')) ?>" data-review-back<?= !$reviewBackAvailable ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.back" aria-hidden="true" hidden>↓</kbd><span><?= $escape($t('Zurück')) ?></span></button>
-              <button class="review-button review-button-primary review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
+              <button class="review-button review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
             </div>
           </div>
           <p class="review-submit-status" role="status" aria-live="polite" data-review-submit-status></p>

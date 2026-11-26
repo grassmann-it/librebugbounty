@@ -36,36 +36,60 @@ final class CribrumFindingQuery
         $c=self::alias($claimAlias); $f=self::alias($findingAlias);
         return "($c.state NOT IN ('rejected','resolved','stale') AND ($c.source<>'classifier' OR (".self::freshness($f,$reportsAvailable)."<>'stale' AND ".self::observationCurrentSql($c,$f,$observationsAvailable).' IS NOT 0)))';
     }
-    public static function badgeRows(string $alias='f',bool $reportsAvailable=true,bool $history=false,bool $historyAvailable=false,bool $claimHistoryAvailable=false,bool $observationsAvailable=true,bool $diagnosticMetadataAvailable=false): string
+    public static function badgeRows(string $alias='f',bool $reportsAvailable=true,bool $history=false,bool $historyAvailable=false,bool $claimHistoryAvailable=false,bool $observationsAvailable=true,bool $diagnosticMetadataAvailable=false,bool $machineOnly=false): string
     {
         $alias=self::alias($alias); $terminal="'rejected','resolved','stale'";
         $fresh=self::freshness($alias,$reportsAvailable);
         $claimCurrent=self::claimCurrentSql('bc',$alias,$reportsAvailable,$observationsAvailable);
-        $sql="SELECT ".self::canonicalSql('bc.claim')." AS code, bc.state AS state, CASE WHEN NOT $claimCurrent THEN 'historical' WHEN $fresh='missing' THEN 'unknown' ELSE 'current' END AS freshness, 'claim' AS origin FROM finding_claim bc WHERE bc.finding_id=$alias.id".($history?'':" AND $claimCurrent");
+        $claimDateColumn = '';
+        $machineClaimFilter = '';
+        if ($machineOnly) {
+            $claimDate = $observationsAvailable
+                ? "COALESCE((SELECT COALESCE(json_extract(CASE WHEN json_valid(bo.metadata) THEN bo.metadata ELSE '{}' END, '$.observedAt'), bo.created_at) FROM http_observation bo WHERE bo.id=bc.observation_id AND bo.finding_id=bc.finding_id), bc.updated_at)"
+                : 'bc.updated_at';
+            $claimDateColumn = ", $claimDate AS evidence_at";
+            $machineClaimFilter = " AND bc.source <> 'manual'";
+        }
+        $sql="SELECT ".self::canonicalSql('bc.claim')." AS code, bc.state AS state, CASE WHEN NOT $claimCurrent THEN 'historical' WHEN $fresh='missing' THEN 'unknown' ELSE 'current' END AS freshness, 'claim' AS origin$claimDateColumn FROM finding_claim bc WHERE bc.finding_id=$alias.id".($history?'':" AND $claimCurrent").$machineClaimFilter;
         if ($diagnosticMetadataAvailable) {
             $diagnosticCurrent='('.$claimCurrent.' AND '.CribrumDiagnosticHints::currentSourceSql('bc',$alias,$reportsAvailable,$observationsAvailable).')';
             foreach (array_keys(CribrumDiagnosticHints::RULES) as $code) {
                 $sql.=" UNION ALL SELECT '$code',CASE WHEN bc.state IN ('rejected','resolved','stale') THEN bc.state ELSE 'observed' END,"
-                    ."CASE WHEN $diagnosticCurrent THEN 'current' ELSE 'historical' END,'claim_diagnostic' FROM finding_claim bc"
-                    ." WHERE bc.finding_id=$alias.id AND ".CribrumDiagnosticHints::hasCodeSql('bc',$code).($history?'':" AND $diagnosticCurrent");
+                    ."CASE WHEN $diagnosticCurrent THEN 'current' ELSE 'historical' END,'claim_diagnostic'$claimDateColumn FROM finding_claim bc"
+                    ." WHERE bc.finding_id=$alias.id AND ".CribrumDiagnosticHints::hasCodeSql('bc',$code).($history?'':" AND $diagnosticCurrent").$machineClaimFilter;
             }
         }
         if ($reportsAvailable) {
+            $reportDateColumn = $machineOnly
+                ? ", COALESCE(json_extract(rp.snapshot_json, '$.observation.observedAt'), json_extract(rp.snapshot_json, '$.observation.metadata.observedAt'), json_extract(rp.snapshot_json, '$.decidedAt'))"
+                : '';
             foreach ([['$.components','json_extract(bj.value,\'$.code\')',"COALESCE(json_extract(bj.value,'$.certainty'),'observed')"],['$.tags','bj.value',null],['$.caseSummary.hints','bj.value',null]] as [$path,$code,$state]) {
                 $state ??= "CASE WHEN $code IN ('sql_input_structure_indication','sqli_suspected','lfi_suspected','rfi_suspected') THEN 'suspected' WHEN $code IN ('xss_execution_confirmed','xss_confirmed','execution_observed') THEN 'confirmed' ELSE 'observed' END";
                 $state="CASE WHEN $code LIKE 'claim:%' THEN COALESCE((SELECT hint_state.state FROM finding_claim hint_state WHERE hint_state.finding_id=$alias.id AND hint_state.claim=substr($code,7)),$state) ELSE $state END";
-                $hintCurrent="($code NOT LIKE 'claim:%' OR NOT EXISTS (SELECT 1 FROM finding_claim hint_claim WHERE hint_claim.finding_id=$alias.id AND hint_claim.claim=substr($code,7) AND NOT ".self::claimCurrentSql('hint_claim',$alias,$reportsAvailable,$observationsAvailable).'))';
-                $sql.=' UNION ALL SELECT '.self::canonicalSql($code)." AS code, $state AS state, CASE WHEN rp.is_current=1 AND $hintCurrent THEN 'current' ELSE 'historical' END AS freshness, 'report' AS origin FROM finding_report_current rp JOIN json_each(rp.snapshot_json,'$path') bj WHERE rp.finding_id=$alias.id".($history?'':" AND rp.is_current=1 AND $hintCurrent");
+                $hintIneligible = 'NOT '.self::claimCurrentSql('hint_claim',$alias,$reportsAvailable,$observationsAvailable);
+                if ($machineOnly) {
+                    // A mirrored manual claim is still a manual source.
+                    $hintIneligible .= " OR hint_claim.source = 'manual'";
+                }
+                $hintCurrent="($code NOT LIKE 'claim:%' OR NOT EXISTS (SELECT 1 FROM finding_claim hint_claim WHERE hint_claim.finding_id=$alias.id AND hint_claim.claim=substr($code,7) AND ($hintIneligible)))";
+                $sql.=' UNION ALL SELECT '.self::canonicalSql($code)." AS code, $state AS state, CASE WHEN rp.is_current=1 AND $hintCurrent THEN 'current' ELSE 'historical' END AS freshness, 'report' AS origin$reportDateColumn FROM finding_report_current rp JOIN json_each(rp.snapshot_json,'$path') bj WHERE rp.finding_id=$alias.id".($history?'':" AND rp.is_current=1 AND $hintCurrent");
             }
-            $sql.=" UNION ALL SELECT 'waf_block','observed',CASE WHEN rp.is_current=1 THEN 'current' ELSE 'historical' END,'report' FROM finding_report_current rp WHERE rp.finding_id=$alias.id AND EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(rp.snapshot_json,'$.wafReview.pending'),json_extract(rp.snapshot_json,'$.wafBlockReview.pending'),'{}')))".($history?'':' AND rp.is_current=1');
+            $pending = "COALESCE(NULLIF(rp.snapshot_json -> '$.wafReview.pending', 'null'), rp.snapshot_json -> '$.wafBlockReview.pending', '[]')";
+            $wafDateColumn = $machineOnly
+                ? ", COALESCE((SELECT MIN(json_extract(w.value, '$.observedAt')) FROM json_each($pending) w WHERE w.type = 'object'), json_extract(rp.snapshot_json, '$.decidedAt'))"
+                : '';
+            $sql.=" UNION ALL SELECT 'waf_block','observed',CASE WHEN rp.is_current=1 THEN 'current' ELSE 'historical' END,'report'$wafDateColumn
+                FROM finding_report_current rp WHERE rp.finding_id=$alias.id
+                AND ($pending = 'true' OR (json_type($pending) IN ('array', 'object') AND EXISTS (SELECT 1 FROM json_each($pending))))".($history?'':' AND rp.is_current=1');
         }
+        $historicalDateColumn = $machineOnly ? ', NULL' : '';
         if ($history && $historyAvailable) {
             foreach ([['$.components',"json_extract(bj.value,'$.code')","COALESCE(json_extract(bj.value,'$.certainty'),'observed')"],['$.tags','bj.value',"'observed'"],['$.caseSummary.hints','bj.value',"'observed'"]] as [$path,$code,$state]) {
-                $sql.=' UNION ALL SELECT '.self::canonicalSql($code)." AS code, $state AS state, 'historical' AS freshness, 'report_history' AS origin FROM finding_report_revision hr JOIN json_each(hr.snapshot_json,'$path') bj WHERE hr.finding_id=$alias.id";
+                $sql.=' UNION ALL SELECT '.self::canonicalSql($code)." AS code, $state AS state, 'historical' AS freshness, 'report_history' AS origin$historicalDateColumn FROM finding_report_revision hr JOIN json_each(hr.snapshot_json,'$path') bj WHERE hr.finding_id=$alias.id";
             }
         }
         if ($history && $claimHistoryAvailable) {
-            $sql.=' UNION ALL SELECT '.self::canonicalSql('hc.claim')." AS code, hc.state AS state, 'historical' AS freshness, 'claim_history' AS origin FROM finding_claim_revision hc WHERE hc.finding_id=$alias.id";
+            $sql.=' UNION ALL SELECT '.self::canonicalSql('hc.claim')." AS code, hc.state AS state, 'historical' AS freshness, 'claim_history' AS origin$historicalDateColumn FROM finding_claim_revision hc WHERE hc.finding_id=$alias.id";
         }
         return $sql;
     }

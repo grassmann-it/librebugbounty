@@ -10,13 +10,11 @@ final class StudioColorContrastTest extends TestCase
 
     public function testDarkPaletteMeetsContrastTargets(): void
     {
-        $css = (string) file_get_contents(self::CSS.'/tokens.css');
-        preg_match_all('/(--c-[a-z-]+):\s*(#[0-9a-f]{6});/i', $css, $matches);
-        $colors = array_combine($matches[1], $matches[2]);
+        $colors = $this->themeColors(':root');
 
         foreach (['--c-bg', '--c-panel', '--c-raised', '#30363e'] as $surface) {
             $this->assertContrast($colors, '--c-control', $surface, 3.0);
-            foreach (['--c-text', '--c-muted', '--c-accent', '--c-ok', '--c-warn', '--c-err'] as $foreground) {
+            foreach (['--c-text', '--c-muted', '--c-accent', '--c-ok', '--c-warn', '--c-err', '--c-info'] as $foreground) {
                 $this->assertContrast($colors, $foreground, $surface, 4.5);
             }
         }
@@ -30,7 +28,7 @@ final class StudioColorContrastTest extends TestCase
             $this->assertContrast($colors, '--c-muted', $fieldSurface, 4.5);
         }
 
-        foreach (['--c-ok', '--c-warn', '--c-err'] as $status) {
+        foreach (['--c-ok', '--c-warn', '--c-err', '--c-info'] as $status) {
             $this->assertContrast($colors, $status, $status.'-surface', 4.5);
         }
 
@@ -61,14 +59,42 @@ final class StudioColorContrastTest extends TestCase
 
     public function testLightAccentMeetsAaOnThePlannedLightSurfaces(): void
     {
-        $css = (string) file_get_contents(self::CSS.'/tokens.css');
-        preg_match_all('/(--c-(?:on-)?accent-light):\s*(#[0-9a-f]{6});/i', $css, $matches);
-        $colors = array_combine($matches[1], $matches[2]);
+        $colors = $this->themeColors('[data-theme="light"]');
+        self::assertNotSame($this->themeColors(':root')['--c-accent'], $colors['--c-accent']);
 
-        foreach (['#e7e9ec', '#f1f3f5', '#fbfcfd', '#e0e4e8', '#d5dae0'] as $surface) {
-            $this->assertContrast($colors, '--c-accent-light', $surface, 4.5);
+        foreach (['--c-bg', '--c-panel', '--c-raised', '--c-hover', '#fbfcfd'] as $surface) {
+            $this->assertContrast($colors, '--c-accent', $surface, 4.5);
+            $this->assertContrast($colors, '--c-accent-hover', $surface, 4.5);
         }
-        $this->assertContrast($colors, '--c-on-accent-light', '--c-accent-light', 4.5);
+        $this->assertContrast($colors, '--c-on-accent', '--c-accent', 4.5);
+        $this->assertContrast($colors, '--c-on-accent', '--c-accent-hover', 4.5);
+        foreach (['--c-ok', '--c-err', '--c-info'] as $status) {
+            $this->assertContrast($colors, $status, $status.'-surface', 4.5);
+        }
+    }
+
+    public function testMachineConfirmationBadgesUseInformationTokens(): void
+    {
+        foreach ([
+            'components.css' => '.lbb-badge--info',
+            'studio.css' => '.cribrum-badge[data-certainty="confirmed"]',
+            'studio-review.css' => '.review-claim-badge[data-review-claim-state="confirmed"]:has(input:checked)',
+        ] as $file => $selector) {
+            $css = (string) file_get_contents(self::CSS.'/'.$file);
+            self::assertSame(1, preg_match('/'.preg_quote($selector, '/').'\s*\{([^}]+)\}/', $css, $rule));
+            self::assertStringContainsString('color: var(--c-info);', $rule[1]);
+            self::assertStringContainsString('background: var(--c-info-surface);', $rule[1]);
+        }
+    }
+
+    /** @return array<string, string> */
+    private function themeColors(string $selector): array
+    {
+        $css = (string) file_get_contents(self::CSS.'/tokens.css');
+        self::assertSame(1, preg_match('/'.preg_quote($selector, '/').'\s*\{([^}]+)\}/', $css, $block));
+        preg_match_all('/(--c-[a-z-]+):\s*(#[0-9a-f]{6});/i', $block[1], $matches);
+
+        return array_combine($matches[1], $matches[2]);
     }
 
     /** @param array<string, string> $colors */

@@ -153,7 +153,7 @@ final class StudioEnglishLocaleTest extends DatabaseTestCase
             @unlink($archivePath);
         }
 
-        foreach (['# LibreBugBounty – report package', 'Created:', '- Type:', '- Severity:', '- Method:', '- Manual assessment: Finding confirmed', '- Latest technical observation:', 'Evidence found', '- Image evidence:', 'No image file for the selected image option.'] as $expected) {
+        foreach (['# LibreBugBounty – report package', 'Created:', '- Type:', '- Severity:', '- Method:', '- Manual assessment: Vulnerable', '- Latest technical observation:', 'Evidence found', '- Image evidence:', 'No image file for the selected image option.'] as $expected) {
             self::assertStringContainsString($expected, $report);
         }
         foreach (['Meldungspaket', 'Erstellt:', 'Typ:', 'Schweregrad:', 'Methode:', 'Manuelle Bewertung:', 'Letzte technische Beobachtung:', 'Bildbelege:'] as $german) {

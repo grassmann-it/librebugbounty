@@ -259,7 +259,7 @@ async function main() {
     assert.equal(await page.locator('[data-review-fixed]').getAttribute('value'), 'fixed');
     assert.equal(await page.locator('[data-review-confirm]').getAttribute('value'), 'confirmed');
     assert.equal(await page.locator('[data-review-fixed] span').innerText(), 'Behoben');
-    assert.equal(await page.locator('[data-review-confirm] span').innerText(), 'Bestätigt');
+    assert.equal(await page.locator('[data-review-confirm] span').innerText(), 'Verwundbar');
     assert.match(await page.locator('[data-review-card]').innerText(), /LOCAL-REVIEW-ONLY/);
     assert.match(await page.locator('[data-review-card]').innerText(), /POST/);
     assert.match(await page.locator('[data-review-card]').innerText(), /encoded & <fixture>/);

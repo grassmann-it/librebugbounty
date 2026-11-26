@@ -3,9 +3,14 @@
 namespace App\Tests;
 
 use App\Dto\FindingReadView;
+use App\Entity\Finding;
+use App\Entity\HttpObservation;
 use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
+use App\Pipeline\FindingState\ClaimStateProjection;
+use App\Service\CribrumClaimService;
 use App\Service\FindingProblemCauseNormalizer;
+use App\Service\FindingService;
 use App\Service\FindingStatusProjection;
 use App\Service\StudioView;
 use App\Service\UiTranslator;
@@ -13,23 +18,35 @@ use App\Value\FindingStatus;
 use App\Value\ManualAssessment;
 use App\Value\RetestResult;
 use App\Value\ScreenshotJobStatus;
-use PHPUnit\Framework\TestCase;
 
-final class FindingStatusProjectionTest extends TestCase
+final class FindingStatusProjectionTest extends DatabaseTestCase
 {
+    protected function tearDown(): void
+    {
+        if (isset($this->entityManager)) {
+            $db = $this->entityManager->getConnection();
+            $db->executeStatement('DROP VIEW IF EXISTS finding_report_current');
+            $db->executeStatement('DROP TABLE IF EXISTS status_test_report');
+        }
+        parent::tearDown();
+    }
+
     public function testMachineCanConfirmWhileTheHumanVerdictIsOpen(): void
     {
+        $finding = $this->storedFinding('current');
+        $claims = self::getContainer()->get(CribrumClaimService::class);
+        $claims->apply($finding, 'sql_injection', 'suspected', false, 'classifier');
+        $observation = $this->observation($finding, $finding->getPocRevision(), ['observedAt' => '2026-11-25T10:00:00+00:00']);
+        $claims->apply($finding, 'xss', 'confirmed', false, 'classifier', observationId: $observation->getId());
         $status = $this->projection()->project($this->finding([
+            'id' => $finding->getId(),
             'legacyStatus' => FindingStatus::VERIFIED,
-            'cribrumClaims' => [
-                ['claim' => 'sql_injection', 'state' => 'suspected', 'source' => 'classifier'],
-                ['claim' => 'xss', 'state' => 'confirmed', 'source' => 'classifier', 'updatedAt' => '2026-11-25T10:00:00+00:00'],
-            ],
         ]));
 
         self::assertSame(['Erfassung', 'Maschine', 'Urteil', 'Meldung'], array_keys($status));
         self::assertSame('Erfasst', $status['Erfassung']['label']);
         self::assertSame('Bestätigt', $status['Maschine']['label']);
+        self::assertSame('info', $status['Maschine']['tone']);
         self::assertSame('Cribrum', $status['Maschine']['source']);
         self::assertSame('2026-11-25T10:00:00+00:00', $status['Maschine']['at']->format(DATE_ATOM));
         self::assertSame('Offen', $status['Urteil']['label']);
@@ -37,27 +54,24 @@ final class FindingStatusProjectionTest extends TestCase
 
     public function testOnlyCurrentMachineEvidenceFeedsTheMachineBadge(): void
     {
-        $claims = [
-            ['claim' => 'information_disclosure', 'state' => 'confirmed', 'source' => 'manual'],
-            ['claim' => 'sql_injection', 'state' => 'confirmed', 'source' => 'classifier', 'observationCurrent' => false],
-            ['claim' => 'local_file_inclusion', 'state' => 'confirmed', 'source' => 'classifier', 'mode' => 'shadow'],
-        ];
-        $status = $this->projection()->project($this->finding([
-            'cribrumClaims' => $claims,
-            'reportProjection' => ['caseSummary' => ['hints' => ['claim:information_disclosure']]],
-        ]));
+        $finding = $this->storedFinding('mixed');
+        $observation = $this->observation($finding, $finding->getPocRevision() + 1);
+        $claims = self::getContainer()->get(CribrumClaimService::class);
+        $claims->apply($finding, 'information_disclosure', 'confirmed', false, 'manual');
+        $claims->apply($finding, 'sql_injection', 'confirmed', false, 'classifier', observationId: $observation->getId());
+        $claims->apply($finding, 'local_file_inclusion', 'resolved', false, 'classifier');
+        $this->storeSnapshot($finding, ['caseSummary' => ['hints' => ['claim:information_disclosure', 'claim:sql_injection']]]);
+        $status = $this->projection()->project($this->finding(['id' => $finding->getId()]));
         self::assertSame('Offen', $status['Maschine']['label']);
 
-        $status = $this->projection()->project($this->finding([
-            'reportProjection' => ['tags' => ['xss_execution_confirmed']],
-            'reportProjectionCurrent' => false,
-        ]));
+        $stale = $this->storedFinding('stale');
+        $this->storeSnapshot($stale, ['tags' => ['xss_execution_confirmed']], current: false);
+        $status = $this->projection()->project($this->finding(['id' => $stale->getId()]));
         self::assertSame('Offen', $status['Maschine']['label']);
 
-        $status = $this->projection()->project($this->finding([
-            'reportProjection' => ['components' => [['code' => 'xss_confirmed', 'certainty' => 'confirmed']]],
-            'reportProjectionCurrent' => true,
-        ]));
+        $current = $this->storedFinding('report');
+        $this->storeSnapshot($current, ['components' => [['code' => 'xss_confirmed', 'certainty' => 'confirmed']]]);
+        $status = $this->projection()->project($this->finding(['id' => $current->getId()]));
         self::assertSame('Bestätigt', $status['Maschine']['label']);
     }
 
@@ -134,13 +148,23 @@ final class FindingStatusProjectionTest extends TestCase
         $capture->setCaptureMetadata(['challengeDetected' => true, 'challengeCleared' => true]);
         $status = $this->projection()->project($this->finding(), capture: $capture);
         self::assertSame('Aufnahme abgeschlossen', $status['Erfassung']['label']);
+        self::assertSame('info', $status['Erfassung']['tone']);
 
-        $status = $this->projection()->project($this->finding([
-            'reportProjection' => ['wafBlockReview' => ['pending' => true], 'decidedAt' => '2026-11-25T10:00:00+00:00'],
-        ]));
+        $finding = $this->storedFinding('waf');
+        $this->storeSnapshot($finding, ['wafBlockReview' => ['pending' => true], 'decidedAt' => '2026-11-25T10:00:00+00:00']);
+        $status = $this->projection()->project($this->finding(['id' => $finding->getId()]));
         self::assertSame('Browser-Schutz aktiv', $status['Erfassung']['label']);
         self::assertSame('WAF-Blockade', $status['Erfassung']['cause']);
+        self::assertSame('2026-11-25T10:00:00+00:00', $status['Erfassung']['at']->format(DATE_ATOM));
         self::assertSame('Offen', $status['Maschine']['label']);
+
+        $this->storeSnapshot($finding, ['wafBlockReview' => ['pending' => false]]);
+        $status = $this->projection()->project($this->finding(['id' => $finding->getId()]));
+        self::assertSame('Erfasst', $status['Erfassung']['label']);
+
+        $this->storeSnapshot($finding, ['wafReview' => ['pending' => [['observedAt' => '2026-11-25T09:30:00+00:00']]]]);
+        $status = $this->projection()->project($this->finding(['id' => $finding->getId()]));
+        self::assertSame('2026-11-25T09:30:00+00:00', $status['Erfassung']['at']->format(DATE_ATOM));
     }
 
     public function testDisclosureUsesTheMostAdvancedRecordedStage(): void
@@ -164,13 +188,15 @@ final class FindingStatusProjectionTest extends TestCase
 
     public function testBothStatusVariantsRenderTheSameLocalizedStates(): void
     {
+        $finding = $this->storedFinding('localized');
+        $this->storeSnapshot($finding, ['tags' => ['xss_execution_confirmed']]);
         $run = (new RetestRun())->setErrorMessage("TimeoutError\nCall log:\nhttps://synthetic.example/private");
         $status4 = $this->projection()->project($this->finding([
+            'id' => $finding->getId(),
             'assessment' => ManualAssessment::CONFIRMED,
             'observationId' => $run->getId(),
             'observationAt' => new \DateTimeImmutable('2026-11-25T10:00:00+00:00'),
             'observationResult' => RetestResult::ERROR,
-            'reportProjection' => ['tags' => ['xss_execution_confirmed']],
         ]), retest: $run);
 
         foreach ([
@@ -200,6 +226,8 @@ final class FindingStatusProjectionTest extends TestCase
                 self::assertSame($error, $xpath->evaluate('string(//dl/div[1]/dd/span)'));
                 self::assertSame($confirmed, $xpath->evaluate('string(//dl/div[2]/dd/span)'));
                 self::assertSame($vulnerable, $xpath->evaluate('string(//dl/div[3]/dd/span)'));
+                self::assertSame('lbb-badge lbb-badge--info', $xpath->evaluate('string(//dl/div[2]/dd/span/@class)'));
+                self::assertSame('lbb-badge lbb-badge--err', $xpath->evaluate('string(//dl/div[3]/dd/span/@class)'));
                 self::assertStringContainsString($cause, $xpath->evaluate('normalize-space(//dl/div[1]/dd/div)'));
                 self::assertStringContainsString($date, $xpath->evaluate('normalize-space(//dl/div[1]/dd/div)'));
                 self::assertSame($compact ? 0 : 1, $xpath->query('//dl//a[@href="#diagnostics"]')->length);
@@ -210,7 +238,34 @@ final class FindingStatusProjectionTest extends TestCase
 
     private function projection(): FindingStatusProjection
     {
-        return new FindingStatusProjection(new FindingProblemCauseNormalizer());
+        return new FindingStatusProjection(
+            new FindingProblemCauseNormalizer(),
+            new ClaimStateProjection($this->entityManager->getConnection()),
+        );
+    }
+
+    private function storedFinding(string $path): Finding
+    {
+        return self::getContainer()->get(FindingService::class)->createFinding('https://synthetic.example/'.$path);
+    }
+
+    private function observation(Finding $finding, int $pocRevision, ?array $metadata = null): HttpObservation
+    {
+        $observation = new HttpObservation($finding, $pocRevision, 200, null, null, 0, false, 0, false, $metadata);
+        $this->entityManager->persist($observation);
+        $this->entityManager->flush();
+
+        return $observation;
+    }
+
+    private function storeSnapshot(Finding $finding, array $snapshot, bool $current = true): void
+    {
+        $db = $this->entityManager->getConnection();
+        $db->executeStatement('CREATE TABLE IF NOT EXISTS status_test_report (finding_id TEXT PRIMARY KEY, snapshot_json TEXT, is_current INTEGER)');
+        $db->executeStatement('CREATE VIEW IF NOT EXISTS finding_report_current AS SELECT * FROM status_test_report');
+        $db->executeStatement('INSERT OR REPLACE INTO status_test_report VALUES (?, ?, ?)', [
+            $finding->getId(), json_encode($snapshot, JSON_THROW_ON_ERROR), (int) $current,
+        ]);
     }
 
     private function finding(array $fields = []): FindingReadView

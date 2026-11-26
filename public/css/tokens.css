@@ -51,11 +51,6 @@
   --c-on-accent: #121416;
   --c-hover: #30363e;
 
-  /* V2 light accent. WCAG AA: 6.19:1 on #e7e9ec, 6.77:1 on #f1f3f5,
-     5.35:1 on #d5dae0 and 7.53:1 with #ffffff text on the filled accent. */
-  --c-accent-light: #804520;
-  --c-on-accent-light: #ffffff;
-
   /* oChan dark palette, 2026-11-13. Control edges and status foregrounds. */
   --c-control: #7d8793;
   --c-ok: #a7efcb;
@@ -96,6 +91,36 @@
   --w-reading: 68ch;
   --w-dialog: 480px;
   --opacity-disabled: .55;
+}
+
+[data-theme="light"] {
+  --c-bg: #e7e9ec;
+  --c-panel: #f1f3f5;
+  --c-raised: #e0e4e8;
+  --c-line: #c4cad1;
+  --c-card-edge: #b9c0c8;
+  --c-text: #15181c;
+  --c-muted: #4d5662;
+  --c-hover: #d5dae0;
+  --c-control: #6b7480;
+
+  /* WCAG AA: 6.19:1 on #e7e9ec, 6.77:1 on #f1f3f5,
+     5.35:1 on #d5dae0 and 7.53:1 with #ffffff text on the filled accent. */
+  --c-accent: #804520;
+  --c-accent-hover: #753f20;
+  --c-on-accent: #ffffff;
+
+  --c-ok: #1d6941;
+  --c-ok-surface: #e1f0e6;
+  --c-warn: #795100;
+  --c-warn-surface: #f4e8c8;
+  --c-err: #a52736;
+  --c-err-surface: #f6e1e3;
+  --c-info: #1f5cb8;
+  --c-info-surface: #d9e5f7;
+  --c-sim: #5b3e96;
+  --c-sim-surface: #e6ddf5;
+  --c-scrim: rgb(20 24 28 / 35%);
 }
 
 @media (pointer: coarse) {

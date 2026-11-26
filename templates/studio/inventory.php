@@ -93,7 +93,7 @@ ob_start();
             </label>
             <label><?= $escape($t('Manuelle Bewertung')) ?>
               <select name="assessment">
-                <?php foreach (['' => 'Alle Bewertungen', 'confirmed' => 'Befund bestätigt', 'fixed' => 'Behoben', 'discarded' => 'Verworfen', 'unknown' => 'Keine aufgezeichnete Bewertung'] as $value => $label): ?>
+                <?php foreach (['' => 'Alle Bewertungen', 'confirmed' => 'Verwundbar', 'fixed' => 'Behoben', 'discarded' => 'Verworfen', 'unknown' => 'Keine aufgezeichnete Bewertung'] as $value => $label): ?>
                   <option value="<?= $escape($value) ?>"<?= $filter->assessment === $value ? ' selected' : '' ?>><?= $escape($t($label)) ?></option>
                 <?php endforeach; ?>
               </select>
@@ -165,7 +165,7 @@ ob_start();
 
       <?php
       $activeFilterLabels = [];
-      $assessmentFilterLabels = ['confirmed' => 'Befund bestätigt', 'fixed' => 'Behoben', 'discarded' => 'Verworfen', 'unknown' => 'Keine aufgezeichnete Bewertung'];
+      $assessmentFilterLabels = ['confirmed' => 'Verwundbar', 'fixed' => 'Behoben', 'discarded' => 'Verworfen', 'unknown' => 'Keine aufgezeichnete Bewertung'];
       $contactFilterLabels = ['yes' => 'Kontaktiert', 'no' => 'Nicht kontaktiert'];
       if ($filter->q !== '') $activeFilterLabels[] = ($locale === 'de' ? 'Suche: ' : 'Search: ').$filter->q;
       if (($filter->cribrumCodes ?? []) !== []) $activeFilterLabels[] = ($locale === 'de' ? 'Cribrum-Codes: ' : 'Cribrum codes: ').count($filter->cribrumCodes);

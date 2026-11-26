@@ -8,7 +8,9 @@ use App\Dto\StatisticsPeriod;
 use App\Dto\FindingReadFilter;
 use App\Pipeline\FindingState\ClaimStateProjection;
 use App\Repository\StatisticsRepository;
+use App\Value\FindingReadLabels;
 use App\Value\HostnameTld;
+use App\Value\ManualAssessment;
 
 final class StatisticsService
 {
@@ -188,7 +190,7 @@ final class StatisticsService
         }
         $kpis['hosts'] = $this->kpi('Hosts', count($hosts), $comparison === null ? null : count($comparisonHosts), $comparison === null ? null : count($previousHosts), null);
         $snapshot = [];
-        foreach (['confirmed' => 'Bestätigt', 'fixed' => 'Behoben', 'unknown' => 'Ohne aufgezeichnete Bewertung'] as $key => $label) {
+        foreach (['confirmed' => FindingReadLabels::assessment(ManualAssessment::CONFIRMED), 'fixed' => 'Behoben', 'unknown' => 'Ohne aufgezeichnete Bewertung'] as $key => $label) {
             $snapshot[] = ['key' => $key, 'label' => $label, 'count' => $snapshotCounts[$key], 'url' => $this->listUrl(['scope' => 'active', 'assessment' => $key], $filters['tld'])];
         }
         $aging = [
