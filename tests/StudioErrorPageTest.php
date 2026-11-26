@@ -39,6 +39,9 @@ final class StudioErrorPageTest extends DatabaseTestCase
                 self::assertSame(2, $xpath->query('//nav[@data-language-switcher]/a')->length);
                 self::assertSame($reason, $xpath->evaluate('string(//main/p)'));
                 self::assertSame($label, $xpath->evaluate('string(//main/a[@href="'.$back.'"])'));
+                self::assertSame('lbb-btn lbb-btn--primary', $xpath->evaluate('string(//main/a/@class)'));
+                self::assertSame('HTTP '.$status, $xpath->evaluate('string(//main/header[@class="lbb-pagehead"]//p)'));
+                self::assertSame(1, $xpath->query('//head/link[starts-with(@href, "/css/components.css?v=")]')->length);
             }
         }
     }

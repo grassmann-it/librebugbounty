@@ -11,11 +11,15 @@ $pageHead = ob_get_clean();
 ob_start();
 ?>
     <main class="studio-list-main">
-      <div class="studio-list-heading">
-        <div><p class="studio-eyebrow">HTTP <?= $status ?></p><h1><?= $escape($title) ?></h1></div>
-      </div>
+      <?php
+      $pageHeader = ['title' => $title, 'eyebrow' => $t('HTTP {status}', ['status' => $status])];
+      require __DIR__.'/partials/page-header.php';
+      ?>
       <p><?= $escape($t($reason)) ?></p>
-      <a class="studio-list-button studio-list-button-primary" href="<?= $escape($backPath) ?>"><?= $escape($t($backLabel)) ?></a>
+      <?php
+      $button = ['label' => $t($backLabel), 'href' => $backPath, 'variant' => 'primary'];
+      require __DIR__.'/partials/button.php';
+      ?>
     </main>
 <?php
 $pageContent = ob_get_clean();

@@ -47,6 +47,14 @@
   --c-text: #eef1f4;
   --c-muted: #a4adb8;
   --c-accent: #6aa7ff;
+  --c-accent-hover: #8abbff;
+  --c-on-accent: #121416;
+  --c-hover: #30363e;
+
+  /* V2 light accent. WCAG AA: 6.19:1 on #e7e9ec, 6.77:1 on #f1f3f5,
+     5.35:1 on #d5dae0 and 7.53:1 with #ffffff text on the filled accent. */
+  --c-accent-light: #804520;
+  --c-on-accent-light: #ffffff;
 
   /* oChan dark palette, 2026-11-13. Control edges and status foregrounds. */
   --c-control: #7d8793;
@@ -56,4 +64,43 @@
   --c-warn-surface: #352c1d;
   --c-err: #df857c;
   --c-err-surface: #3c2428;
+  --c-info: #8fb8ff;
+  --c-info-surface: #25344a;
+  --c-sim: #c3a6ff;
+  --c-sim-surface: #3a2d5c;
+  --c-scrim: rgb(0 0 0 / 55%);
+
+  --fs-meta: 12px;
+  --fs-body: 14px;
+  --fs-section: 16px;
+  --fs-title: 22px;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --lh-tight: 1.25;
+
+  --s-1: 2px;
+  --s-2: 4px;
+  --s-3: 8px;
+  --s-4: 12px;
+  --s-5: 16px;
+  --s-6: 24px;
+  --s-7: 32px;
+  --s-8: 48px;
+  --stroke: 1px;
+  --r-badge: 3px;
+  --r-control: 5px;
+  --r-overlay: 8px;
+  --h-badge: 20px;
+  --h-control-sm: 24px;
+  --h-control: 32px;
+  --w-reading: 68ch;
+  --w-dialog: 480px;
+  --opacity-disabled: .55;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --h-control: 40px;
+    --h-control-sm: 32px;
+  }
 }

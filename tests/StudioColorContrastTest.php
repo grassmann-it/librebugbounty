@@ -59,6 +59,18 @@ final class StudioColorContrastTest extends TestCase
         }
     }
 
+    public function testLightAccentMeetsAaOnThePlannedLightSurfaces(): void
+    {
+        $css = (string) file_get_contents(self::CSS.'/tokens.css');
+        preg_match_all('/(--c-(?:on-)?accent-light):\s*(#[0-9a-f]{6});/i', $css, $matches);
+        $colors = array_combine($matches[1], $matches[2]);
+
+        foreach (['#e7e9ec', '#f1f3f5', '#fbfcfd', '#e0e4e8', '#d5dae0'] as $surface) {
+            $this->assertContrast($colors, '--c-accent-light', $surface, 4.5);
+        }
+        $this->assertContrast($colors, '--c-on-accent-light', '--c-accent-light', 4.5);
+    }
+
     /** @param array<string, string> $colors */
     private function assertContrast(array $colors, string $foreground, string $background, float $minimum): void
     {
