@@ -76,6 +76,7 @@ final class SettingsForm
                 'section' => 'inventory', 'key' => 'inventory.batch_limit', 'id' => 'settings-inventory-batch-limit',
                 'label' => 'Fälle pro Sammelaktion', 'help' => 'Begrenzt die Anzahl der Fälle in einer Sammelaktion.',
                 'value' => $this->settings->getInventoryBatchLimit(), 'range' => [SettingsService::INVENTORY_BATCH_MIN, SettingsService::INVENTORY_BATCH_MAX],
+                'error' => 'Die Sammelgrenze muss eine ganze Zahl zwischen {min} und {max} sein.',
             ],
             'export_profile' => [
                 'section' => 'export', 'key' => 'export.default_profile', 'id' => 'settings-export-profile',
