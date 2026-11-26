@@ -23,6 +23,11 @@ use App\Value\FindingReadLabels;
                       <p class="studio-detail-hint"><a href="#assessment-reset-<?= $escape($resetId) ?>"><?= $escape($t('Durch Zurücksetzen aufgehoben am {date}', ['date' => $formatTime($reset->getResetAt())])) ?></a> · <?= $escape($t('Nur Historie, keine wirksame Bewertung.')) ?></p>
                     <?php endif; ?>
                     <p class="studio-detail-hint"><?= $escape($t('Herkunft')) ?>: <?= $escape($entry->getSource() === 'manual' ? $t('Manuell') : $entry->getSource()) ?></p>
+                    <?php if (isset($snapshot['expiredFixCorrection'])): ?>
+                      <p class="studio-detail-hint" data-expired-fix-correction><?= $escape($t('Nach Ablauf der Prüffrist ausdrücklich wieder geöffnet.')) ?>
+                        <?php if (isset($snapshot['expiredFixCorrection']['observationId'])): ?><code><?= $escape($snapshot['expiredFixCorrection']['observationId']) ?></code><?php endif; ?>
+                      </p>
+                    <?php endif; ?>
                     <dl class="studio-record-data">
                       <dt><?= $escape($t('Beobachtungsgrundlage')) ?></dt><dd><?= $entry->getObservationId() !== null ? '<code>'.$escape($entry->getObservationId()).'</code>' : $escape($t('Unbekannt / keine konkrete Beobachtung')) ?>
                         <?php if (isset($snapshot['observation'])): ?><br><?= $escape($storedTime($snapshot['observation']['finishedAt'] ?? $snapshot['observation']['startedAt'] ?? null).' · '.$t(FindingReadLabels::observation($snapshot['observation']['result'] ?? null)).' · '.($snapshot['observation']['mode'] ?? $t('Herkunft unbekannt'))) ?><?php endif; ?>

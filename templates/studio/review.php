@@ -17,7 +17,7 @@ $state = $detail?->assessmentState;
 $latestRun = $state?->latestRun;
 $isNotice = $view->notice ?? false;
 $isRecoveryReview = ($detail?->reviewDisposition['state'] ?? null) === 'active' && $finding?->getManualAssessment() !== null;
-$canKeep = $isNotice || $isRecoveryReview;
+$canKeep = ($isNotice || $isRecoveryReview) && ($fixedReviewDueAt === null || $state->needsConfirmation);
 $latestJob = $detail?->screenshotJobs[0] ?? null;
 $selectedEvidenceId = $view->selectedEvidenceId;
 $lastReviewedId = $view->lastReviewedId;
@@ -81,7 +81,8 @@ $findingPath = $finding === null ? null : '/findings/'.$finding->getId();
 $notes = $finding?->getPrivateNotes();
 $findingLink = $findingPath === null ? null : $findingPath.'?'.http_build_query(['return_to' => $view->currentPath], '', '&', PHP_QUERY_RFC3986);
 $lastReviewedLink = $lastReviewedId === null ? null : '/findings/'.$lastReviewedId.'?'.http_build_query(['return_to' => $view->currentPath], '', '&', PHP_QUERY_RFC3986);
-$canAssess = $finding !== null && $view->eligible;
+$canAcknowledge = $finding !== null && $view->eligible;
+$canAssess = $canAcknowledge && ($fixedReviewDueAt === null || $state->needsConfirmation);
 $pocUrl = $finding?->getPocUrl();
 $pocUrl = is_string($pocUrl) ? str_replace(' ', '%20', $pocUrl) : $pocUrl;
 $pocParts = is_string($pocUrl) ? parse_url($pocUrl) : false;
@@ -332,7 +333,7 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
               <input type="hidden" name="claim_selection_version" value="1">
               <input type="hidden" name="claim_selection_observation" value="<?= $escape($view->claimObservationId ?? '') ?>">
               <div class="review-decision-heading"><div><h3><?= $escape($t('Deine Entscheidung')) ?></h3><p><?= $escape($t('„Not vulnerable“ speichert „Behoben“. „Vulnerable“ bestätigt den Befund. {keep}Überspringen lässt den Fall unverändert.', ['keep' => $canKeep ? $t('„Bewertung behalten“ erledigt die Sichtung ohne neues Urteil. ') : ''])) ?></p></div><p class="review-keyboard" data-review-keyboard hidden><kbd data-shortcut-hint="review.fixed" hidden>←</kbd> Not vulnerable <kbd data-shortcut-hint="review.confirmed" hidden>→</kbd> Vulnerable</p></div>
-              <?php if (!$canAssess): ?><p class="review-stale"><?= $escape($t('Dieser Fall gehört nicht mehr zum offenen Review-Vorrat. Öffne den Fall für eine Korrektur oder gehe zum nächsten.')) ?></p><?php endif; ?>
+              <?php if (!$canAcknowledge): ?><p class="review-stale"><?= $escape($t('Dieser Fall gehört nicht mehr zum offenen Review-Vorrat. Öffne den Fall für eine Korrektur oder gehe zum nächsten.')) ?></p><?php endif; ?>
               <details class="review-basis"<?= (($submitted['observation_id'] ?? '') !== '' || ($submitted['evidence_id'] ?? '') !== '') ? ' open' : '' ?>><summary><?= $escape($t('Bewertungsgrundlage')) ?> <span><?= $escape($t('optional · ohne Auswahl unbekannt')) ?></span></summary><p><?= $escape($t('Wähle nur einen Beleg oder eine Beobachtung, die du tatsächlich beurteilt hast. Das angezeigte Bild wird nicht automatisch ausgewählt.')) ?></p><div class="review-basis-fields">
                 <label for="review-evidence-basis"><?= $escape($t('Beurteilter Beleg')) ?><select name="evidence_id" id="review-evidence-basis"<?= !$canAssess ? ' disabled' : '' ?>><option value=""><?= $escape($t('Unbekannt / kein konkreter Beleg')) ?></option><?php foreach ($detail->evidence as $item): ?><option value="<?= $escape($item->getId()) ?>"<?= ($submitted['evidence_id'] ?? '') === $item->getId() ? ' selected' : '' ?><?= isset($unavailableEvidence[$item->getId()]) && ($submitted['evidence_id'] ?? '') !== $item->getId() ? ' disabled' : '' ?>><?= $escape($evidenceLabels[$item->getId()] ?? $item->getKind().' · '.$t('Ablage').': '.$formatTime($item->getCreatedAt(), true).' · '.substr($item->getId(), 0, 8)) ?></option><?php endforeach; ?></select></label>
                 <label for="review-observation-basis"><?= $escape($t('Beurteilte Beobachtung')) ?><select name="observation_id" id="review-observation-basis"<?= !$canAssess ? ' disabled' : '' ?>><option value=""><?= $escape($t('Unbekannt / keine konkrete Beobachtung')) ?></option><?php foreach ($detail->runs as $run): ?><option value="<?= $escape($run->getId()) ?>"<?= ($submitted['observation_id'] ?? '') === $run->getId() ? ' selected' : '' ?>><?= $escape($t(FindingReadLabels::observation($run->getResult())).' · '.$formatTime($run->getFinishedAt() ?? $run->getStartedAt(), true).' · '.substr($run->getId(), 0, 8)) ?></option><?php endforeach; ?></select></label>
@@ -401,8 +402,8 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
           <?php endif; ?>
           <div class="review-dock-decisions">
             <div class="review-dock-notices">
-              <?php if (in_array('classification_changed', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_change"<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Klassifikationshinweis erledigen')) ?></button><?php endif; ?>
-              <?php if (($reportProjection['wafBlockReview']['pending'] ?? false) || in_array('waf_block', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_waf_block"<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($locale === 'de' ? 'Geprüft · WAF-Hinweis erledigen' : 'Reviewed · acknowledge WAF notice') ?></button><?php endif; ?>
+              <?php if (in_array('classification_changed', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_change"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Klassifikationshinweis erledigen')) ?></button><?php endif; ?>
+              <?php if (($reportProjection['wafBlockReview']['pending'] ?? false) || in_array('waf_block', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_waf_block"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($locale === 'de' ? 'Geprüft · WAF-Hinweis erledigen' : 'Reviewed · acknowledge WAF notice') ?></button><?php endif; ?>
               <?php if ($canKeep): ?><button class="review-button review-button-keep" type="submit" form="review-assessment-form" name="assessment" value="keep" data-review-keep<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Bewertung behalten')) ?></button><?php endif; ?>
               <p class="review-delay-status" role="status" aria-live="polite" data-review-delay-status></p><progress class="review-delay-progress" data-review-delay-progress max="1" value="0" hidden></progress>
             </div>

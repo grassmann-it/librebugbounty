@@ -87,6 +87,9 @@ class Finding extends AbstractTimestampedEntity
     #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     private ?\DateTimeImmutable $fixedReviewDueAt = null;
 
+    #[ORM\Column(length: 36, nullable: true)]
+    private ?string $fixedReviewObservationId = null;
+
     #[ORM\Column(type: 'string', length: 32, nullable: true)]
     private ?string $reviewState = null;
 
@@ -177,6 +180,7 @@ class Finding extends AbstractTimestampedEntity
         $this->status = $status;
         if ($status !== FindingStatus::FIXED) {
             $this->fixedReviewDueAt = null;
+            $this->fixedReviewObservationId = null;
         }
 
         return $this;
@@ -370,10 +374,16 @@ class Finding extends AbstractTimestampedEntity
         return $this->fixedReviewDueAt;
     }
 
-    public function markFixedAfterInconclusiveRetest(\DateTimeImmutable $reviewDueAt): void
+    public function getFixedReviewObservationId(): ?string
+    {
+        return $this->fixedReviewObservationId;
+    }
+
+    public function markFixedAfterInconclusiveRetest(\DateTimeImmutable $reviewDueAt, ?string $observationId = null): void
     {
         $this->status = FindingStatus::FIXED;
         $this->fixedReviewDueAt = $reviewDueAt;
+        $this->fixedReviewObservationId = $observationId;
         $this->reviewState = null;
         $this->manualAssessment = null;
         $this->discardReason = null;
@@ -409,6 +419,7 @@ class Finding extends AbstractTimestampedEntity
         $this->discardReason = $discardReason;
         $this->assessedAt = $assessedAt;
         $this->fixedReviewDueAt = null;
+        $this->fixedReviewObservationId = null;
 
         return $this;
     }

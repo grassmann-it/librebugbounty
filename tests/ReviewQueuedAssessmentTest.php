@@ -2,6 +2,7 @@
 
 namespace App\Tests;
 
+use App\Dto\RetestResultData;
 use App\Entity\Domain;
 use App\Entity\Evidence;
 use App\Entity\Finding;
@@ -9,7 +10,10 @@ use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
 use App\Service\CribrumClaimService;
 use App\Service\EvidenceStorageInterface;
+use App\Service\RetestService;
 use App\Service\ReviewQueueService;
+use App\Service\ReviewTrail;
+use App\Value\RetestResult;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -100,6 +104,65 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         self::assertCount(2, $this->rows('finding_assessment'));
         self::assertCount(1, $this->rows('finding_assessment_cancellation'));
         self::assertSame(409, $this->queued($b, array_replace($second, ['assessment' => 'confirmed']))->getStatusCode());
+    }
+
+    public function testExpiredFormsAreRejectedAndIndependentClassificationCanBeReviewed(): void
+    {
+        $db = $this->entityManager->getConnection();
+        $finding = $this->finding('expiring')->setStatus('verified');
+        $this->entityManager->flush();
+        $id = $finding->getId();
+        $run = self::getContainer()->get(RetestService::class)->recordBrowserResult($finding, new RetestResultData(RetestResult::INCONCLUSIVE));
+        [, $queueFields] = $this->fields($this->request('/review?kind=inconclusive&images=all')->getContent());
+        [$caseAction, $caseFields] = $this->fields($this->request('/findings/'.$id)->getContent(), 'assessment-form');
+
+        $db->update('finding', ['fixed_review_due_at' => (new \DateTimeImmutable('-1 second'))->format('Y-m-d H:i:s')], ['id' => $id]);
+        $decision = ['assessment' => 'confirmed'];
+        $queued = $this->queued($finding, $decision + ['operation_id' => Uuid::v7()->toRfc4122()] + $queueFields);
+        self::assertSame(409, $queued->getStatusCode());
+        self::assertStringContainsString('Die Prüffrist ist abgelaufen.', $this->json($queued)['message']);
+        self::assertSame(409, $this->request($caseAction, 'POST', $decision + $caseFields)->getStatusCode());
+        foreach (['finding_assessment', 'review_queued_assessment_receipt'] as $table) {
+            self::assertSame([], $this->rows($table));
+        }
+        self::assertSame(0, self::getContainer()->get(ReviewQueueService::class)->get(['images' => 'all'])->total);
+
+        $db->executeStatement('CREATE TABLE finding_report_revision (finding_id TEXT, revision INTEGER, snapshot_json TEXT)');
+        $db->executeStatement('CREATE VIEW finding_report_current AS SELECT r.*, 1 AS is_current FROM finding_report_revision r WHERE revision = (SELECT MAX(revision) FROM finding_report_revision WHERE finding_id = r.finding_id)');
+        $accepted = [
+            'decisionRevision' => 1, 'legacyBasis' => ['verified' => true], 'gate' => 'eligible',
+            'tags' => ['internal_information_exposed'], 'components' => [], 'reasonCodes' => [],
+        ];
+        $change = array_replace($accepted, [
+            'decisionRevision' => 2, 'tags' => ['coverage_limited'], 'gate' => 'no_mail',
+            'decidedAt' => (new \DateTimeImmutable())->format(DATE_ATOM), 'interpretationOnly' => true,
+        ]);
+        foreach ([$accepted, $change] as $snapshot) {
+            $db->insert('finding_report_revision', ['finding_id' => $id, 'revision' => $snapshot['decisionRevision'], 'snapshot_json' => json_encode($snapshot, JSON_THROW_ON_ERROR)]);
+        }
+        $queue = self::getContainer()->get(ReviewQueueService::class);
+        self::assertSame(1, $queue->get(['kind' => 'changed', 'images' => 'all'])->total);
+        self::assertSame(0, $queue->get(['kind' => 'inconclusive', 'images' => 'all'])->total);
+        $expiredAt = $db->fetchOne('SELECT fixed_review_due_at FROM finding WHERE id = ?', [$id]);
+        $db->update('finding', ['fixed_review_due_at' => (new \DateTimeImmutable('+1 day'))->format('Y-m-d H:i:s')], ['id' => $id]);
+        self::assertSame(1, $queue->get(['kind' => 'changed', 'images' => 'all'])->total);
+        self::assertSame(1, $queue->get(['kind' => 'inconclusive', 'images' => 'all'])->total);
+        self::assertSame(1, $queue->get(['images' => 'all'])->total);
+        $db->update('finding', ['fixed_review_due_at' => $expiredAt], ['id' => $id]);
+        $trails = self::getContainer()->get(ReviewTrail::class);
+        $trail = $trails->displayed($this->session, $trails->open($this->session, null), [
+            'id' => $id, 'kind' => 'changed', 'images' => 'all', 'after' => null,
+            'evidence' => null, 'fingerprint' => $queue->fingerprint($id), 'explicit' => true,
+        ]);
+        $card = $this->request('/review?kind=changed&images=all&trail='.$trail['id'].'&card='.$id);
+        self::assertSame(200, $card->getStatusCode());
+        self::assertStringContainsString('value="acknowledge_change">', $card->getContent());
+        [$action, $fields] = $this->fields($card->getContent());
+        self::assertSame(303, $this->request($action, 'POST', ['assessment' => 'acknowledge_change'] + $fields)->getStatusCode());
+        self::assertSame(0, $queue->get(['kind' => 'changed', 'images' => 'all'])->total);
+        self::assertSame('fixed', $db->fetchOne('SELECT status FROM finding WHERE id = ?', [$id]));
+        self::assertSame($run->getId(), $db->fetchOne('SELECT fixed_review_observation_id FROM finding WHERE id = ?', [$id]));
+        self::assertNull($this->assessment($finding));
     }
 
     public function testStaleFailureRemainsEligibleAndDoesNotPreventNextQueuedSave(): void

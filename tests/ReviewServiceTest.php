@@ -12,6 +12,7 @@ use App\Service\ValidationService;
 use App\Value\EvidenceKind;
 use App\Value\RetestResult;
 use App\Tests\Support\ReviewBrowserTransportStub;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class ReviewServiceTest extends UnitTestCase
 {
@@ -185,7 +186,14 @@ final class ReviewServiceTest extends UnitTestCase
         self::assertContains(RetestResult::STILL_VULNERABLE, $results);
     }
 
-    public function testReviewScanMarksFixedAndInconclusiveResultsForManualChecking(): void
+    public static function mixedResults(): iterable
+    {
+        yield 'decisive fix plus inconclusive' => [RetestResult::FIXED, 'fixed'];
+        yield 'error plus inconclusive' => [RetestResult::ERROR, 'verified'];
+    }
+
+    #[DataProvider('mixedResults')]
+    public function testReviewScanMarksMixedResultsForManualChecking(string $chromium, string $expectedStatus): void
     {
         $repos = $this->createRepositories();
         $entityManager = $this->createEntityManagerMock();
@@ -209,7 +217,7 @@ final class ReviewServiceTest extends UnitTestCase
         $entityManager->persist($finding);
 
         $browserClient = new ReviewBrowserTransportStub([
-            RetestResult::FIXED,
+            $chromium,
             RetestResult::INCONCLUSIVE,
         ]);
 
@@ -231,8 +239,9 @@ final class ReviewServiceTest extends UnitTestCase
 
         self::assertSame(1, $processed);
         self::assertSame([true, true], $browserClient->headlessCalls);
-        self::assertSame('fixed', $finding->getStatus());
+        self::assertSame($expectedStatus, $finding->getStatus());
         self::assertSame('manual_checking', $finding->getReviewState());
+        self::assertNull($finding->getFixedReviewDueAt());
         self::assertCount(0, $repos['evidence']->findBy(['finding' => $finding, 'kind' => EvidenceKind::SCREENSHOT]));
     }
 

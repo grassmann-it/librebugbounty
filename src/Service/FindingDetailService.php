@@ -142,15 +142,16 @@ final class FindingDetailService
         // technical activity separate from a stored manual decision.
         $canConfirm = $needsConfirmation || $assessment === 'fixed' || $finding->isDiscarded()
             || ($assessment === null && $finding->getStatus() === FindingStatus::FIXED);
+        $expired = $finding->getFixedReviewDueAt() !== null && !$needsConfirmation;
 
         return new FindingAssessmentState(
             latestRun: $latestRun,
             latestAt: $latestAt,
             newerObservation: $newerObservation,
             needsConfirmation: $needsConfirmation,
-            canConfirm: $canConfirm,
-            canMarkFixed: $assessment !== 'fixed',
-            canDiscard: $assessment !== 'discarded' || $finding->getDiscardReason() !== 'duplicate',
+            canConfirm: !$expired && $canConfirm,
+            canMarkFixed: !$expired && $assessment !== 'fixed',
+            canDiscard: !$expired && ($assessment !== 'discarded' || $finding->getDiscardReason() !== 'duplicate'),
         );
     }
 

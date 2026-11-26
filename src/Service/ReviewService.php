@@ -2,7 +2,9 @@
 
 namespace App\Service;
 
+use App\Dto\RetestResultData;
 use App\Entity\Finding;
+use App\Entity\RetestRun;
 use App\Repository\FindingRepository;
 use App\Value\FindingStatus;
 use App\Value\RetestResult;
@@ -82,23 +84,21 @@ final class ReviewService
         };
     }
 
+    /** @return array<string, RetestRun> Runs keyed by browser. */
     public function reviewFinding(
         Finding $finding,
         int $timeoutMs = 45000,
         bool $captureScreenshots = false,
         bool $headless = true,
-    ): void
+    ): array
     {
         if ($this->entityManager->contains($finding)) {
             $this->entityManager->refresh($finding);
         }
         if ($finding->isDiscarded() || ReviewDispositionService::isDeferred($this->entityManager->getConnection(), $finding->getId())) {
-            return;
+            return [];
         }
         (new FindingWorkPolicy($this->entityManager->getConnection()))->assertChecksAllowed($finding);
-
-        $wasManualCheck = $finding->getReviewState() === ReviewState::MANUAL_CHECKING;
-        $preserveAssessment = $wasManualCheck || $finding->hasProtectedAssessment() || $finding->getFixedReviewDueAt() !== null;
 
         $context = $this->retestService->captureContext($finding);
         $chromiumRequest = new \App\Dto\BrowserRetestRequest(
@@ -131,10 +131,16 @@ final class ReviewService
             if ($managed) {
                 $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
             }
-            $this->recordAndApplyResults($finding, $chromium, $firefox, $captureScreenshots, $context, $preserveAssessment, $wasManualCheck);
+            $chromiumRun = $this->retestService->recordBrowserResult($finding, $chromium, $captureScreenshots, true,
+                $context['active_poc_url'], $context['poc_revision'], $context);
+            $firefoxRun = $this->retestService->recordBrowserResult($finding, $firefox, $captureScreenshots, true,
+                $context['active_poc_url'], $context['poc_revision'], $context);
+            $this->applyResults($finding, $chromiumRun, $firefoxRun, $context);
             if ($ownsTransaction) {
                 $connection->commit();
             }
+
+            return ['chromium' => $chromiumRun, 'firefox' => $firefoxRun];
         } catch (\Throwable $error) {
             if ($ownsTransaction && $connection->isTransactionActive()) {
                 $connection->rollBack();
@@ -143,32 +149,36 @@ final class ReviewService
         }
     }
 
-    private function recordAndApplyResults(
-        Finding $finding,
-        \App\Dto\RetestResultData $chromium,
-        \App\Dto\RetestResultData $firefox,
-        bool $captureScreenshots,
-        array $context,
-        bool $preserveAssessment,
-        bool $wasManualCheck,
-    ): void {
-        $chromiumRun = $this->retestService->recordBrowserResult($finding, $chromium, $captureScreenshots, true,
-            $context['active_poc_url'], $context['poc_revision'], $context);
-        $firefoxRun = $this->retestService->recordBrowserResult($finding, $firefox, $captureScreenshots, true,
-            $context['active_poc_url'], $context['poc_revision'], $context);
-
+    private function applyResults(Finding $finding, RetestRun $chromiumRun, RetestRun $firefoxRun, array $context): void
+    {
         if (($chromiumRun->getRawResult()['stalePoc'] ?? false) || ($chromiumRun->getRawResult()['staleFindingContext'] ?? false)
             || ($firefoxRun->getRawResult()['stalePoc'] ?? false) || ($firefoxRun->getRawResult()['staleFindingContext'] ?? false)
-            || $this->retestService->captureContext($finding) !== $context
-            || $preserveAssessment || $finding->hasProtectedAssessment() || $finding->isDiscarded()) {
+            || $this->retestService->captureContext($finding) !== $context || $finding->isDiscarded()) {
             return;
         }
 
-        $results = [$chromium->result, $firefox->result];
-        $hasStillVulnerable = in_array(RetestResult::STILL_VULNERABLE, $results, true);
-        $hasFixed = in_array(RetestResult::FIXED, $results, true);
-        $hasInconclusive = in_array(RetestResult::INCONCLUSIVE, $results, true);
-        $hasError = in_array(RetestResult::ERROR, $results, true);
+        $results = [$chromiumRun->getResult(), $firefoxRun->getResult()];
+        $result = match (true) {
+            in_array(RetestResult::STILL_VULNERABLE, $results, true) => RetestResult::STILL_VULNERABLE,
+            in_array(RetestResult::FIXED, $results, true) => RetestResult::FIXED,
+            $results === [RetestResult::INCONCLUSIVE, RetestResult::INCONCLUSIVE] => RetestResult::INCONCLUSIVE,
+            default => RetestResult::ERROR,
+        };
+        $chromiumRun->setRawResult(array_replace($chromiumRun->getRawResult(), ['reviewResult' => $result]));
+        $firefoxRun->setRawResult(array_replace($firefoxRun->getRawResult(), ['reviewResult' => $result]));
+        if ($result === RetestResult::INCONCLUSIVE) {
+            $this->retestService->applyInconclusiveTransition($finding, $firefoxRun, [$chromiumRun->getId(), $firefoxRun->getId()]);
+            $this->entityManager->flush();
+            return;
+        }
+        if ($finding->getReviewState() === ReviewState::MANUAL_CHECKING
+            || $finding->hasProtectedAssessment() || $finding->getFixedReviewDueAt() !== null) {
+            $this->entityManager->flush();
+            return;
+        }
+
+        $hasStillVulnerable = $result === RetestResult::STILL_VULNERABLE;
+        $hasFixed = $result === RetestResult::FIXED;
         $wasFixed = $finding->getStatus() === FindingStatus::FIXED;
 
         if ($hasStillVulnerable) {
@@ -177,7 +187,8 @@ final class ReviewService
             $finding->setStatus(FindingStatus::FIXED);
         }
 
-        if ($wasManualCheck || $hasFixed || $hasInconclusive || $hasError || ($wasFixed && $hasStillVulnerable)) {
+        if (($wasFixed && $hasStillVulnerable)
+            || array_intersect($results, [RetestResult::FIXED, RetestResult::INCONCLUSIVE, RetestResult::ERROR]) !== []) {
             $finding->setReviewState(ReviewState::MANUAL_CHECKING);
         } else {
             $finding->setReviewState(null);
@@ -186,7 +197,7 @@ final class ReviewService
         $this->entityManager->flush();
     }
 
-    private function retestBrowser(\App\Dto\BrowserRetestRequest $request): \App\Dto\RetestResultData
+    private function retestBrowser(\App\Dto\BrowserRetestRequest $request): RetestResultData
     {
         try {
             $response = $this->browserRetestTransport->request($request);
@@ -195,7 +206,7 @@ final class ReviewService
         } catch (\Throwable $error) {
             $this->logger?->error('Review browser check failed: {exception}', ['exception' => $error]);
 
-            return new \App\Dto\RetestResultData(
+            return new RetestResultData(
                 result: RetestResult::ERROR,
                 errorMessage: (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die technische Prüfung konnte nicht abgeschlossen werden.'),
                 raw: [

@@ -83,14 +83,16 @@ final class ReviewQueueService
         $eligible = false;
         foreach ($candidates as $candidate) {
             $candidateKind = $candidate['result'] ?? 'unchecked';
+            $independentNotice = $candidate['independent_notice'] ?? false;
             $hasImage = isset($ready[$candidate['id']]);
             ++$counts['all'];
             if (array_key_exists($candidateKind, $counts)) { ++$counts[$candidateKind]; }
+            if ($independentNotice) { ++$counts['changed']; }
             ++$counts[$hasImage ? 'ready' : 'missing'];
             if ($candidate['id'] === $currentId) {
                 $eligible = true;
             }
-            if (($kind !== 'all' && $kind !== $candidateKind)
+            if (($kind !== 'all' && $kind !== $candidateKind && !($kind === 'changed' && $independentNotice))
                 || ($images === 'ready' && !$hasImage) || ($images === 'missing' && $hasImage)
             ) {
                 continue;
@@ -161,7 +163,9 @@ final class ReviewQueueService
             restartPath: $this->path($kind, $images),
             currentPath: $this->path($kind, $images, $after, is_string($query['evidence'] ?? null) && $query['evidence'] === $selectedEvidenceId ? $selectedEvidenceId : null, $trail, $card),
             after: $after,
-            eligible: !$expired && ($currentId === null ? $currentDetail !== null : ($eligible || $explicitReview)),
+            eligible: $expired
+                ? ($currentNotice?->observations ?? []) !== []
+                : ($currentId === null ? $currentDetail !== null : ($eligible || $explicitReview)),
             lastReviewedId: $lastReviewedId,
             stateFingerprint: $stateFingerprint,
             selectedEvidenceId: $selectedEvidenceId,
@@ -189,8 +193,12 @@ final class ReviewQueueService
         $noticeIds = array_keys(array_filter($notices, static fn ($notice): bool => $notice->observations !== []));
         if ($noticeIds !== []) {
             $byId = array_column($candidates, null, 'id');
-            foreach ($connection->fetchAllAssociative('SELECT id, created_at FROM finding WHERE fixed_review_due_at IS NULL AND id IN ('.implode(',', array_fill(0, count($noticeIds), '?')).')', $noticeIds) as $candidate) {
-                $byId[$candidate['id']] = $candidate + ['result' => 'changed'];
+            foreach ($connection->fetchAllAssociative('SELECT id, created_at, fixed_review_due_at FROM finding WHERE id IN ('.implode(',', array_fill(0, count($noticeIds), '?')).')', $noticeIds) as $candidate) {
+                if ($candidate['fixed_review_due_at'] !== null && isset($byId[$candidate['id']])) {
+                    $byId[$candidate['id']]['independent_notice'] = true;
+                } else {
+                    $byId[$candidate['id']] = $candidate + ['result' => 'changed'];
+                }
             }
             $candidates = array_values($byId);
             usort($candidates, static fn (array $a, array $b): int => [$a['created_at'], $a['id']] <=> [$b['created_at'], $b['id']]);
@@ -383,7 +391,6 @@ final class ReviewQueueService
             }
             [$fingerprint, $token] = array_pad(explode(':', $contextToken, 2), 2, '');
             if (ReviewDispositionService::isDeferred($connection, $id)
-                || !hash_equals($this->fingerprint($id), $fingerprint)
                 || !$this->csrf->isTokenValid(new CsrfToken('review_context_'.$id.'_'.$fingerprint, $token))
             ) {
                 throw new \UnexpectedValueException('Der Fall oder seine letzte Beobachtung hat sich geändert. Bitte die angezeigten Daten erneut prüfen.');
@@ -391,14 +398,15 @@ final class ReviewQueueService
             $finding = $this->findings->getFindingOrFail($id);
             $this->entityManager->refresh($finding);
             $now = new \DateTimeImmutable();
-            $reviewDueAt = $finding->getFixedReviewDueAt();
-            if ($reviewDueAt !== null && $reviewDueAt <= $now) {
-                throw new \UnexpectedValueException('Die Prüffrist ist abgelaufen. Der Fall bleibt behoben.');
+            if (RetestReviewState::deadlineExpired($finding->getFixedReviewDueAt(), $now)
+                && !in_array($assessment, ['acknowledge_change', 'acknowledge_waf_block'], true)) {
+                throw new \UnexpectedValueException(RetestReviewState::EXPIRED_MESSAGE);
             }
-            if (!$explicitReview && $connection->fetchOne('SELECT id FROM ('.$this->candidatesSql().') c WHERE c.id = :id', [
+            if (!hash_equals($this->fingerprint($id), $fingerprint)
+                || (!$explicitReview && $connection->fetchOne('SELECT id FROM ('.$this->candidatesSql().') c WHERE c.id = :id', [
                 'id' => $id,
                 'now' => $now->format('Y-m-d H:i:s'),
-            ]) === false && ($reviewDueAt !== null || ($this->notices->get($id)?->observations ?? []) === [])) {
+            ]) === false && ($this->notices->get($id)?->observations ?? []) === [])) {
                 throw new \UnexpectedValueException('Der Fall oder seine letzte Beobachtung hat sich geändert. Bitte die angezeigten Daten erneut prüfen.');
             }
             $selectionPlan = null;

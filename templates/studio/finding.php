@@ -283,9 +283,23 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
               <?php if ($fixedReviewDueAt === null && $state->needsConfirmation && !$state->newerObservation): ?><p class="studio-observation-callout"><?= $escape($t('Manuelle Beurteilung erforderlich. Ein uneindeutiges Ergebnis bedeutet keine Behebung.')) ?></p><?php endif; ?>
             </div>
 
+            <?php $fixWindow = \App\Pipeline\FindingState\RetestReviewState::windowKey($finding); ?>
+            <?php if ($fixWindow !== null && !$state->needsConfirmation): ?>
+              <details class="studio-detail-fold">
+                <summary><?= $escape($t('Neue fachliche Korrektur')) ?></summary>
+                <form method="post" action="<?= $escape($findingPath) ?>/correct-expired-fix" class="studio-assessment-form" id="expired-fix-correction">
+                  <?= $csrfField('finding_fix_correction_'.$finding->getId().'_'.$fixWindow) ?>
+                  <?= $returnField ?>
+                  <input type="hidden" name="fix_window" value="<?= $escape($fixWindow) ?>">
+                  <label><input type="checkbox" name="confirm_correction" value="1" required> <?= $escape($t('Ich habe den Fall erneut fachlich geprüft und bestätige, dass er wieder geöffnet werden soll.')) ?></label>
+                  <button class="studio-detail-button" type="submit"><?= $escape($t('Fall wieder öffnen und bestätigen')) ?></button>
+                </form>
+              </details>
+            <?php else: ?>
             <form method="post" action="<?= $escape($findingPath) ?>/assessment" class="studio-assessment-form" id="assessment-form">
               <?= $csrfField('finding_assessment_'.$finding->getId()) ?>
               <?= $returnField ?>
+              <?php if ($fixWindow !== null): ?><input type="hidden" name="fix_window" value="<?= $escape($fixWindow) ?>"><?php endif; ?>
               <details class="studio-detail-fold studio-basis">
                 <summary><?= $escape($t('Bewertungsgrundlage')) ?> <span><?= $escape($t('Optional')) ?></span></summary>
                 <p class="studio-detail-hint"><?= $escape($t('Nur auswählen, wenn du diesen Beleg oder diese Beobachtung beurteilt hast. Ohne Auswahl bleibt die Grundlage unbekannt.')) ?></p>
@@ -314,6 +328,7 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
                 </details>
               <?php endif; ?>
             </form>
+            <?php endif; ?>
 
             <div class="studio-case-proof" data-cribrum-panel-host><?php require __DIR__.'/report-summary-details.php'; ?></div>
       <?php if (count($reportHistory ?? []) > 1): ?>

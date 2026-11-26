@@ -12,8 +12,8 @@
   try { view = JSON.parse(payload.textContent); } catch (_) { return; }
   if (!Array.isArray(view.series) || !Array.isArray(view.calendar)) return;
 
-  const labels = Object.fromEntries(Object.entries({ reported: 'Gemeldet', contacted: 'Kontaktiert', fixed: 'Behoben' }).map(([key, label]) => [key, t(label)]));
-  const colors = { reported: '#80adff', contacted: '#bca4ff', fixed: '#77dbb0' };
+  const labels = Object.fromEntries(Object.entries({ reported: 'Gemeldet', contacted: 'Kontaktiert', confirmed: 'Bestätigt', fixed: 'Behoben' }).map(([key, label]) => [key, t(label)]));
+  const colors = { reported: '#80adff', contacted: '#bca4ff', confirmed: '#e9bf7e', fixed: '#77dbb0' };
   const segmentColors = ['#80adff', '#bca4ff', '#77dbb0', '#e9bf7e', '#78cee3', '#e698b6', '#8c9cb4', '#adbe80'];
   const palettes = {
     reported: ['#283342', '#304f78', '#416fa8', '#5b90d2', '#80adff'],

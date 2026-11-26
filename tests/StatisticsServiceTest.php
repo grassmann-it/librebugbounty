@@ -69,13 +69,49 @@ final class StatisticsServiceTest extends DatabaseTestCase
         $calendar = array_column($view['calendar'], null, 'date');
         self::assertSame(1, $calendar['2026-10-02']['contacted']);
         self::assertSame(1, $calendar['2026-10-03']['contacted']);
-        foreach ([$series['2026-10-02'], $calendar['2026-10-02']] as $row) {
-            self::assertSame(['reported', 'contacted', 'fixed'], array_keys($row['urls']));
-            self::assertArrayNotHasKey('sent', $row);
-            self::assertArrayNotHasKey('confirmed', $row);
-        }
+        self::assertSame(['reported', 'contacted', 'fixed', 'confirmed'], array_keys($series['2026-10-02']['urls']));
+        self::assertSame(['reported', 'contacted', 'fixed'], array_keys($calendar['2026-10-02']['urls']));
+        self::assertSame(1, $series['2026-10-01']['confirmed']);
+        self::assertSame(0, $series['2026-10-02']['confirmed']);
+        self::assertArrayNotHasKey('sent', $series['2026-10-02']);
+        self::assertArrayNotHasKey('sent', $calendar['2026-10-02']);
+        self::assertArrayNotHasKey('confirmed', $calendar['2026-10-02']);
         self::assertSame($before, $this->databaseSnapshot(), 'Statistics reads must leave every table unchanged.');
         self::assertIsString(json_encode($view, JSON_THROW_ON_ERROR));
+    }
+
+    public function testMachineConfirmationAndAutomaticFixUseFirstDocumentedDates(): void
+    {
+        $machine = $this->finding('machine.example.de', '2026-10-01 09:00:00');
+        $fixed = $this->finding('fixed.example.de', '2026-10-01 09:00:00', ['status' => 'fixed', 'fixed_review_due_at' => '2026-10-17 10:00:00']);
+        $this->connection()->executeStatement('CREATE TABLE finding_report_revision (finding_id TEXT, revision INTEGER, snapshot_json TEXT)');
+        foreach (['2026-10-02T22:05:00Z', '2026-10-04T09:00:00+02:00'] as $index => $at) {
+            $this->connection()->insert('finding_report_revision', [
+                'finding_id' => $machine, 'revision' => $index + 1,
+                'snapshot_json' => json_encode(['decidedAt' => $at, 'tags' => ['xss_execution_confirmed']], JSON_THROW_ON_ERROR),
+            ]);
+        }
+        $this->connection()->insert('retest_run', [
+            'id' => 'fixture-e5-b', 'finding_id' => $fixed, 'mode' => 'browser', 'result' => 'inconclusive',
+            'started_at' => '2026-10-02 23:59:00', 'finished_at' => '2026-10-03 00:01:00',
+            'created_at' => '2026-10-02 23:59:00', 'updated_at' => '2026-10-03 00:01:00',
+            'raw_result' => json_encode(['inconclusiveTransition' => ['decision' => 'fixed']], JSON_THROW_ON_ERROR),
+        ]);
+        $this->assessment($machine, 'confirmed', '2026-10-04 09:00:00');
+        $this->assessment($fixed, 'fixed', '2026-10-04 10:00:00');
+
+        $view = $this->service()->get(['period' => 'month', 'anchor' => '2026-10-05'], $this->now('2026-10-05 18:00:00'));
+        $series = array_column($view['series'], null, 'date');
+        self::assertSame(1, $view['kpis']['confirmed']['count']);
+        self::assertSame(1, $view['kpis']['fixed']['count']);
+        foreach (['confirmed', 'fixed'] as $metric) {
+            self::assertSame(1, $series['2026-10-03'][$metric]);
+            self::assertSame(0, $series['2026-10-02'][$metric]);
+            self::assertSame(0, $series['2026-10-04'][$metric]);
+        }
+        self::assertSame(0, $view['coverage']['fixedWithoutDateCount']);
+        self::assertSame(0, array_column($view['history']['items'], 'count', 'key')['fixed_status']);
+        self::assertSame(0, $view['snapshotCounts']['confirmed'], 'The current manual cohort remains independent of the activity metric.');
     }
 
     public function testMidnightInclusiveDatesAndDstUseBerlinCalendarDays(): void

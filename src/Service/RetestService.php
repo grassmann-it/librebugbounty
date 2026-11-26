@@ -156,6 +156,7 @@ final class RetestService
             'assessed_at' => $finding->getAssessedAt()?->format(DATE_ATOM),
             'assessment_history_id' => $this->entityManager->getConnection()->fetchOne('SELECT id FROM finding_assessment WHERE finding_id = ? ORDER BY rowid DESC LIMIT 1', [$finding->getId()]),
             'fixed_review_due_at' => $finding->getFixedReviewDueAt()?->format(DATE_ATOM),
+            'fixed_review_observation_id' => $finding->getFixedReviewObservationId(),
             'expected_evidence' => $finding->getExpectedEvidence(),
             'active_poc_url' => $finding->getPocUrl(),
             'poc_revision' => $finding->getPocRevision(),
@@ -231,7 +232,7 @@ final class RetestService
         $deferred = !$recovery && ReviewDispositionService::isDeferred($connection, $finding->getId());
         $blocked = !$recovery && !(new FindingWorkPolicy($connection))->checksAllowed($finding);
         $raw = $result->raw;
-        unset($raw['inconclusiveTransition']);
+        unset($raw['inconclusiveTransition'], $raw['reviewResult']);
         $run->setRawResult(array_merge($raw, [
             // Only a context pinned before dispatch is trusted; a worker cannot supply it.
             'proofContext' => is_array($expectedFindingContext['proofContext'] ?? null) ? $expectedFindingContext['proofContext'] : null,
@@ -268,8 +269,8 @@ final class RetestService
 
         if (!$noStatusUpdate && !$recovery && !$finding->isDiscarded()) {
             if ($result->result === RetestResult::INCONCLUSIVE) {
-                $this->applyInconclusiveTransition($finding, $run, $finishedAt);
-            } elseif (!$finding->hasProtectedAssessment()) {
+                $this->applyInconclusiveTransition($finding, $run);
+            } elseif (!$finding->hasProtectedAssessment() && $finding->getFixedReviewDueAt() === null) {
                 if ($result->result === RetestResult::FIXED) {
                     $finding->setStatus(FindingStatus::FIXED);
                 } elseif ($result->result === RetestResult::STILL_VULNERABLE
@@ -287,7 +288,8 @@ final class RetestService
         $this->entityManager->flush();
     }
 
-    private function applyInconclusiveTransition(Finding $finding, RetestRun $run, \DateTimeImmutable $finishedAt): void
+    /** Apply once to the effective inconclusive result, under the observation's write lock. */
+    public function applyInconclusiveTransition(Finding $finding, RetestRun $run, array $batchIds = []): void
     {
         if ($finding->getFixedReviewDueAt() !== null || $finding->getManualAssessment() === ManualAssessment::FIXED
             || $finding->getReviewState() === ReviewState::CONFIRMED_FIXED) {
@@ -296,14 +298,14 @@ final class RetestService
 
         $status = $finding->getStatus();
         $manualConfirmation = $finding->getManualAssessment() === ManualAssessment::CONFIRMED;
-        if ($manualConfirmation && $this->precedingBrowserResult($finding, beforeConfirmation: true) === RetestResult::INCONCLUSIVE) {
+        if ($manualConfirmation && $this->browserResultAtConfirmation($finding) === RetestResult::INCONCLUSIVE) {
             // The existing review notice queues the new observation against the retained judgment.
             $run->setRawResult(array_replace($run->getRawResult(), ['inconclusiveTransition' => ['previousStatus' => $status, 'decision' => RetestReviewState::MANUAL_REVIEW]]));
             return;
         }
         if ($status !== FindingStatus::FIXED && ($manualConfirmation || $status === FindingStatus::VERIFIED
-            || $this->precedingBrowserResult($finding) === RetestResult::STILL_VULNERABLE)) {
-            $dueAt = $this->recheckPolicy->fixedReviewDueAt($finishedAt);
+            || (PocObservation::latestBrowserDecision($this->entityManager->getConnection(), $finding, $batchIds)['result'] ?? null) === RetestResult::STILL_VULNERABLE)) {
+            $dueAt = $this->recheckPolicy->fixedReviewDueAt($run->getFinishedAt());
             $run->setRawResult(array_replace($run->getRawResult(), ['inconclusiveTransition' => [
                 'decision' => RetestReviewState::FIXED,
                 'previousStatus' => $status,
@@ -312,7 +314,8 @@ final class RetestService
                 'previousAssessedAt' => $finding->getAssessedAt()?->format(DATE_ATOM),
                 'reviewDueAt' => $dueAt->format(DATE_ATOM),
             ]]));
-            $finding->markFixedAfterInconclusiveRetest($dueAt);
+            $finding->markFixedAfterInconclusiveRetest($dueAt, $run->getId());
+            $finding->setNextDueAt(null);
             return;
         }
 
@@ -321,33 +324,39 @@ final class RetestService
         }
     }
 
-    private function precedingBrowserResult(Finding $finding, bool $beforeConfirmation = false): ?string
+    private function browserResultAtConfirmation(Finding $finding): ?string
     {
         $connection = $this->entityManager->getConnection();
-        $join = '';
-        $boundary = '';
-        if ($beforeConfirmation) {
-            // Known IDs capture the observations that preceded the judgment,
-            // even when SQLite stores both actions in the same second.
-            $join = " LEFT JOIN finding_assessment a ON a.id = (
-                SELECT decision.id FROM finding_assessment decision
-                WHERE decision.finding_id = f.id AND decision.source = 'manual'
-                  AND decision.assessment = f.manual_assessment AND decision.assessed_at = f.assessed_at
-                  AND ".AssessmentHistoryProjection::activeSql($connection, 'decision')."
-                ORDER BY decision.rowid DESC LIMIT 1
-            )";
-            $boundary = " AND (
-                latest.id = a.observation_id
-                OR latest.id IN (SELECT value FROM json_each(a.known_observation_ids))
-                OR (a.id IS NULL AND latest.finished_at < f.assessed_at)
-            )";
+        $decision = $connection->fetchAssociative(
+            "SELECT a.* FROM finding_assessment a
+             WHERE a.finding_id = ? AND a.source = 'manual' AND a.assessment = 'confirmed' AND a.assessed_at = ?
+               AND ".AssessmentHistoryProjection::activeSql($connection).' ORDER BY a.rowid DESC LIMIT 1',
+            [$finding->getId(), $finding->getAssessedAt()?->format('Y-m-d H:i:s')],
+        );
+        $states = json_decode($decision['known_observation_states'] ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+        if (isset($states[PocObservation::AUTOMATIC_DECISION_KEY])) {
+            return json_decode($states[PocObservation::AUTOMATIC_DECISION_KEY], true, flags: JSON_THROW_ON_ERROR)['result'] ?? null;
+        }
+
+        // Older decisions kept only the IDs known at confirmation. Those IDs
+        // remain the boundary even after the active PoC has changed.
+        $browserResult = PocObservation::browserResultSql();
+        $assessedAt = $finding->getAssessedAt()?->format('Y-m-d H:i:s');
+        $boundary = $decision === false ? 'latest.finished_at < ?' : '(latest.id = ? OR latest.id IN (SELECT value FROM json_each(?)))';
+        $parameters = $decision === false ? [$assessedAt] : [$decision['observation_id'], $decision['known_observation_ids']];
+        if ($connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'finding_poc_revision'")) {
+            // Known observations break same-second ties. Revisions saved
+            // strictly before the judgment rule out runs from older PoCs.
+            $boundary .= " AND COALESCE(json_extract(CASE WHEN json_valid(latest.raw_result) THEN latest.raw_result ELSE '{}' END, '$.pocRevision'), 0)
+                >= COALESCE((SELECT MAX(p.revision) FROM finding_poc_revision p WHERE p.finding_id = latest.finding_id AND p.changed_at < ?), 0)";
+            $parameters[] = $assessedAt;
         }
         $result = $connection->fetchOne(
-            "SELECT latest.result FROM retest_run latest INNER JOIN finding f ON f.id = latest.finding_id".$join
-            ." WHERE f.id = ? AND latest.mode = 'browser' AND latest.finished_at IS NOT NULL
-                AND latest.result IN ('still_vulnerable', 'fixed', 'inconclusive') AND "
-            .PocObservation::currentSql($connection).$boundary.' ORDER BY latest.finished_at DESC, latest.rowid DESC LIMIT 1',
-            [$finding->getId()],
+            "SELECT $browserResult FROM retest_run latest
+             WHERE latest.finding_id = ? AND latest.mode = 'browser' AND latest.finished_at IS NOT NULL
+               AND $browserResult IN ('still_vulnerable', 'fixed', 'inconclusive') AND ".PocObservation::validSql()
+            .' AND '.$boundary.' ORDER BY latest.finished_at DESC, latest.rowid DESC LIMIT 1',
+            [$finding->getId(), ...$parameters],
         );
 
         return is_string($result) ? $result : null;

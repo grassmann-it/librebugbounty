@@ -189,7 +189,7 @@ final class WebController
             return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.');
         }
         $parameters = $request->request->all();
-        foreach (['assessment', 'discard_reason', 'observation_id', 'evidence_id', 'surface', 'return_to'] as $field) {
+        foreach (['assessment', 'discard_reason', 'observation_id', 'evidence_id', 'surface', 'return_to', 'fix_window'] as $field) {
             if (array_key_exists($field, $parameters) && !is_string($parameters[$field])) {
                 return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Bewertungsangaben.');
             }
@@ -229,11 +229,38 @@ final class WebController
                 $assessment === 'discarded' ? $reason : null,
                 $observationId,
                 $evidenceId,
+                $parameters['fix_window'] ?? null,
             );
 
             return $this->redirectMessage($this->i18n->trans('Bewertung gespeichert: {assessment}.', ['assessment' => $this->i18n->trans(FindingReadLabels::assessment($assessment, $assessment === 'discarded' ? $reason : null))]), $returnPath);
         } catch (FindingFormException $exception) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, $exception->getMessage());
+        } catch (\UnexpectedValueException $exception) {
+            return $this->findingError($request, $id, Response::HTTP_CONFLICT, $exception->getMessage());
+        } catch (\Throwable $exception) {
+            return $this->redirectFailure($exception, 'Die Bewertung konnte nicht gespeichert werden.', $returnPath);
+        }
+    }
+
+    #[Route(path: 'findings/{id}/correct-expired-fix', name: 'finding_correct_expired_fix', methods: ['POST'])]
+    public function correctExpiredFix(string $id, Request $request): Response
+    {
+        $parameters = $request->request->all();
+        $window = $parameters['fix_window'] ?? null;
+        if (!is_string($window) || !$this->validCsrf($request, 'finding_fix_correction_'.$id.'_'.$window)) {
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.');
+        }
+        if (($parameters['confirm_correction'] ?? null) !== '1') {
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Bitte bestätige die Wiederöffnung des Falls.');
+        }
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+
+        try {
+            $this->findingService->correctExpiredFix($this->findingService->getFindingOrFail($id), $window);
+
+            return $this->redirectMessage($this->i18n->trans('Fall wieder geöffnet und bestätigt.'), $returnPath);
+        } catch (\UnexpectedValueException $exception) {
+            return $this->findingError($request, $id, Response::HTTP_CONFLICT, $exception->getMessage());
         } catch (\Throwable $exception) {
             return $this->redirectFailure($exception, 'Die Bewertung konnte nicht gespeichert werden.', $returnPath);
         }

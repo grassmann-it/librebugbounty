@@ -2,11 +2,14 @@
 
 namespace App\Tests;
 
+use App\Dto\RetestResultData;
 use App\Entity\Domain;
 use App\Entity\Finding;
 use App\Entity\FindingAssessment;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
+use App\Service\RetestService;
+use App\Value\RetestResult;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -104,7 +107,7 @@ final class StudioStatisticsWebTest extends DatabaseTestCase
             self::assertSame($kpi['count'], $this->listCount($response->getContent()), $event);
         }
         foreach ($data['series'] as $bucket) {
-            foreach (['reported', 'contacted', 'fixed'] as $event) {
+            foreach (['reported', 'contacted', 'confirmed', 'fixed'] as $event) {
                 $response = $this->request($bucket['urls'][$event]);
                 self::assertSame(200, $response->getStatusCode());
                 self::assertSame($bucket[$event], $this->listCount($response->getContent()), $bucket['date'].' '.$event);
@@ -127,6 +130,53 @@ final class StudioStatisticsWebTest extends DatabaseTestCase
         self::assertContains($archived->getId(), $ids, 'Activity includes retained archived cases');
         self::assertNotContains($old->getId(), $ids, 'Historical delivery markers do not change the ingest date');
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function testMachineEventsAreVisibleInTheTimelineAndLinkedCaseLists(): void
+    {
+        $machine = $this->finding('machine-confirmed');
+        $automatic = $this->finding('automatically-fixed')->setStatus('verified');
+        $this->entityManager->flush();
+        $fix = self::getContainer()->get(RetestService::class)->recordBrowserResult($automatic, new RetestResultData(RetestResult::INCONCLUSIVE));
+        $db = $this->entityManager->getConnection();
+        $db->update('retest_run', ['finished_at' => '2026-10-03 10:00:00'], ['id' => $fix->getId()]);
+        $db->executeStatement('CREATE TABLE finding_report_revision (finding_id TEXT, revision INTEGER, snapshot_json TEXT)');
+        $db->executeStatement('CREATE VIEW finding_report_current AS SELECT r.*, 1 AS is_current FROM finding_report_revision r');
+        $db->insert('finding_report_revision', [
+            'finding_id' => $machine->getId(), 'revision' => 1,
+            'snapshot_json' => json_encode(['decidedAt' => '2026-10-01T22:15:00Z', 'tags' => ['xss_execution_confirmed']], JSON_THROW_ON_ERROR),
+        ]);
+
+        $path = '/statistics?period=custom&from=2026-10-01&to=2026-10-04&granularity=day';
+        $response = $this->request($path);
+        self::assertSame(200, $response->getStatusCode());
+        $html = $response->getContent();
+        $data = $this->payload($html);
+        $series = array_column($data['series'], null, 'date');
+        foreach (['confirmed' => [$machine, '2026-10-02'], 'fixed' => [$automatic, '2026-10-03']] as $metric => [$finding, $date]) {
+            self::assertSame(1, $data['kpis'][$metric]['count']);
+            self::assertSame(1, $series[$date][$metric]);
+            self::assertStringContainsString('data-chart-series="'.$metric.'" data-count="1"', $html);
+            foreach ([$data['kpis'][$metric]['url'], $series[$date]['urls'][$metric]] as $url) {
+                $list = $this->request($url);
+                self::assertSame(200, $list->getStatusCode());
+                self::assertSame(1, $this->listCount($list->getContent()));
+                self::assertStringContainsString('data-finding-id="'.$finding->getId().'"', $list->getContent());
+            }
+        }
+
+        $manualAt = new \DateTimeImmutable('2026-10-04 10:00:00');
+        $machine = $this->entityManager->find(Finding::class, $machine->getId());
+        $machine->setManualAssessment('confirmed', null, $manualAt);
+        $this->entityManager->persist(new FindingAssessment($machine, 'confirmed', null, $manualAt));
+        $this->entityManager->flush();
+        $data = $this->payload($this->request($path)->getContent());
+        $series = array_column($data['series'], null, 'date');
+        self::assertSame(1, $data['kpis']['confirmed']['count']);
+        self::assertSame(1, $data['snapshotCounts']['confirmed']);
+        self::assertSame(1, $series['2026-10-02']['confirmed']);
+        self::assertSame(0, $series['2026-10-04']['confirmed']);
+        self::assertSame(0, $this->listCount($this->request($series['2026-10-04']['urls']['confirmed'])->getContent()));
     }
 
     public function testInvalidStatisticsQueriesReturn400AndDoNotChangeData(): void

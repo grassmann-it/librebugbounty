@@ -6,7 +6,7 @@ use App\Dto\FindingReadFilter;
 use App\Dto\FindingReadView;
 use App\Value\HostnameTld;
 use App\Service\ReviewNoticeService;
-use App\Service\AssessmentHistoryProjection;
+use App\Service\FindingAssessmentEvents;
 use App\Service\ReviewDispositionService;
 use App\Service\PocObservation;
 use App\Service\CribrumFindingQuery;
@@ -267,25 +267,7 @@ final class FindingReadRepository
             $parameters['severity'] = $filter->severity;
         }
         if ($filter->event !== '') {
-            $eventDate = match ($filter->event) {
-                'reported' => 'COALESCE(f.submitted_at, f.created_at)',
-                'sent' => 'f.notified_owner_at',
-                'contacted' => 'f.contacted_at',
-                'confirmed', 'fixed' => '(SELECT MIN(a.assessed_at) FROM finding_assessment a WHERE a.finding_id = f.id AND a.assessment = :event_assessment AND '.AssessmentHistoryProjection::activeSql($this->connection).')',
-            };
-            if (in_array($filter->event, ['confirmed', 'fixed'], true)) {
-                $parameters['event_assessment'] = $filter->event;
-            }
-            $conditions[] = $eventDate.' IS NOT NULL';
-            $storageZone = new \DateTimeZone(date_default_timezone_get());
-            if ($filter->from !== '') {
-                $conditions[] = $eventDate.' >= :event_from';
-                $parameters['event_from'] = FindingReadFilter::date($filter->from)->setTimezone($storageZone)->format('Y-m-d H:i:s');
-            }
-            if ($filter->to !== '') {
-                $conditions[] = $eventDate.' < :event_until';
-                $parameters['event_until'] = FindingReadFilter::date($filter->to)->modify('+1 day')->setTimezone($storageZone)->format('Y-m-d H:i:s');
-            }
+            $this->applyEventFilter($filter, $conditions, $parameters);
         }
         if ($filter->tld !== '') {
             [$tldCondition, $tldParameters] = HostnameTld::sqlCondition($filter->tld);
@@ -302,6 +284,9 @@ final class FindingReadRepository
         } elseif ($filter->legacyStatus !== '') {
             $conditions[] = 'f.status = :legacy_status';
             $parameters['legacy_status'] = $filter->legacyStatus;
+            if ($filter->legacyStatus === 'fixed' && $filter->assessment === 'unknown') {
+                $conditions[] = FindingAssessmentEvents::datesSql($this->connection)['automatic_fixed_at'].' IS NULL';
+            }
         }
         if ($filter->legacyBucket !== '') {
             $conditions[] = match ($filter->legacyBucket) {
@@ -317,6 +302,41 @@ final class FindingReadRepository
         }
 
         return [$conditions !== [] ? ' WHERE '.implode(' AND ', $conditions) : '', $parameters];
+    }
+
+    private function applyEventFilter(FindingReadFilter $filter, array &$conditions, array &$parameters): void
+    {
+        $dateSources = match ($filter->event) {
+            'reported' => ['COALESCE(f.submitted_at, f.created_at)'],
+            'sent' => ['f.notified_owner_at'],
+            'contacted' => ['f.contacted_at'],
+            'confirmed', 'fixed' => array_filter(
+                FindingAssessmentEvents::datesSql($this->connection),
+                static fn (string $key): bool => str_ends_with($key, $filter->event.'_at'),
+                ARRAY_FILTER_USE_KEY,
+            ),
+        };
+        $conditions[] = '('.implode(' OR ', array_map(static fn (string $date): string => "$date IS NOT NULL", $dateSources)).')';
+        $storageZone = new \DateTimeZone(date_default_timezone_get());
+        $from = $filter->from === '' ? null : FindingReadFilter::date($filter->from);
+        $until = $filter->to === '' ? null : FindingReadFilter::date($filter->to)->modify('+1 day');
+        foreach (['event_from' => $from, 'event_until' => $until] as $name => $bound) {
+            if ($bound === null) {
+                continue;
+            }
+            $before = [];
+            foreach ($dateSources as $source => $sql) {
+                $utc = $source === 'cribrum_confirmed_at';
+                $parameter = $name.($utc ? '_utc' : '');
+                $parameters[$parameter] = $utc
+                    ? $bound->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z')
+                    : $bound->setTimezone($storageZone)->format('Y-m-d H:i:s');
+                $before[] = "COALESCE($sql < :$parameter, 0)";
+            }
+            // The first event must be inside the range: none before the lower
+            // bound and at least one before the exclusive upper bound.
+            $conditions[] = ($name === 'event_from' ? 'NOT ' : '').'('.implode(' OR ', $before).')';
+        }
     }
 
     /** One row per finding; activity history must never multiply rows or counts. */

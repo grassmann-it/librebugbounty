@@ -6,6 +6,7 @@ use App\Entity\Finding;
 use App\Repository\DomainRepository;
 use App\Repository\FindingRepository;
 use App\Service\RetestService;
+use App\Service\ReviewService;
 use App\Service\ValidationService;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -22,6 +23,7 @@ final class EvidenceRefreshCommand extends Command
         private readonly FindingRepository $findings,
         private readonly RetestService $retestService,
         private readonly ValidationService $validation,
+        private readonly ReviewService $reviewService,
     ) {
         parent::__construct();
     }
@@ -249,17 +251,10 @@ final class EvidenceRefreshCommand extends Command
             $finding->getDomain()->getHostname(),
         ));
 
-        foreach ($browsers as $browser) {
-            $run = $this->retestService->retest(
-                finding: $finding,
-                screenshot: false,
-                timeoutMs: $timeout,
-                dryRun: false,
-                noStatusUpdate: false,
-                headless: true,
-                browser: $browser,
-            );
-
+        $runs = count($browsers) === 1
+            ? [$browsers[0] => $this->retestService->retest($finding, timeoutMs: $timeout, browser: $browsers[0])]
+            : $this->reviewService->reviewFinding($finding, $timeout);
+        foreach ($runs as $browser => $run) {
             $io->writeln(sprintf('  -> %s (%s)', $run->getResult(), $browser));
         }
     }

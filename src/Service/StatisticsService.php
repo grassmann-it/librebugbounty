@@ -49,6 +49,11 @@ final class StatisticsService
             $value = strtotime($date);
             return $value !== false ? $value : (new \DateTimeImmutable($date, $sourceZone))->getTimestamp();
         };
+        $firstEvent = static function (?string ...$dates) use ($timestamp): ?int {
+            $events = array_filter(array_map($timestamp, $dates), static fn (?int $at): bool => $at !== null);
+
+            return $events === [] ? null : min($events);
+        };
         $calendarDay = $sourceZone->getName() === $displayZone->getName()
             ? static fn (int $at): string => date('Y-m-d', $at)
             : static fn (int $at): string => (new \DateTimeImmutable('@'.$at))->setTimezone($displayZone)->format('Y-m-d');
@@ -99,8 +104,8 @@ final class StatisticsService
             $events = [
                 'reported' => $timestamp($fact['reported_at']),
                 'contacted' => $timestamp($fact['contacted_at']),
-                'confirmed' => $timestamp($fact['confirmed_at']),
-                'fixed' => $timestamp($fact['fixed_at']),
+                'confirmed' => $firstEvent($fact['confirmed_at'], $fact['automatic_confirmed_at'], $fact['cribrum_confirmed_at']),
+                'fixed' => $firstEvent($fact['fixed_at'], $fact['automatic_fixed_at']),
             ];
             $totals['all']++;
             $totals[(bool) $fact['active'] ? 'active' : 'archived']++;
@@ -116,7 +121,7 @@ final class StatisticsService
             if ($fact['manual_assessment'] === null) {
                 $legacyCounts['fixed_marker'] += $fact['review_state'] === 'confirmed_fixed' ? 1 : 0;
                 $legacyCounts['checked_marker'] += $fact['review_state'] === 'manually_checked' ? 1 : 0;
-                $legacyCounts['fixed_status'] += $fact['status'] === 'fixed' ? 1 : 0;
+                $legacyCounts['fixed_status'] += $fact['status'] === 'fixed' && $fact['automatic_fixed_at'] === null ? 1 : 0;
             }
             foreach ($events as $metric => $date) {
                 if ($date === null) {
@@ -124,11 +129,9 @@ final class StatisticsService
                 }
                 if ($date >= $periodFrom && $date < $periodUntil) {
                     $counts[$metric]++;
-                    if (isset(self::ACTIVITY_METRICS[$metric])) {
-                        $index = $this->bucketIndex($series, $date);
-                        if ($index !== null) {
-                            $series[$index][$metric]++;
-                        }
+                    $index = $this->bucketIndex($series, $date);
+                    if ($index !== null) {
+                        $series[$index][$metric]++;
                     }
                     if ($metric === 'reported') {
                         $hosts[$hostname] = true;
@@ -301,10 +304,10 @@ final class StatisticsService
         return $this->listUrl(['scope' => 'all', 'event' => $metric, 'from' => $from, 'to' => $to], $tld);
     }
 
-    private function eventUrls(string $from, string $to, string $tld): array
+    private function eventUrls(string $from, string $to, string $tld, array $metrics = self::ACTIVITY_METRICS): array
     {
         $urls = [];
-        foreach (self::ACTIVITY_METRICS as $metric => $_) {
+        foreach ($metrics as $metric => $_) {
             $urls[$metric] = $this->eventUrl($metric, $from, $to, $tld);
         }
         return $urls;
@@ -374,7 +377,7 @@ final class StatisticsService
             $fromDate = $cursor->format('Y-m-d');
             $toDate = $until->modify('-1 day')->format('Y-m-d');
             $label = $granularity === 'day' ? $cursor->format('d.m.') : $cursor->format('d.m.').' – '.$until->modify('-1 day')->format('d.m.Y');
-            $rows[] = ['date' => $fromDate, 'label' => $label, 'from' => $fromDate, 'to' => $toDate, '_from' => $cursor->getTimestamp(), '_until' => $until->getTimestamp()] + array_fill_keys(array_keys(self::ACTIVITY_METRICS), 0) + ['urls' => $this->eventUrls($fromDate, $toDate, $tld)];
+            $rows[] = ['date' => $fromDate, 'label' => $label, 'from' => $fromDate, 'to' => $toDate, '_from' => $cursor->getTimestamp(), '_until' => $until->getTimestamp()] + array_fill_keys(array_keys(self::METRICS), 0) + ['urls' => $this->eventUrls($fromDate, $toDate, $tld, self::METRICS)];
         }
         return [$rows, $granularity, $bucketMonths];
     }

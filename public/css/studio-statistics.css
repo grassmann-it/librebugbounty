@@ -45,7 +45,7 @@
 .stat-custom input { width: 142px; }
 .stat-filter-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0; color: #a9bad1; font-size: 11px; }
 .stat-filter-summary a { border-bottom: 1px solid #526987; color: #bfd6f6; }
-.stat-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 19px; }
+.stat-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 19px; }
 .stat-kpi { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 18px 19px 16px; border: 1px solid #34404f; border-radius: 9px; background: linear-gradient(150deg, #202834, #1a2028 80%); overflow: hidden; }
 .stat-kpi::before { position: absolute; top: 0; right: 18px; left: 18px; height: 2px; background: var(--metric-color, #9fb0c8); content: ""; opacity: .8; }
 a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #283449, #1d2530 80%); }
@@ -69,6 +69,7 @@ a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #2
 .stat-legend-line { width: 18px; height: 0; border-top: 2px solid var(--metric-color); }
 [data-metric="contacted"] .stat-legend-line { border-top-style: dashed; }
 [data-metric="fixed"] .stat-legend-line { border-top-style: dotted; }
+[data-metric="confirmed"] .stat-legend-line { border-top-style: dashed; }
 .stat-chart-plot { display: grid; grid-template-columns: 31px minmax(0, 1fr); column-gap: 9px; }
 .stat-chart-axis-y { display: flex; flex-direction: column; justify-content: space-between; height: calc(var(--stat-chart-height) + 12px); margin-top: -6px; padding-top: 0; padding-bottom: 0; color: #9fb1c9; font-size: 9px; text-align: right; font-variant-numeric: tabular-nums; }
 .stat-chart-graphic { min-width: 0; }
@@ -77,6 +78,7 @@ a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #2
 .stat-series-line { stroke-width: 2.3; fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 [data-series-path="contacted"] { stroke-dasharray: 8 5; }
 [data-series-path="fixed"] { stroke-dasharray: 2 5; }
+[data-series-path="confirmed"] { stroke-dasharray: 8 4 2 4; }
 .stat-crosshair { stroke: #8fabc7; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 4 4; }
 .stat-chart-axis-x { display: flex; justify-content: space-between; gap: 5px; margin-top: 12px; color: #94a6bd; font-size: 9px; font-variant-numeric: tabular-nums; }
 .stat-chart-inspection-slot { min-height: 65px; margin-left: 40px; }

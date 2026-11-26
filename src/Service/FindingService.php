@@ -14,6 +14,7 @@ use App\Entity\FindingAssessmentReset;
 use App\Entity\FindingAssessmentCancellation;
 use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
+use App\Pipeline\FindingState\RetestReviewState;
 use App\Repository\FindingRepository;
 use App\Value\FindingSeverity;
 use App\Value\FindingStatus;
@@ -367,23 +368,62 @@ final class FindingService
         ?string $discardReason = null,
         ?string $observationId = null,
         ?string $evidenceId = null,
+        ?string $expectedFixWindow = null,
+    ): void {
+        $this->saveAssessment($finding, $assessment, $discardReason, $observationId, $evidenceId, $expectedFixWindow);
+    }
+
+    public function correctExpiredFix(Finding $finding, string $expectedFixWindow): void
+    {
+        $this->saveAssessment($finding, ManualAssessment::CONFIRMED, null, null, null, $expectedFixWindow, true);
+    }
+
+    private function saveAssessment(
+        Finding $finding,
+        string $assessment,
+        ?string $discardReason,
+        ?string $observationId,
+        ?string $evidenceId,
+        ?string $expectedFixWindow,
+        bool $correctExpiredFix = false,
     ): void {
         ManualAssessment::validate($assessment, $discardReason);
         $withObservationStates = $this->reviewNotices?->available() === true;
         $connection = $this->entityManager->getConnection();
-        if ($withObservationStates) {
+        $managed = $this->entityManager->contains($finding);
+        $locked = $withObservationStates || $managed;
+        if ($locked) {
             $connection->beginTransaction();
         }
         try {
-        if ($withObservationStates) {
-            $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
+        if ($locked) {
+            if ($connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]) !== 1) {
+                throw new \UnexpectedValueException('Der Fall ist nicht mehr vorhanden.');
+            }
             // A retest can open a review window after this case was loaded.
-            $storedDeadline = $connection->fetchOne('SELECT fixed_review_due_at FROM finding WHERE id = ?', [$finding->getId()]);
-            if ($storedDeadline !== $finding->getFixedReviewDueAt()?->format('Y-m-d H:i:s') && $this->entityManager->contains($finding)) {
+            $stored = $connection->fetchAssociative('SELECT fixed_review_due_at, fixed_review_observation_id, poc_revision FROM finding WHERE id = ?', [$finding->getId()]);
+            if ($managed && ($stored['fixed_review_due_at'] !== $finding->getFixedReviewDueAt()?->format('Y-m-d H:i:s')
+                || $stored['fixed_review_observation_id'] !== $finding->getFixedReviewObservationId()
+                || (int) $stored['poc_revision'] !== $finding->getPocRevision())) {
                 $this->entityManager->refresh($finding);
             }
         }
+        $assessedAt = new \DateTimeImmutable();
+        $expired = RetestReviewState::deadlineExpired($finding->getFixedReviewDueAt(), $assessedAt);
+        if ($expired && !$correctExpiredFix) {
+            throw new \UnexpectedValueException(RetestReviewState::EXPIRED_MESSAGE);
+        }
+        if (($correctExpiredFix && !$expired) || ($expectedFixWindow !== null
+            && $expectedFixWindow !== RetestReviewState::windowKey($finding))) {
+            throw new \UnexpectedValueException('Die Prüffrist hat sich geändert. Bitte den Fall neu laden.');
+        }
         $snapshot = [];
+        if ($correctExpiredFix) {
+            $snapshot['expiredFixCorrection'] = [
+                'observationId' => $finding->getFixedReviewObservationId(),
+                'dueAt' => $finding->getFixedReviewDueAt()->format(DATE_ATOM),
+            ];
+        }
         if ($observationId !== null) {
             $observation = $this->entityManager->find(RetestRun::class, $observationId);
             if (!$observation instanceof RetestRun || $observation->getFinding()->getId() !== $finding->getId()) {
@@ -419,8 +459,10 @@ final class FindingService
             'SELECT id FROM retest_run WHERE finding_id = ? ORDER BY rowid ASC',
             [$finding->getId()],
         );
-        $assessedAt = new \DateTimeImmutable();
         $knownObservationStates = $withObservationStates ? $this->reviewNotices->states($finding->getId()) : null;
+        if ($withObservationStates && $assessment === ManualAssessment::CONFIRMED) {
+            $knownObservationStates[PocObservation::AUTOMATIC_DECISION_KEY] = json_encode(PocObservation::latestBrowserDecision($connection, $finding), JSON_THROW_ON_ERROR);
+        }
         $history = new FindingAssessment(
             $finding, $assessment, $discardReason, $assessedAt,
             $observationId, $evidenceId, $snapshot !== [] ? $snapshot : null,
@@ -449,10 +491,12 @@ final class FindingService
         $this->entityManager->flush();
         if ($withObservationStates) {
             $connection->executeStatement('UPDATE finding_assessment SET known_observation_states = ? WHERE id = ?', [json_encode($knownObservationStates, JSON_THROW_ON_ERROR), $history->getId()]);
+        }
+        if ($locked) {
             $connection->commit();
         }
         } catch (\Throwable $exception) {
-            if ($withObservationStates && $connection->isTransactionActive()) { $connection->rollBack(); }
+            if ($locked && $connection->isTransactionActive()) { $connection->rollBack(); }
             throw $exception;
         }
     }

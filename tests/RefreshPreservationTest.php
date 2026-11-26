@@ -14,6 +14,7 @@ use App\Repository\RetestRunRepository;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\EvidenceStorageInterface;
 use App\Service\RetestService;
+use App\Service\ReviewService;
 use App\Service\ValidationService;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -46,7 +47,7 @@ final class RefreshPreservationTest extends DatabaseTestCase
             }
             $validation = self::getContainer()->get(ValidationService::class);
             $service = new RetestService($this->entityManager, self::getContainer()->get(RetestRunRepository::class), $browser, $validation, $storage, new \App\Service\RecheckPolicy());
-            $command = new EvidenceRefreshCommand(self::getContainer()->get(DomainRepository::class), self::getContainer()->get(FindingRepository::class), $service, $validation);
+            $command = new EvidenceRefreshCommand(self::getContainer()->get(DomainRepository::class), self::getContainer()->get(FindingRepository::class), $service, $validation, self::getContainer()->get(ReviewService::class));
             try {
                 (new CommandTester($command))->execute(['--finding-id' => $finding->getId(), '--browser' => 'chromium']);
                 self::assertFalse($fail);

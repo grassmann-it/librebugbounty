@@ -120,7 +120,7 @@ final class ReviewNoticeService
         $parameters = [];
         $where = "f.status NOT IN ('duplicate','discarded') AND ".FindingWorkPolicy::pursuitActiveSql($this->connection).' AND '.ReviewDispositionService::activeSql($this->connection);
         if ($ids !== null) { $where .= ' AND f.id IN ('.implode(',', array_fill(0,count($ids),'?')).')'; $parameters=$ids; }
-        $rows=$this->connection->fetchAllAssociative('SELECT f.id,f.manual_assessment,f.assessed_at,r.snapshot_json FROM finding f JOIN finding_report_current r ON r.finding_id=f.id WHERE '.$where,$parameters);
+        $rows=$this->connection->fetchAllAssociative('SELECT f.id,f.manual_assessment,f.assessed_at,f.fixed_review_due_at,r.snapshot_json FROM finding f JOIN finding_report_current r ON r.finding_id=f.id WHERE '.$where,$parameters);
         if ($rows === []) return $result;
         $findingIds=array_column($rows,'id'); $slots=implode(',',array_fill(0,count($findingIds),'?'));
         $acksByFinding=[]; $assessmentsByFinding=[]; $revisionsByFinding=[];
@@ -139,7 +139,7 @@ final class ReviewNoticeService
                 $states=json_decode($ack['known_observation_states'],true);
                 if (isset($states['__report_semantic'])) { $baseline=json_decode($states['__report_semantic'],true); $ackAt=new \DateTimeImmutable($ack['reviewed_at']); break; }
             }
-            if ($baseline===null && $row['manual_assessment']!==null) {
+            if ($baseline===null && ($row['manual_assessment']!==null || $row['fixed_review_due_at']!==null)) {
                 $statesRaw=$assessmentsByFinding[$row['id']]['known_observation_states'] ?? null;
                 $states=$statesRaw ? json_decode($statesRaw,true) : [];
                 if (isset($states['__report_semantic'])) $baseline=json_decode($states['__report_semantic'],true);
