@@ -60,7 +60,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<main class="interactive-shell" data-remaining-ms="<?= $remainingMs ?>">
+<main class="interactive-shell" data-interactive-shell data-remaining-ms="<?= $remainingMs ?>">
     <header class="interactive-header">
       <div>
         <p class="studio-eyebrow"><?= $escape($t('Interaktive Aufnahme')) ?></p>
@@ -90,7 +90,7 @@ ob_start();
     <p class="interactive-notice" role="status" aria-live="polite" data-interactive-notice<?= $expired ? '' : ' hidden' ?>><?= $expired ? $escape($messages['expired']) : '' ?></p>
     <noscript><p class="interactive-hint"><?= $escape($t('Ohne JavaScript aktualisieren Browser-Aktionen die Seite. Nutze „Session-Status prüfen“, um Status und Bild neu zu laden.')) ?></p></noscript>
 
-    <fieldset class="interactive-session-controls"<?= $expired ? ' disabled' : '' ?>>
+    <fieldset class="interactive-session-controls" data-interactive-controls<?= $expired ? ' disabled' : '' ?>>
       <legend><?= $escape($t('Browser-Steuerung')) ?></legend>
       <p class="interactive-hint"><?= $escape($t('Klicke im Bild, um die Seite zu bedienen. Mit JavaScript wird nur das Bild alle drei Sekunden aktualisiert; dein eingegebener Text bleibt erhalten. Löse den Schutz manuell in diesem Wiederholungsversuch.')) ?></p>
       <div class="interactive-stage">
@@ -99,7 +99,7 @@ ob_start();
           <form method="post" action="<?= $escape($inputPath) ?>" class="interactive-click-form" data-interactive-input>
             <input type="hidden" name="_token" value="<?= $escape($csrfToken) ?>">
             <input type="hidden" name="action" value="click">
-            <input class="interactive-frame" type="image" name="click" src="<?= $escape($frameUrl) ?>" alt="<?= $escape($t('Live-Browseransicht anklicken')) ?>" width="1440" height="900">
+            <input class="interactive-frame" data-interactive-frame type="image" name="click" src="<?= $escape($frameUrl) ?>" alt="<?= $escape($t('Live-Browseransicht anklicken')) ?>" width="1440" height="900">
           </form>
         </div>
       </section>
@@ -133,7 +133,7 @@ ob_start();
         </form>
       </section>
 
-      <section class="interactive-actions" aria-label="<?= $escape($t('Aufnahme abschließen')) ?>">
+      <section class="interactive-actions" data-interactive-actions aria-label="<?= $escape($t('Aufnahme abschließen')) ?>">
         <form method="post" action="<?= $escape($sessionPath.'/save') ?>">
           <input type="hidden" name="_token" value="<?= $escape($csrfToken) ?>">
           <button class="review-button review-button-primary" type="submit"><?= $escape($t('Beleg speichern')) ?></button>
@@ -152,9 +152,9 @@ ob_start();
   <script>
     (() => {
       const messages = <?= json_encode($messages, JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-      const shell = document.querySelector('.interactive-shell');
-      const controls = document.querySelector('.interactive-session-controls');
-      const frame = document.querySelector('.interactive-frame');
+      const shell = document.querySelector('[data-interactive-shell]');
+      const controls = shell.querySelector('[data-interactive-controls]');
+      const frame = shell.querySelector('[data-interactive-frame]');
       const notice = document.querySelector('[data-interactive-notice]');
       const currentState = document.querySelector('[data-current-state]');
       const text = document.querySelector('#interactive-text');
@@ -273,7 +273,7 @@ ob_start();
       }
       // Save/cancel remain explicit native CSRF-protected POSTs. Suppress repeat
       // submissions without disabling successful form fields (including CSRF).
-      for (const form of document.querySelectorAll('.interactive-actions form')) {
+      for (const form of shell.querySelectorAll('[data-interactive-actions] form')) {
         form.addEventListener('submit', event => {
           if (!alive() || busy) { event.preventDefault(); return; }
           busy = true;

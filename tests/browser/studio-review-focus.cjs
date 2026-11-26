@@ -64,6 +64,26 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
   const baseline = await snap(); const f = baseline.fixtures;
   let failure;
   try {
+    const hookContext = await context();
+    page = await hookContext.newPage();
+    await page.route(origin + '/review', async route => {
+      const response = await route.fetch({ maxRedirects: 0 });
+      const html = await response.text();
+      await route.fulfill({
+        response,
+        body: html.replace(/\bclass="([^"]*)"/g, (_, classes) =>
+          'class="' + classes.replace(/\b(?:review-[\w-]+|studio-review-shell|studio-header)\b/g, name => 'renamed-' + name) + '"'),
+      });
+    });
+    await page.goto(origin + '/review');
+    await page.locator('[data-review-focus-toggle]').evaluate(button => button.click());
+    assert.equal(await page.locator('[data-review-menu-actions] > [data-review-focus-toggle]').count(), 1);
+    assert.equal(await page.locator('[data-review-menu-panel] [data-review-navigation] > [data-studio-header]').count(), 1);
+    assert.equal(await page.locator('[data-review-dock-inner] > [data-review-overview] > [data-review-case-heading]').count(), 1);
+    assert.equal(await page.locator('[data-review-poc] > [data-review-evidence-meta]').count(), 3);
+    await page.close();
+    mark('Focus layout uses data hooks when Review styling classes are renamed');
+
     for (const locale of ['de', 'en']) {
       const ctx = await context();
       await ctx.addCookies([{ name: 'lbb_locale', value: locale, url: origin }]);
@@ -279,7 +299,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
       assert.equal(await pp.evaluate(hints => {
         const build = (hint) => {
           const doc = document.implementation.createHTMLDocument();
-          const shell = doc.createElement('div'); shell.className = 'studio-review-shell';
+          const shell = doc.createElement('div'); shell.dataset.reviewShell = '';
           const figure = doc.createElement('figure'); figure.dataset.reviewShot = hint.evidenceId;
           const img = doc.createElement('img'); img.loading = 'lazy'; img.dataset.reviewImage = '';
           img.dataset.reviewSha256 = hint.sha256; img.src = hint.url;

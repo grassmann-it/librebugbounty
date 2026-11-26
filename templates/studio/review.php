@@ -128,7 +128,7 @@ $shellClass = 'studio-review-shell'
     .($finding !== null || $reviewBackAvailable ? ' review-has-card' : '')
     .($canKeep ? ' review-has-notice' : '')
     .($finding !== null && $view->claims !== [] ? ' review-has-claims' : '');
-$shellAttributes = ['data-review-preloads' => json_encode($view->preloadImages, JSON_THROW_ON_ERROR)];
+$shellAttributes = ['data-review-shell' => true, 'data-review-preloads' => json_encode($view->preloadImages, JSON_THROW_ON_ERROR)];
 $collapsibleNavigation = true;
 $bodyAttributes = [
     'data-studio-review' => true,
@@ -163,10 +163,10 @@ ob_start();
 ?>
     <main class="review-workspace" id="review-main" tabindex="-1">
       <div class="review-content">
-        <div class="review-overview">
+        <div class="review-overview" data-review-overview>
           <details class="review-queue-panel"<?= $finding === null ? ' open' : '' ?> data-review-queue>
             <summary><strong>Review</strong> <span>· <?= $formatNumber($view->remaining) ?> <?= $escape($t('noch in dieser Runde')) ?></span><span class="review-queue-selection"><?= $escape($t($kindLabels[$view->kind]).' · '.$t($imageLabels[$view->images])) ?></span></summary>
-            <div class="review-queue-content">
+            <div class="review-queue-content" data-review-queue-content>
         <div class="review-heading">
           <div><p class="studio-eyebrow"><?= $escape($t('Manuelle Prüfung')) ?></p><h1>Review</h1><p><?= $escape($t('Bild ansehen. Angaben prüfen. Entscheiden.')) ?></p></div>
           <div class="review-supply" aria-label="<?= $escape($t('Gesamter Review-Vorrat')) ?>">
@@ -228,7 +228,7 @@ ob_start();
           </section>
         <?php else: ?>
           <article class="review-card" data-review-card data-current-id="<?= $escape($finding->getId()) ?>">
-            <header class="review-case-heading">
+            <header class="review-case-heading" data-review-case-heading>
               <div class="review-case-title"><p class="studio-eyebrow"><?= $escape($t('Fall')) ?> <?= $escape(substr($finding->getId(), 0, 8)) ?> · <?= $escape($finding->getType()) ?></p><h2 tabindex="-1" data-review-focus><?= $escape($finding->getDomain()->getHostname()) ?></h2><p><?= $escape($finding->getTitle()) ?></p></div>
               <?php if ($canInteractiveReview): ?><a class="review-button review-interactive-entry<?= $hasUnresolvedChallenge ? ' review-interactive-recommended' : '' ?>" href="<?= $escape('/review/'.$finding->getId().'/interactive?return_to='.rawurlencode($view->currentPath)) ?>" data-review-interactive-entry><?= $escape($t('Interaktiv prüfen')) ?></a><?php else: ?><button class="review-button review-interactive-entry" type="button" disabled title="<?= $escape($t(!$checksAllowed ? 'Prüfungen gesperrt' : 'Für diese URL ist keine interaktive Aufnahme möglich.')) ?>"><?= $escape($t('Interaktiv prüfen')) ?></button><?php endif; ?>
               <a class="review-text-link" href="<?= $escape($findingLink) ?>" data-review-return-link><?= $escape($t('Fall öffnen')) ?> <span aria-hidden="true">↗</span></a>
@@ -236,9 +236,9 @@ ob_start();
             </header>
             <div class="review-card-layout">
               <section class="review-evidence" aria-label="<?= $escape($t('Bildbeleg')) ?>">
-                <div class="review-section-heading"><h3 id="review-evidence-title"><?= $escape($t('Bildbeleg')) ?></h3><span><?= $escape($t('{count} gespeichert', ['count' => $formatNumber(count($detail->screenshots))])) ?></span></div>
+                <div class="review-section-heading" data-review-evidence-meta><h3 id="review-evidence-title"><?= $escape($t('Bildbeleg')) ?></h3><span><?= $escape($t('{count} gespeichert', ['count' => $formatNumber(count($detail->screenshots))])) ?></span></div>
                 <?php if ($latestJob !== null): ?>
-                  <div class="review-capture-state" data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>">
+                  <div class="review-capture-state" data-review-evidence-meta data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>">
                     <span class="studio-status" data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>"><?= $escape($jobLabel($latestJob->getStatus())) ?></span>
                     <span><?= $escape($t('Beauftragt: {value}', ['value' => $formatTime($latestJob->getRequestedAt(), true)])) ?></span>
                     <?php if ($latestJob->getStatus() === 'failed'): ?><p><?= $escape(FindingReadLabels::screenshotFailure($t, $latestJob)) ?></p><?php elseif (in_array($latestJob->getStatus(), ['queued', 'running'], true)): ?><p><?= $escape($t('Neue Aufnahme läuft im Hintergrund. Nach Abschluss die Seite neu laden.')) ?></p><?php endif; ?>
@@ -249,7 +249,7 @@ ob_start();
                   </div>
                 <?php endif; ?>
                 <?php if (count($detail->screenshots) > 1): ?>
-                  <nav class="review-shot-picker" aria-label="<?= $escape($t('Bildbeleg auswählen')) ?>">
+                  <nav class="review-shot-picker" data-review-evidence-meta aria-label="<?= $escape($t('Bildbeleg auswählen')) ?>">
                     <?php foreach ($detail->screenshots as $index => $shot): ?>
                       <a href="<?= $escape($reviewUrl(['evidence' => $shot['evidence']->getId()])) ?>" data-review-shot-link="<?= $escape($shot['evidence']->getId()) ?>"<?= $selectedEvidenceId === $shot['evidence']->getId() ? ' aria-current="true"' : '' ?>><span><?= $escape($t('Bild {number}', ['number' => $formatNumber($index + 1)])) ?><?php if (($shot['job']?->getCaptureMetadata()['interactive'] ?? false) === true): ?> · <?= $escape($t('Interaktiv')) ?><?php endif; ?></span><small><?= $escape($shot['available'] ? ($shot['capturedAt'] !== null ? $formatTime($shot['capturedAt'], true) : $t('Aufnahmezeit unbekannt')) : $t('Datei nicht verfügbar')) ?></small></a>
                     <?php endforeach; ?>
@@ -264,7 +264,7 @@ ob_start();
                     <?php $localImage = $shot['available'] && is_string($shot['url']) && str_starts_with($shot['url'], '/artifacts/'); ?>
                     <figure class="review-shot" data-review-shot="<?= $escape($shot['evidence']->getId()) ?>"<?= $selectedEvidenceId !== $shot['evidence']->getId() ? ' hidden' : '' ?>>
                       <?php if ($localImage): ?>
-                        <a class="review-image-link" href="<?= $escape($shot['url']) ?>" target="_blank" rel="noopener noreferrer" aria-label="<?= $escape($t('Bild {number} in Originalgröße öffnen', ['number' => $formatNumber($index + 1)])) ?>"><img src="<?= $escape($shot['url']) ?>" alt="<?= $escape($t('Gespeicherter Screenshot {number} für {host}', ['number' => $formatNumber($index + 1), 'host' => $finding->getDomain()->getHostname()])) ?>" loading="<?= $selectedEvidenceId === $shot['evidence']->getId() ? 'eager' : 'lazy' ?>" decoding="async" data-review-image data-review-sha256="<?= $escape($shot['evidence']->getSha256() ?? '') ?>"></a>
+                        <a class="review-image-link" data-review-image-link href="<?= $escape($shot['url']) ?>" target="_blank" rel="noopener noreferrer" aria-label="<?= $escape($t('Bild {number} in Originalgröße öffnen', ['number' => $formatNumber($index + 1)])) ?>"><img src="<?= $escape($shot['url']) ?>" alt="<?= $escape($t('Gespeicherter Screenshot {number} für {host}', ['number' => $formatNumber($index + 1), 'host' => $finding->getDomain()->getHostname()])) ?>" loading="<?= $selectedEvidenceId === $shot['evidence']->getId() ? 'eager' : 'lazy' ?>" decoding="async" data-review-image data-review-sha256="<?= $escape($shot['evidence']->getSha256() ?? '') ?>"></a>
                       <?php else: ?>
                         <div class="review-image-empty"><span class="review-missing-symbol" aria-hidden="true">⊘</span><h4><?= $escape($t('Bilddatei nicht verfügbar')) ?></h4><p><?= $escape($t('Ein Bildbeleg ist gespeichert, aber seine Datei fehlt oder kann nicht gelesen werden.')) ?></p></div>
                       <?php endif; ?>
@@ -378,12 +378,12 @@ ob_start();
     </main>
     <?php if ($finding !== null || $reviewBackAvailable): ?>
       <section class="review-action-dock" aria-label="<?= $escape($t('Entscheidung für den angezeigten Fall')) ?>" data-review-dock>
-        <div class="review-dock-inner">
+        <div class="review-dock-inner" data-review-dock-inner>
           <div class="review-dock-case"><strong title="<?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?>"><?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?></strong></div>
           <?php if ($finding !== null && $view->claims !== []): ?>
             <fieldset class="review-claims" data-review-claims>
               <legend><?= $escape($t('Befunde übernehmen')) ?> <span class="review-claim-counter"><output data-review-claim-count><?= $reviewSelectedCount ?>/<?= count($reviewClaimRows) ?></output> <?= $escape($t('ausgewählt')) ?></span> <span class="review-claim-more" data-review-claim-more hidden>↓ <?= $escape($t('Weitere Befunde')) ?></span></legend>
-              <div class="review-claim-list">
+              <div class="review-claim-list" data-review-claim-list>
                 <?php foreach ($reviewClaimRows as $claimRow): ?>
                   <?php
                     $claimName = (string) $claimRow['claim'];
@@ -437,8 +437,8 @@ ob_start();
     <?php endif; ?>
     <details class="review-focus-menu" data-review-menu hidden>
       <summary aria-label="<?= $escape($t('Fokus-Menü')) ?>" title="<?= $escape($t('Fokus-Menü')) ?>" data-shortcut-action="review.menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><kbd data-shortcut-hint="review.menu" hidden>M</kbd></summary>
-      <div class="review-focus-menu-panel">
-        <div class="review-focus-menu-actions">
+      <div class="review-focus-menu-panel" data-review-menu-panel>
+        <div class="review-focus-menu-actions" data-review-menu-actions>
           <?php if ($finding !== null): ?><button type="button" class="review-button" data-review-open-details data-shortcut-action="review.details"><span><?= $escape($t('Angaben & Optionen')) ?></span><kbd data-shortcut-hint="review.details" hidden>I</kbd></button><?php endif; ?>
         </div>
       </div>

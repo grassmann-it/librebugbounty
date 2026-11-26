@@ -40,7 +40,7 @@
     const keep = root.querySelector('[data-review-keep]');
     const skip = root.querySelector('[data-review-skip]');
     const back = root.querySelector('[data-review-back]');
-    const poc = root.querySelector('.review-key-poc[data-review-poc-open]');
+    const poc = root.querySelector('[data-review-poc-open][data-shortcut-action="review.poc"]');
     const submitStatus = root.querySelector('[data-review-submit-status]');
     const focusCard = () => ((preferences.active && preferences.hidden ? null : root.querySelector('[data-review-focus]')) || root.querySelector('#review-main'))?.focus({ preventScroll: true });
     let submitting = false;
@@ -62,10 +62,12 @@
     const imageTools = root.querySelector('[data-review-image-tools]');
     const imageMeta = root.querySelector('[data-review-image-meta]');
     const pin = root.querySelector('[data-review-pin]');
-    const header = root.querySelector('.studio-header');
+    const header = root.querySelector('[data-studio-header]');
+    const overview = queuePanel?.closest('[data-review-overview]');
+    const queueContent = queuePanel?.querySelector('[data-review-queue-content]');
     const positionQueue = () => {
       if (!preferences.active || !queuePanel) return;
-      const box = queuePanel.closest('.review-overview').getBoundingClientRect();
+      const box = overview.getBoundingClientRect();
       const dockBox = root.querySelector('[data-review-dock]')?.getBoundingClientRect() || box;
       const above = box.top - 12;
       const below = window.innerHeight - box.bottom - 12;
@@ -81,7 +83,7 @@
       queuePanel.dataset.expand = side ? 'right' : below > above ? 'down' : 'up';
       queuePanel.style.setProperty('--review-queue-room', `${Math.max(0, side ? bottom - 12 : Math.max(above, below))}px`);
       queuePanel.style.setProperty('--review-queue-width', `${width}px`);
-      const panelHeight = Math.min(queuePanel.querySelector('.review-queue-content')?.getBoundingClientRect().height || 260, Math.max(0, bottom - 12));
+      const panelHeight = Math.min(queueContent?.getBoundingClientRect().height || 260, Math.max(0, bottom - 12));
       queuePanel.style.setProperty('--review-queue-offset', `${Math.max(12, bottom - panelHeight) - box.top}px`);
     };
     on(queuePanel?.querySelector('summary'), 'click', positionQueue);
@@ -99,7 +101,6 @@
     };
     const toolsObserver = new ResizeObserver(() => { positionImageTools(); positionQueue(); });
     if (imageTools) toolsObserver.observe(imageTools);
-    const queueContent = queuePanel?.querySelector('.review-queue-content');
     if (queueContent) toolsObserver.observe(queueContent);
     const actionDock = root.querySelector('[data-review-dock]');
     if (actionDock) toolsObserver.observe(actionDock);
@@ -119,14 +120,14 @@
       };
     };
     const placements = [
-      relocate(modeToggle, root.querySelector('.review-focus-menu-actions')),
-      relocate(chromeToggle, root.querySelector('.review-focus-menu-actions'), true),
+      relocate(modeToggle, root.querySelector('[data-review-menu-actions]')),
+      relocate(chromeToggle, root.querySelector('[data-review-menu-actions]'), true),
       relocate(header, navigation),
-      relocate(navigation, root.querySelector('.review-focus-menu-panel')),
-      relocate(root.querySelector('.review-case-heading'), root.querySelector('.review-overview'), true),
-      relocate(root.querySelector('.review-overview'), root.querySelector('.review-dock-inner'), true),
-      ...Array.from(root.querySelectorAll('.review-evidence > .review-section-heading, .review-evidence > .review-capture-state, .review-evidence > .review-shot-picker'))
-        .reverse().map(node => relocate(node, root.querySelector('.review-source'), true))
+      relocate(navigation, root.querySelector('[data-review-menu-panel]')),
+      relocate(root.querySelector('[data-review-case-heading]'), overview, true),
+      relocate(overview, root.querySelector('[data-review-dock-inner]'), true),
+      ...Array.from(root.querySelectorAll('[data-review-evidence-meta]'))
+        .reverse().map(node => relocate(node, root.querySelector('[data-review-poc]'), true))
     ];
     const captions = Array.from(root.querySelectorAll('[data-review-shot]')).map(shot => {
       const caption = shot.querySelector('figcaption');
@@ -265,7 +266,7 @@
     });
     applyMode();
     const claimPanel = root.querySelector('[data-review-claims]');
-    const claimList = claimPanel?.querySelector('.review-claim-list');
+    const claimList = claimPanel?.querySelector('[data-review-claim-list]');
     const claimCounter = claimPanel?.querySelector('[data-review-claim-count]');
     const claimMore = claimPanel?.querySelector('[data-review-claim-more]');
     const updateClaimSummary = () => {
@@ -306,7 +307,7 @@
     };
     const snapshotImage = () => {
       const image = root.querySelector(selectedImage);
-      const viewport = image?.closest('.review-image-link');
+      const viewport = image?.closest('[data-review-image-link]');
       if (!image?.complete || !image.naturalWidth || !viewport) return null;
       const box = viewport.getBoundingClientRect();
       // Only the frozen image moves, not captions, controls, forms or listeners.
@@ -321,7 +322,7 @@
       return { layer, card, image, imageStyle };
     };
     const animateSwap = (snapshot, direction) => new Promise((resolve) => {
-      const incoming = root.querySelector('[data-review-shot]:not([hidden]) .review-image-link');
+      const incoming = root.querySelector('[data-review-shot]:not([hidden]) [data-review-image-link]');
       const animations = [];
       let frame, timeout, finished = false;
       const done = () => {
@@ -369,11 +370,11 @@
       } catch (_) { done(); } // Cosmetic failure never changes the save outcome.
     });
     const install = (page, url, preparedShell) => {
-      const nextShell = preparedShell || document.importNode(page.querySelector('.studio-review-shell'), true);
+      const nextShell = preparedShell || document.importNode(page.querySelector('[data-review-shell]'), true);
       const nextRoot = page.querySelector('[data-studio-review]');
       if (!nextShell || !nextRoot) throw new Error('Invalid review response');
       lifecycle.abort();
-      root.querySelector('.studio-review-shell').replaceWith(nextShell);
+      root.querySelector('[data-review-shell]').replaceWith(nextShell);
       ['reviewTrail', 'reviewDecisionDelay', 'reviewPreloadCount', 'total', 'remaining', 'currentId'].forEach((key) => { root.dataset[key] = nextRoot.dataset[key] || ''; });
       window.LibreBugBountyShortcuts?.update(page);
       document.title = page.title;
@@ -381,7 +382,7 @@
       initialize();
     };
     const advance = async (page, url, direction) => {
-      const nextShell = window.LibreReviewPreload?.importShell(page) || document.importNode(page.querySelector('.studio-review-shell'), true);
+      const nextShell = window.LibreReviewPreload?.importShell(page) || document.importNode(page.querySelector('[data-review-shell]'), true);
       const ready = preferences.active && !reducedMotion.matches && !document.hidden && await prepareImage(nextShell);
       const snapshot = ready && preferences.active && !reducedMotion.matches && !document.hidden && Element.prototype.animate ? snapshotImage() : null;
       try {
@@ -424,7 +425,7 @@
         const html = await response.text();
         const page = new DOMParser().parseFromString(html, 'text/html');
         const destination = new URL(response.url);
-        if (destination.origin !== location.origin || !page.querySelector('.studio-review-shell')) throw new Error('Invalid review response');
+        if (destination.origin !== location.origin || !page.querySelector('[data-review-shell]')) throw new Error('Invalid review response');
         if (!response.ok) {
           if (page.querySelector('[data-review-error]')) { install(page); return; }
           throw new Error('Review request failed');

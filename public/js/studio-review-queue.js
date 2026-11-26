@@ -84,7 +84,7 @@
   const parse = (html, id) => {
     const page = new DOMParser().parseFromString(html, 'text/html');
     const body = page.querySelector('[data-studio-review]');
-    if (!page.querySelector('.studio-review-shell') || body?.dataset.currentId !== id || body?.dataset.reviewTrail !== state.trail) throw new Error('Invalid review preview');
+    if (!page.querySelector('[data-review-shell]') || body?.dataset.currentId !== id || body?.dataset.reviewTrail !== state.trail) throw new Error('Invalid review preview');
     return page;
   };
   const discardCards = () => {

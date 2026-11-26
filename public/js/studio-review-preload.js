@@ -111,7 +111,7 @@
     refill() { schedule(true); },
 
     importShell(page) {
-      const original = page.querySelector('.studio-review-shell');
+      const original = page.querySelector('[data-review-shell]');
       const fresh = original.querySelector(selected);
       const hint = fresh && source({
         evidenceId: fresh.closest('[data-review-shot]').dataset.reviewShot,

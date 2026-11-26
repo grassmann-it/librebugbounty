@@ -25,7 +25,7 @@ $attributes = static function (array $attributes) use ($escape): void {
     <?= $pageContent ?>
   <?php else: ?>
     <div class="studio-shell<?= isset($shellClass) ? ' '.$escape($shellClass) : '' ?>"<?php $attributes($shellAttributes ?? []); ?>>
-      <header class="studio-header">
+      <header class="studio-header" data-studio-header>
         <?php require __DIR__.'/brand.php'; ?>
         <div class="studio-header-tools">
           <?= $pageTools ?? '' ?>

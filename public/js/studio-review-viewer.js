@@ -66,7 +66,7 @@
       imageEvents = new AbortController();
       pointers.clear(); previous = null;
       image = root.querySelector('[data-review-shot]:not([hidden]) [data-review-image]');
-      viewport = image?.closest('.review-image-link');
+      viewport = image?.closest('[data-review-image-link]');
       tools.hidden = !active || !viewport;
       warning.hidden = true;
       if (image) image.loading = 'eager';
