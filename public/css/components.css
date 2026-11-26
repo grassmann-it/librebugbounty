@@ -214,3 +214,30 @@
 .lbb-stepper--blocked .lbb-stepper-marker { color: var(--c-warn); background: var(--c-warn-surface); border-color: var(--c-warn); }
 .lbb-stepper p { color: var(--c-muted); margin: var(--s-1) 0 0; }
 .lbb-stepper .lbb-btn { margin-top: var(--s-2); }
+
+.lbb-status4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--stroke);
+  margin: 0;
+  border: var(--stroke) solid var(--c-line);
+  border-radius: var(--r-control);
+  background: var(--c-line);
+}
+
+.lbb-status4-cell { padding: var(--s-3) var(--s-4); min-inline-size: 0; background: var(--c-panel); }
+.lbb-status4 dd { margin: 0; }
+.lbb-status4-stage { color: var(--c-muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); margin-bottom: var(--s-2); }
+.lbb-status4-details { color: var(--c-muted); font-size: var(--fs-meta); overflow-wrap: anywhere; margin-top: var(--s-2); }
+.lbb-status4-details a { text-decoration: underline; }
+
+.lbb-status4--compact {
+  display: flex;
+  align-items: start;
+  gap: var(--s-2);
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.lbb-status4--compact .lbb-status4-cell { flex: none; padding: 0; background: transparent; }
