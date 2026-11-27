@@ -1,6 +1,8 @@
 <?php
 namespace App\Service;
 
+use App\Doctrine\SqliteConnection;
+
 use App\Entity\Finding;
 use App\Value\PursuitStatus;
 use Doctrine\DBAL\Connection;
@@ -14,7 +16,8 @@ final class FollowUpService
 
     public function state(Finding $finding): array
     {
-        return $this->connection->transactional(fn () => $this->readState($finding));
+        // A consistent read needs no writer lock; selection previews call this for every candidate.
+        return SqliteConnection::readTransactional($this->connection, fn () => $this->readState($finding));
     }
 
     private function readState(Finding $finding): array
