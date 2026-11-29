@@ -116,6 +116,22 @@ final class WorkInboxTest extends DatabaseTestCase
         self::assertNull($navigation->listReturnPath('//example.test/inbox'));
     }
 
+    public function testWorkbasketDomainIsTheOnlyLinkToItsCase(): void
+    {
+        $id = $this->reminder('');
+        $request = Request::create('/findings?view=workbasket&reminder=open');
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $response = self::$kernel->handle($request);
+        self::assertSame(200, $response->getStatusCode());
+
+        $html = new \DOMDocument();
+        $html->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($html);
+        $links = $xpath->query('//*[@data-finding-id="'.$id.'"]//a[starts-with(@href, "/findings/'.$id.'?")]');
+        self::assertSame(1, $links->length);
+        self::assertSame('inbox.example.test', $links->item(0)->textContent);
+    }
+
     private function finding(): string
     {
         $id = (string) Uuid::v7();

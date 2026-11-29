@@ -4,7 +4,7 @@ use App\Value\FindingReadLabels;
 $today = \App\Service\DisclosureRecordService::today();
 ?>
         <p><a class="studio-view-link" href="/inbox"><?= $escape($t('inbox.view_all')) ?></a></p>
-        <div class="studio-list-column-headings" aria-hidden="true"><?php foreach (['Fall', 'Fälligkeit', 'Nächster Schritt', 'Gewählter Meldeweg', 'Letzte Meldeaktivität', ''] as $label): ?><span><?= $escape($t($label)) ?></span><?php endforeach; ?></div>
+        <div class="studio-list-column-headings" aria-hidden="true"><?php foreach (['Fall', 'Fälligkeit', 'Nächster Schritt', 'Gewählter Meldeweg', 'Letzte Meldeaktivität'] as $label): ?><span><?= $escape($t($label)) ?></span><?php endforeach; ?></div>
         <ol class="studio-findings">
           <?php foreach ($view->findings as $finding): ?>
             <?php
@@ -14,7 +14,7 @@ $today = \App\Service\DisclosureRecordService::today();
             <li>
               <article class="studio-finding-row" data-finding-id="<?= $escape($finding->id) ?>">
                 <div class="studio-finding-identity">
-                  <strong><?= $escape($finding->domain) ?></strong>
+                  <a class="studio-finding-domain" href="<?= $escape($detailUrl) ?>"><?= $escape($finding->domain) ?></a>
                   <?php if ($finding->reviewDeferred): ?><p class="studio-finding-record-meta" data-review-deferred><span><?= $escape($t('Zurückgestellt')) ?></span><?php if ($finding->reviewDeferredUntil !== null): ?><time datetime="<?= $escape($finding->reviewDeferredUntil->format(DATE_ATOM)) ?>"><?= $escape($formatTime($finding->reviewDeferredUntil)) ?></time><?php endif; ?></p><?php endif; ?>
                   <?php if ($finding->pursuit === 'closed' || $finding->checksBlocked || $finding->contactBlocked): ?><p class="studio-finding-record-meta" data-work-status><?php if ($finding->pursuit === 'closed'): ?><span><?= $escape($t('Nicht weiterverfolgen')) ?></span><?php endif; ?><?php if ($finding->checksBlocked): ?><span><?= $escape($t('Prüfungen gesperrt')) ?></span><?php endif; ?><?php if ($finding->contactBlocked): ?><span><?= $escape($t('Kontakt gesperrt')) ?></span><?php endif; ?></p><?php endif; ?>
                   <p class="studio-finding-title"><?= $escape($finding->title) ?></p>
@@ -47,7 +47,6 @@ $today = \App\Service\DisclosureRecordService::today();
                     <?php if ($finding->lastDisclosureActivityOn !== null): ?><span><?= $escape($t(\App\Service\DisclosureRecordService::ACTIVITIES[$finding->lastDisclosureActivity] ?? $finding->lastDisclosureActivity)) ?></span><time datetime="<?= $escape($finding->lastDisclosureActivityOn) ?>"><?= $escape($formatDate($finding->lastDisclosureActivityOn)) ?></time>
                     <?php else: ?><span><?= $escape($t('Keine Meldeaktivität erfasst')) ?></span><?php endif; ?>
                   </div>
-                <a class="studio-finding-open" href="<?= $escape($detailUrl) ?>" aria-label="<?= $escape($t('Fall {domain} öffnen', ['domain' => $finding->domain])) ?>"><?= $escape($t('Fall öffnen')) ?> <span aria-hidden="true">↗</span></a>
               </article>
             </li>
           <?php endforeach; ?>
