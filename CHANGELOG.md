@@ -3,12 +3,39 @@
 The release history of LibreBugBounty. Historical dates below follow the
 repository's tagged commits.
 
-## Unreleased
+## 2.2.1 — Cribrum (unreleased)
 
-- Review preloading is configurable in Settings from 0 to 50 upcoming cases and
-  stored screenshots (default 5; 0 disables it). Small batches fill the buffer,
-  and each assessment immediately starts replenishing it while saves remain
-  serialized in the background.
+### Added
+
+- Studio uses the Instrument theme with System, Light and Dark preferences,
+  a shared product bar and a keyboard command palette. The Review count is
+  based on cases with readable screenshots.
+- Intake validates multiline submissions, shows per-URL results and persists
+  pending saves in the browser. The batch API records idempotent submission
+  receipts. Paste-to-submit defaults to on and respects the saved preference.
+- Intake shows session progress and recent activity. Prior sessions can be
+  resumed or merged after confirmation. Studio sessions are retained for 30 days.
+- Review places the evidence and case side by side with a compact decision pad.
+  Claim choices stay visible and keyboard verdicts bring clipped claims into
+  view before saving. Preloading supports 0 to 50 upcoming cases.
+- Review keeps pending assessments, skips and local deferrals in a durable
+  browser outbox. Transaction receipts protect against duplicate writes.
+- The Findings inventory offers separate status columns in compact view,
+  Cribrum evidence links, row actions and selection across pages. Bulk actions
+  support deferral and local reclassification. The export picker accepts the
+  exact selection.
+
+### Fixed
+
+- Changing an expected marker or PoC revision invalidates older assessment
+  evidence. Intake rejects edits when a field has changed since it was read.
+- Skipped cases move behind unseen cases. Back preserves the previous position.
+  A quick Offline action records a configurable follow-up date and keeps notes.
+- Inconclusive retests use an evidence-bound fix-review window. SQLite uses WAL,
+  recognizes write contention for retries and indexes the intake history.
+- Keyboard and focus improvements cover the clipboard, mobile selection,
+  evidence controls and shortcut settings. Current saved shortcuts survive an
+  individual shortcut becoming invalid.
 
 ## 2.2.0 — Cribrum (2026-11-23)
 

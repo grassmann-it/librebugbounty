@@ -5,7 +5,7 @@ namespace App;
 final class AppInfo
 {
     public const NAME = 'LibreBugBounty';
-    public const VERSION = '2.2.0';
+    public const VERSION = '2.2.1';
     public const RELEASE_NAME = 'Cribrum';
     public const AUTHOR = 'Tom Graßmann IT+Media';
     public const HOMEPAGE = 'https://grassmann-it.de/';
