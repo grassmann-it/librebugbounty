@@ -121,7 +121,9 @@ final class StudioFindingTest extends DatabaseTestCase
         $xpath = $this->xpath($html);
         self::assertSame('review', $xpath->evaluate('string(//*[@data-case-selected]/@data-case-panel)'));
         self::assertSame('review', $xpath->evaluate('string(//a[@data-case-tab and @aria-current]/@data-case-tab)'));
-        self::assertSame(7, $xpath->query('//a[@data-case-tab]')->length);
+        $tabs = iterator_to_array($xpath->query('//a[@data-case-tab]/@data-case-tab'));
+        self::assertSame(['overview', 'evidence', 'review', 'contacts', 'disclosure', 'technical'],
+            array_map(static fn (\DOMAttr $tab): string => $tab->value, $tabs));
         self::assertSame($returnTo, $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
         self::assertSame(1, $xpath->query('//*[@data-case-panel="technical"]//button[@form="assessment-form" and @value="discarded"]')->length);
         self::assertSame(1, $xpath->query('//*[@data-case-panel="technical"]//form[@data-studio-delete]')->length);

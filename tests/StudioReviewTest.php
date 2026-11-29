@@ -308,6 +308,10 @@ final class StudioReviewTest extends DatabaseTestCase
         $queue = self::getContainer()->get(ReviewQueueService::class);
         $view = $queue->get([]);
         self::assertSame(['all' => 6, 'inconclusive' => 1, 'error' => 1, 'unchecked' => 4, 'ready' => 4, 'missing' => 2, 'changed' => 0], $view->counts);
+        foreach (['/', '/review'] as $path) {
+            $xpath = $this->xpath($this->request($path)->getContent());
+            self::assertSame('4', $xpath->evaluate('string(//*[@data-studio-review-ready-count]/@data-studio-review-ready-count)'));
+        }
         self::assertSame(4, $view->total);
         self::assertSame($inconclusive->getId(), $view->detail->finding->getId());
         self::assertSame($error->getId(), $queue->get(['kind' => 'error', 'images' => 'all'])->detail->finding->getId());

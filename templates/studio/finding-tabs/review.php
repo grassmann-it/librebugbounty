@@ -47,7 +47,7 @@ require dirname(__DIR__).'/report-summary.php';
 <?php if (($reportProofCandidates ?? []) !== []): ?>
   <details id="worker-proof-review">
     <summary><?= $escape($t('Worker-Beleg ausdrücklich zuordnen')) ?></summary>
-    <p><?= $escape($t('Ein vorhandener Dialog benötigt eine begründete Zuordnung. Die allgemeine manuelle Bewertung allein gibt keine neue XSS-Mail frei.')) ?></p>
+    <p><?= $escape($t('Ein vorhandener Dialog benötigt eine begründete Zuordnung.')) ?></p>
     <?php foreach ($reportProofCandidates as $proof): ?>
       <form method="post" action="<?= $escape($findingPath) ?>/report-proof-review">
         <?= $returnField ?>
