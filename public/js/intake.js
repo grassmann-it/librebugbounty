@@ -12,9 +12,7 @@
       const trimmed = value.trim();
       const explicit = absoluteScheme.test(trimmed);
       const url = explicit ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
-      // Backslashes in the query or fragment are payload characters (e.g. \x27); before them the browser would read "\" as "/".
-      const beforeQuery = url.split(/[?#]/, 1)[0];
-      if (/[\x00-\x1f\x7f]/.test(url) || /\\/.test(beforeQuery) || Array.from(url).length > maxUrlLength) return null;
+      if (/[\x00-\x1f\x7f\\]/.test(url) || Array.from(url).length > maxUrlLength) return null;
       // The existing form lets the server report unsupported schemes.
       if (!httpScheme.test(url) && source !== 'form') return null;
       const authority = url.replace(absoluteScheme, '').split(/[/?#]/, 1)[0];
