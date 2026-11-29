@@ -1,5 +1,8 @@
 <?php
 $inventoryStatusColumns = array_fill_keys(['Erfassung', 'Maschine', 'Urteil', 'Meldung'], true);
+$inventoryIcon = require __DIR__.'/partials/icon.php';
+$inventoryTimeZone = new \DateTimeZone('Europe/Berlin');
+$inventoryToday = new \DateTimeImmutable('today', $inventoryTimeZone);
 ?>
 <table class="lbb-table studio-inventory-table" role="table" aria-labelledby="studio-list-results-title">
   <colgroup>
@@ -27,7 +30,16 @@ $inventoryStatusColumns = array_fill_keys(['Erfassung', 'Maschine', 'Urteil', 'M
       $pocUrl = parse_url($finding->url);
       $canUsePoc = isset($pocUrl['host']) && in_array(strtolower($pocUrl['scheme'] ?? ''), ['http', 'https'], true);
       $canCheck = !$finding->discarded && !$finding->checksBlocked && $finding->pursuit !== 'closed';
-      $receivedAt = $finding->submittedAt ?? $finding->createdAt;
+      $receivedAt = ($finding->submittedAt ?? $finding->createdAt)->setTimezone($inventoryTimeZone);
+      $receivedLabel = match (true) {
+          $receivedAt->format('Y-m-d') === $inventoryToday->format('Y-m-d') => $receivedAt->format('H:i'),
+          $receivedAt->format('Y') === $inventoryToday->format('Y') => $receivedAt->format($locale === 'de' ? 'd.m.' : 'd/m'),
+          default => $formatDate($receivedAt),
+      };
+      $receivedTitle = $formatTime($receivedAt);
+      if ($finding->submittedAt === null) {
+          $receivedTitle = $t('Ablagezeit; Eingangszeit unbekannt').' · '.$receivedTitle;
+      }
       $badgeSummary = \App\Service\CribrumFindingSummary::fromReadView($finding, $locale);
       [$nextLabel, $nextHref] = match (true) {
           $finding->discarded, $finding->pursuit === 'closed' => ['Fall öffnen', $detailUrl],
@@ -53,9 +65,14 @@ $inventoryStatusColumns = array_fill_keys(['Erfassung', 'Maschine', 'Urteil', 'M
         <div class="inventory-case-identity">
           <a class="studio-finding-domain" href="<?= $escape($detailUrl) ?>" title="<?= $escape($finding->title) ?>" data-inventory-open><span title="<?= $escape($finding->domain) ?>"><?= $escape($finding->domain) ?></span></a>
           <div class="inventory-case-caption">
-            <code title="<?= $escape($finding->id) ?>"><?= $escape(substr($finding->id, 0, 8)) ?></code>
             <span title="<?= $escape($finding->url) ?>"><?= $escape(parse_url($finding->url, PHP_URL_PATH) ?: '/') ?></span>
+            <code title="<?= $escape($finding->id) ?>"><?= $escape(substr($finding->id, 0, 8)) ?></code>
           </div>
+          <?php
+          $status4 = $compactInventory ? array_diff_key($caseStatuses, $inventoryStatusColumns) : $caseStatuses;
+          $status4Variant = 'signals';
+          if ($status4 !== []) require __DIR__.'/partials/status4.php';
+          ?>
         </div>
         <?php if ($finding->reviewDeferred): ?><span class="lbb-visually-hidden" data-review-deferred><?= $escape($t('Zurückgestellt')) ?></span><?php endif; ?>
         <?php if ($finding->pursuit === 'closed' || $finding->checksBlocked || $finding->contactBlocked): ?>
@@ -66,11 +83,6 @@ $inventoryStatusColumns = array_fill_keys(['Erfassung', 'Maschine', 'Urteil', 'M
           ]))) ?></span>
         <?php endif; ?>
         <span class="lbb-visually-hidden" data-dimension="observation"><?= $escape($t(\App\Value\FindingReadLabels::observation($finding->observationResult))) ?></span>
-        <?php
-        $status4 = $compactInventory ? array_diff_key($caseStatuses, $inventoryStatusColumns) : $caseStatuses;
-        $status4Variant = 'compact';
-        if ($status4 !== []) require __DIR__.'/partials/status4.php';
-        ?>
       </td>
       <?php
       if ($compactInventory) {
@@ -80,30 +92,20 @@ $inventoryStatusColumns = array_fill_keys(['Erfassung', 'Maschine', 'Urteil', 'M
       }
       ?>
       <td role="cell" class="inventory-cribrum">
-        <?php if ($badgeSummary['badges'] !== [] || $badgeSummary['new']): ?>
-          <details class="inventory-cribrum-findings">
-            <?php $badgeLabels = implode(' · ', array_column($badgeSummary['badges'], 'label')); ?>
-            <summary title="<?= $escape($badgeLabels) ?>">
-              <span class="lbb-badge lbb-badge--outline"><?= $escape($badgeLabels !== '' ? $badgeLabels : $t('Neue Erkenntnisse')) ?></span>
-            </summary>
-            <?php $reportProjection = $finding->reportProjection; $reportSummaryCompact = true; require __DIR__.'/report-summary.php'; ?>
-          </details>
-        <?php elseif ($badgeSummary['projectionStatus'] !== 'current'): ?>
-          <span data-cribrum-freshness="<?= $escape($badgeSummary['projectionStatus']) ?>"><?= $escape($t($badgeSummary['projectionStatus'] === 'missing' ? 'Auswertung fehlt' : 'Auswertung nicht aktuell')) ?></span>
-        <?php endif; ?>
+        <?php require __DIR__.'/inventory-cribrum.php'; ?>
       </td>
       <td role="cell" class="inventory-next" data-dimension="next-step">
-        <?php if ($nextLabel === 'Im Review prüfen'): ?>
-          <a href="<?= $escape($nextHref) ?>" data-inventory-next-review aria-label="<?= $escape($t($nextLabel)) ?>">
-            <span class="inventory-next-full"><?= $escape($t($nextLabel)) ?></span>
-            <span class="inventory-next-short" aria-hidden="true"><?= $escape($t('Prüfen')) ?></span>
-          </a>
-        <?php else: ?>
-          <a href="<?= $escape($nextHref) ?>"><?= $escape($t($nextLabel)) ?></a>
-        <?php endif; ?>
+        <a class="lbb-btn lbb-btn--small lbb-btn--ghost<?= $nextLabel === 'Im Review prüfen' ? ' inventory-review-action' : '' ?>"
+           href="<?= $escape($nextHref) ?>" title="<?= $escape($t($nextLabel)) ?>">
+          <?php if ($nextLabel === 'Im Review prüfen'): ?>
+            <?= $inventoryIcon('review') ?><span class="lbb-visually-hidden"><?= $escape($t($nextLabel)) ?></span><span class="inventory-mobile-review" aria-hidden="true"><?= $escape($t('Prüfen')) ?></span>
+          <?php else: ?>
+            <span class="inventory-next-label"><?= $escape($t($nextLabel)) ?></span>
+          <?php endif; ?>
+        </a>
       </td>
       <td role="cell" class="inventory-date" data-dimension="date">
-        <time datetime="<?= $escape($receivedAt->format(DATE_ATOM)) ?>" title="<?= $escape($finding->submittedAt === null ? $t('Ablagezeit; Eingangszeit unbekannt') : $formatTime($receivedAt)) ?>"><?= $escape($formatDate($receivedAt)) ?></time>
+        <time datetime="<?= $escape($receivedAt->format(DATE_ATOM)) ?>" title="<?= $escape($receivedTitle) ?>"><?= $escape($receivedLabel) ?></time>
       </td>
       <td role="cell" class="inventory-menu">
         <button class="lbb-btn lbb-btn--small lbb-btn--ghost" type="button" data-inventory-menu-trigger hidden aria-controls="inventory-row-menu"

@@ -2,13 +2,16 @@
 /** Shared read-only badges: presentation never acknowledges a review or changes mail selection. */
 $reportProjection ??= null;
 $reportSummaryCompact ??= false;
+$reportSummaryInventory ??= false;
 $summary = is_array($reportProjection['caseSummary'] ?? null) ? $reportProjection['caseSummary'] : [];
 $kind = $summary['kind'] ?? 'unknown';
 $purity = $summary['purity'] ?? 'unknown';
 $reportText = static fn (mixed $value): string => is_string($value) ? $value : json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-$badgeSummary = ($finding ?? null) instanceof \App\Dto\FindingReadView
-    ? \App\Service\CribrumFindingSummary::fromReadView($finding, $locale)
-    : \App\Service\CribrumFindingSummary::derive($reportProjection, $cribrumClaims ?? (is_array($view->claims ?? null) ? $view->claims : []), $reportProjectionCurrent ?? null, $locale, $reportEvidence ?? []);
+if (!$reportSummaryInventory) {
+    $badgeSummary = ($finding ?? null) instanceof \App\Dto\FindingReadView
+        ? \App\Service\CribrumFindingSummary::fromReadView($finding, $locale)
+        : \App\Service\CribrumFindingSummary::derive($reportProjection, $cribrumClaims ?? (is_array($view->claims ?? null) ? $view->claims : []), $reportProjectionCurrent ?? null, $locale, $reportEvidence ?? []);
+}
 if (!(($finding ?? null) instanceof \App\Dto\FindingReadView)) {
     $badgeReviewReasons = array_column($view->triggeringObservations ?? $view->notice?->observations ?? [], 'reason');
     if (array_intersect(['classification_changed', 'waf_block'], $badgeReviewReasons) !== []) {
@@ -49,12 +52,22 @@ $badgeOriginLabels = $locale === 'de' ? ['report_component'=>'Belegte Meldekompo
       $badgeFilterUrl = '/findings?'.http_build_query($badgeQuery, '', '&', PHP_QUERY_RFC3986);
       $badgeAnchor = $badge['detailAnchor'];
     ?>
-    <li class="cribrum-badge-item" data-cribrum-code="<?= $escape($badge['code']) ?>">
-      <<?= $badge['filterable'] ? 'a' : 'span' ?> class="cribrum-badge" data-certainty="<?= $escape($badge['state']) ?>" data-additional="<?= $badge['additional'] ? 'true' : 'false' ?>" <?php if ($badge['filterable']): ?>href="<?= $escape($badgeFilterUrl) ?>"<?php endif; ?> aria-label="<?= $escape(($badge['filterable'] ? $badgeCopy['filter'] : '').$badgeLabel) ?>"><span aria-hidden="true"><?= $badge['state'] === 'confirmed' ? '✓' : ($badge['state'] === 'suspected' ? '?' : '●') ?></span> <?= $escape($badgeLabel) ?></<?= $badge['filterable'] ? 'a' : 'span' ?>>
+    <li class="cribrum-badge-item" data-cribrum-code="<?= $escape($badge['code']) ?>"<?= $reportSummaryInventory ? ' data-certainty="'.$escape($badge['state']).'"' : '' ?>>
+      <?php $badgeTag = $badge['filterable'] ? 'a' : 'span'; ?>
+      <<?= $badgeTag ?> class="cribrum-badge<?= $reportSummaryInventory ? ' inventory-cribrum-type' : '' ?>" data-certainty="<?= $escape($badge['state']) ?>" data-additional="<?= $badge['additional'] ? 'true' : 'false' ?>" <?php if ($badge['filterable']): ?>href="<?= $escape($badgeFilterUrl) ?>"<?php endif; ?> aria-label="<?= $escape(($badge['filterable'] ? $badgeCopy['filter'] : '').$badgeLabel) ?>">
+        <?php if ($reportSummaryInventory): ?><?= $escape($badgeVisibleLabel) ?>
+        <?php else: ?><span aria-hidden="true"><?= $badge['state'] === 'confirmed' ? '✓' : ($badge['state'] === 'suspected' ? '?' : '●') ?></span> <?= $escape($badgeLabel) ?><?php endif; ?>
+      </<?= $badgeTag ?>>
+      <?php if ($reportSummaryInventory): ?>
+        <span class="inventory-cribrum-state"><?= $escape($badgeState) ?></span>
+        <a class="cribrum-proof-link inventory-cribrum-proof" href="<?= $escape($badgeDetailBase.'#'.$badgeAnchor) ?>" aria-label="<?= $escape($t('Beleg ansehen für {finding}', ['finding' => $badgeLabel])) ?>">
+          <?= $inventoryIcon('external') ?><?= $escape($t('Beleg')) ?><span class="lbb-visually-hidden"> · <?= $escape($badgeLabel) ?></span>
+        </a>
+      <?php endif; ?>
       <?php if ($badge['new']): ?><a class="cribrum-new" href="<?= $escape('/findings/'.rawurlencode($badgeFindingId).'#review-notice') ?>"><?= $escape($badgeCopy['new']) ?></a><?php endif; ?>
       <?php if ($badge['conflict']): ?><strong class="cribrum-conflict"><?= $escape($badgeCopy['conflict']) ?></strong><?php endif; ?>
-      <a class="cribrum-proof-link" href="<?= $escape($badgeDetailBase.'#'.$badgeAnchor) ?>"><?= $escape($badgeCopy['proof']) ?><span class="cribrum-sr-only">: <?= $escape($badgeLabel) ?></span></a>
-      <?php if ($badge['origin'] === 'claim:manual'): ?><span class="cribrum-claim-source"><?= $escape($locale === 'de' ? 'Manuell gespeichert' : 'Manually recorded') ?></span><?php endif; ?>
+      <?php if (!$reportSummaryInventory): ?><a class="cribrum-proof-link" href="<?= $escape($badgeDetailBase.'#'.$badgeAnchor) ?>"><?= $escape($badgeCopy['proof']) ?><span class="cribrum-sr-only">: <?= $escape($badgeLabel) ?></span></a><?php endif; ?>
+      <?php if ($badge['origin'] === 'claim:manual'): ?><span class="cribrum-claim-source"><?= $escape($t('Manuell gespeichert')) ?></span><?php endif; ?>
     </li>
     <?php endforeach; ?>
   </ul>
@@ -64,3 +77,5 @@ $badgeOriginLabels = $locale === 'de' ? ['report_component'=>'Belegte Meldekompo
     <?php if (!($reportSummaryDeferDetails ?? false)) require __DIR__.'/report-summary-details.php'; ?>
   <?php endif; ?>
 </section>
+
+<?php $reportSummaryInventory = false; ?>

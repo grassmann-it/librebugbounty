@@ -18,6 +18,11 @@
   const progressText = progressPanel.querySelector('[data-inventory-bulk-progress-text]');
   const summary = dialog.querySelector('[data-inventory-bulk-summary]');
   const results = dialog.querySelector('[data-inventory-bulk-results]');
+  const scope = dialog.querySelector('[data-inventory-bulk-scope]');
+  const scopeText = scope.querySelector('[data-inventory-bulk-scope-text]');
+  const scopeChoice = scope.querySelector('[data-inventory-bulk-scope-choice]');
+  const scopeOptions = [...scope.querySelectorAll('[data-inventory-bulk-scope-option]')];
+  const confirmLabel = confirm.textContent;
   const count = bulk.querySelector('[data-inventory-selection-count]');
   const batchLimit = Number(bulk.dataset.batchLimit);
   const { t, number } = window.LibreBugBountyI18n;
@@ -28,6 +33,7 @@
   let anchor = null;
   let active = false;
   let opener = null;
+  let pending = null;
   let storage = true;
 
   function read() {
@@ -113,15 +119,79 @@
     });
   }
 
-  function show(label, button, confirmDeferral = false) {
+  function show(label, button) {
     opener = button;
+    pending = null;
     title.textContent = label;
     progressPanel.hidden = true;
     close.disabled = false;
-    deferral.hidden = confirm.hidden = !confirmDeferral;
+    scope.hidden = deferral.hidden = confirm.hidden = true;
     results.replaceChildren();
     dialog.showModal();
     title.focus();
+  }
+
+  function visibleIds() {
+    return rows.map(row => row.dataset.findingId).filter(id => selection.has(id));
+  }
+
+  function chosenIds() {
+    if (scopeChoice.hidden || scopeOptions.find(option => option.checked)?.value !== 'visible') return [...selection.keys()];
+    return visibleIds();
+  }
+
+  function updateConfirm() {
+    const chosen = chosenIds().length;
+    confirm.textContent = pending.action === 'defer'
+      ? confirmLabel + ' · ' + t('{count} Fälle', { count: number(chosen) })
+      : t('inventory.batch.confirm', { action: pending.label, count: number(chosen) });
+  }
+
+  // Every mutating batch action states its scope, including cases hidden by the
+  // current filter or page, and waits for an explicit confirmation.
+  function prepare(action, button) {
+    const label = button.textContent.replace(/…/g, '').trim();
+    show(label, button);
+    pending = { action, label };
+    const visible = visibleIds().length;
+    const hidden = selection.size - visible;
+    scopeText.textContent = hidden
+      ? t('inventory.batch.scope_hidden', { total: number(selection.size), hidden: number(hidden) })
+      : t('inventory.batch.scope_visible_only', { count: number(selection.size) });
+    scopeChoice.hidden = hidden === 0;
+    const [visibleOption, allOption] = scopeOptions;
+    visibleOption.disabled = visible === 0;
+    visibleOption.checked = visible > 0;
+    allOption.checked = visible === 0;
+    scope.querySelector('[data-inventory-bulk-scope-visible]').textContent = t('inventory.batch.scope_visible', { count: number(visible) });
+    scope.querySelector('[data-inventory-bulk-scope-all]').textContent = t('inventory.batch.scope_all', { count: number(selection.size), hidden: number(hidden) });
+    scope.hidden = confirm.hidden = false;
+    if (action === 'defer') {
+      reason.value = 'other';
+      deferral.hidden = false;
+    }
+    updateConfirm();
+  }
+
+  // Selected cases open the existing export profile picker with the ZIP report preselected.
+  function exportSelection() {
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = '/export';
+    form.hidden = true;
+    const fields = {
+      _token: bulk.dataset.exportToken, ids: JSON.stringify([...selection.keys()]),
+      return_to: bulk.dataset.returnTo, profile: 'report',
+    };
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.append(input);
+    }
+    document.body.append(form);
+    form.submit();
   }
 
   function addRow(id, domain, message) {
@@ -139,28 +209,18 @@
     results.append(li);
   }
 
-  function download(data) {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'librebugbounty-findings.json';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  }
-
-  async function run(action, button) {
-    if (!dialog.open) show(button.textContent.trim(), button);
+  async function run(action, ids) {
     active = true;
-    deferral.hidden = confirm.hidden = true;
+    scope.hidden = deferral.hidden = confirm.hidden = true;
     title.focus();
     close.disabled = true;
     progressPanel.hidden = false;
     progress.hidden = false;
-    progress.max = selection.size;
+    progress.max = ids.length;
     progress.removeAttribute('value');
-    progressText.textContent = t('{count} Fälle werden bearbeitet …', { count: number(selection.size) });
+    progressText.textContent = t('{count} Fälle werden bearbeitet …', { count: number(ids.length) });
     summary.textContent = '';
-    const body = { _token: bulk.dataset.batchToken, action, ids: [...selection.keys()] };
+    const body = { _token: bulk.dataset.batchToken, action, ids };
     if (action === 'defer') body.reason = reason.value;
     try {
       const response = await fetch('/findings/batch', {
@@ -174,12 +234,13 @@
         summary.textContent = data.error.message;
         return;
       }
-      if (!response.ok || !Array.isArray(data.results) || data.results.length !== body.ids.length
-          || (action === 'export' && !data.export)) throw new Error();
+      if (!response.ok || !Array.isArray(data.results) || data.results.length !== body.ids.length) throw new Error();
       const outcomes = { applied: 0, skipped: 0, failed: 0 };
+      const processed = [];
       for (const { id, status, message } of data.results) {
         outcomes[status]++;
         addRow(id, selection.get(id) ?? id, message);
+        if (status === 'applied') processed.push(id);
       }
       progress.value = data.results.length;
       progressText.textContent = t('{done} von {total} bearbeitet', { done: number(data.results.length), total: number(body.ids.length) });
@@ -188,7 +249,13 @@
         t('{count} übersprungen', { count: number(outcomes.skipped) }),
         t('{count} fehlgeschlagen', { count: number(outcomes.failed) }),
       ].join(' · ');
-      if (action === 'export') download(data.export);
+      // Successfully processed cases leave the selection; skipped and failed ones stay selected for a retry.
+      for (const id of processed) selection.delete(id);
+      if (processed.length) {
+        anchor = null;
+        changed();
+      }
+      summary.textContent += ' · ' + t('inventory.batch.selection_updated', { removed: number(processed.length), kept: number(selection.size) });
     } catch {
       summary.textContent = t('Ergebnis unbekannt. Prüfe die Fälle vor einem erneuten Versuch.');
     } finally {
@@ -214,21 +281,28 @@
     } else if (action === 'view') {
       show(t('Ausgewählte Fälle'), button);
       for (const [id, domain] of selection) addRow(id, domain);
-    } else if (action === 'defer') {
-      reason.value = 'other';
-      show(t('Zurückstellen'), button, true);
+    } else if (action === 'export') {
+      exportSelection();
     } else {
-      void run(button);
+      prepare(action, button);
     }
   });
+  for (const option of scopeOptions) option.addEventListener('change', () => { if (pending) updateConfirm(); });
   confirm.addEventListener('click', () => {
-    if (!active) void run('defer', opener);
+    if (active || !pending) return;
+    const ids = chosenIds();
+    if (ids.length === 0) return;
+    void run(pending.action, ids);
   });
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => {
     if (active) event.preventDefault();
   });
-  dialog.addEventListener('close', () => opener?.focus({ preventScroll: true }));
+  dialog.addEventListener('close', () => {
+    pending = null;
+    const target = bulk.hidden ? rows.find(row => row.hasAttribute('data-inventory-cursor')) || rows[0] || root.querySelector('[name="q"]') : opener;
+    target?.focus({ preventScroll: true });
+  });
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
       read();

@@ -1,4 +1,5 @@
 <div class="lbb-bulkbar" data-inventory-bulk data-batch-token="<?= $escape($batchToken) ?>" data-batch-limit="<?= $escape($batchLimit) ?>"
+     data-export-token="<?= $escape($inventoryExportToken) ?>"
      data-return-to="<?= $escape($returnPath) ?>" hidden role="group" aria-label="<?= $escape($t('Sammelaktionen')) ?>">
   <p data-inventory-selection-count role="status"></p>
   <button class="lbb-btn lbb-btn--small" type="button" data-inventory-bulk-action="view"><?= $escape($t('Auswahl ansehen')) ?></button>
@@ -17,6 +18,14 @@
 <dialog class="lbb-dialog inventory-bulk-dialog" data-inventory-bulk-dialog aria-labelledby="inventory-bulk-dialog-title">
   <header><h2 id="inventory-bulk-dialog-title" tabindex="-1" data-inventory-bulk-title></h2></header>
   <div class="lbb-dialog-body">
+    <div data-inventory-bulk-scope hidden>
+      <p data-inventory-bulk-scope-text></p>
+      <fieldset data-inventory-bulk-scope-choice hidden>
+        <legend><?= $escape($t('inventory.batch.scope_legend')) ?></legend>
+        <p><label><input type="radio" name="inventory_bulk_scope" value="visible" data-inventory-bulk-scope-option> <span data-inventory-bulk-scope-visible></span></label></p>
+        <p><label><input type="radio" name="inventory_bulk_scope" value="all" data-inventory-bulk-scope-option> <span data-inventory-bulk-scope-all></span></label></p>
+      </fieldset>
+    </div>
     <div data-inventory-bulk-defer hidden>
       <p><?= $escape($t('Wiederaufnahme nur von Hand.')) ?></p>
       <label><?= $escape($t('Grund')) ?>

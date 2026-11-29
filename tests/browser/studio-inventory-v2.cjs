@@ -5,11 +5,11 @@ const path = require('node:path');
 
 const modules = process.env.PLAYWRIGHT_WORKER_NODE_MODULES || path.resolve(__dirname, '../../playwright-worker/node_modules');
 const { chromium } = require(path.resolve(modules, 'playwright'));
-const base = new URL(process.argv[2] || 'http://web:18765');
-assert.ok(base.protocol === 'http:' && ['web', 'localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 1024);
+const base = new URL(process.argv[2]);
+assert.ok(base.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 1024);
 
 async function main() {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   const external = [];
   const errors = [];
@@ -132,8 +132,10 @@ async function main() {
     assert.ok(submitted.at(-1).body.get('_token'));
 
     await goto('?machine=confirmed');
-    assert.ok(await page.locator('[data-inventory-row]').count() > 0);
-    const machineBadges = await page.locator('[data-inventory-row] [data-status-stage="Maschine"] .lbb-badge').allTextContents();
+    const confirmedRows = await page.locator('[data-inventory-row]').count();
+    assert.ok(confirmedRows > 0);
+    const machineBadges = await page.locator('[data-inventory-row] [data-status-stage="Maschine"] .inventory-status-text').allTextContents();
+    assert.equal(machineBadges.length, confirmedRows);
     assert.ok(machineBadges.every(label => label.trim() === 'Confirmed'));
     await page.getByRole('link', { name: 'Remove Machine filter' }).click();
     assert.equal(new URL(page.url()).searchParams.has('machine'), false);
@@ -145,9 +147,44 @@ async function main() {
     await page.keyboard.press('Escape');
     await focusIs(trigger(0));
 
+    await goto('?pageSize=10&page=1');
+    const bulk = page.locator('[data-inventory-bulk]');
+    const bulkAction = action => bulk.locator(`[data-inventory-bulk-action="${action}"]`);
+    if (await bulk.isVisible()) await bulkAction('clear').click();
+    await row(0).locator('[data-inventory-select]').check();
+    const hiddenId = await row(0).getAttribute('data-finding-id');
+    await goto('?pageSize=10&page=2');
+    const mobilePageSelection = page.locator('[data-inventory-page-selection] input');
+    assert.equal(await mobilePageSelection.isVisible(), true);
+    assert.equal(await mobilePageSelection.isChecked(), false);
+    await row(0).locator('[data-inventory-select]').check();
+    assert.equal(await mobilePageSelection.evaluate(input => input.indeterminate), true);
+    await mobilePageSelection.check();
+    const visibleIds = await page.locator('[data-inventory-row]').evaluateAll(rows => rows.map(row => row.dataset.findingId));
+    const failedId = visibleIds[0];
+
+    await page.route('**/findings/batch', async route => {
+      const body = route.request().postDataJSON();
+      assert.equal(body.action, 'defer');
+      assert.ok(body._token);
+      assert.deepEqual(body.ids, visibleIds);
+      await route.fulfill({ json: { results: body.ids.map(id => ({
+        id, status: id === failedId ? 'failed' : 'applied', message: 'Synthetic outcome',
+      })) } });
+    });
+    await bulkAction('defer').click();
+    const bulkDialog = page.locator('[data-inventory-bulk-dialog]');
+    assert.equal(await bulkDialog.locator('input[value="visible"]').isChecked(), true);
+    assert.match(await bulkDialog.locator('[data-inventory-bulk-scope-text]').innerText(), /1 of them are hidden/);
+    await bulkDialog.locator('[data-inventory-bulk-confirm]').click();
+    await bulkDialog.locator('[data-inventory-bulk-summary]').getByText(/1 failed/).waitFor();
+    await bulkDialog.locator('[data-inventory-bulk-close]').click();
+    const kept = await page.evaluate(() => JSON.parse(sessionStorage.getItem('librebugbounty.inventory.selection.v1')).map(([id]) => id));
+    assert.deepEqual(kept, [hiddenId, failedId]);
+
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
-    console.log('PASS inventory filters, keyboard, mobile menu, CSRF forms and exact selection export');
+    console.log('PASS inventory filters, keyboard, mobile menu, CSRF forms, exact selection export and visible-only bulk deferral');
   } finally {
     await browser.close();
   }

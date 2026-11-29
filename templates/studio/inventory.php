@@ -230,7 +230,7 @@ ob_start();
           </div>
         <?php endif; ?>
 
-        <?php require __DIR__.'/inventory-selection.php'; ?>
+        <?php if (!$isWorkbasket) require __DIR__.'/inventory-selection.php'; ?>
         <div class="studio-list-pagination">
           <form method="get" action="<?= $escape($path) ?>" id="page-size-form" class="studio-list-page-size">
             <?php foreach ($view->filterQuery as $name => $value): ?><?php foreach (is_array($value) ? $value : [$value] as $item): ?><input type="hidden" name="<?= $escape($name.(is_array($value) ? '[]' : '')) ?>" value="<?= $escape($item) ?>"><?php endforeach; ?><?php endforeach; ?>
