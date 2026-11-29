@@ -28,6 +28,7 @@ final class StudioUtilityTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->recordMigrationsApplied();
         $this->session = new Session(new MockArraySessionStorage());
     }
 
@@ -128,6 +129,39 @@ final class StudioUtilityTest extends DatabaseTestCase
         yield 'expired signals' => ['stale', 4, '-11 minutes', true, 'true'];
         yield 'one fresh lane' => ['degraded', 1, 'now', true, 'true'];
         yield 'browser unavailable despite fresh workers' => ['degraded', 4, 'now', false, 'true'];
+    }
+
+    public function testStatusShowsWorkerStartCodeAndPendingMigrationsWithoutWrites(): void
+    {
+        $container = self::getContainer();
+        $container->set(WorkerHealthRegistry::class, new WorkerHealthRegistry([
+            'recheck' => ['recheck-1' => 'http://recheck.invalid'],
+            'screenshot' => ['shot-1' => 'http://screenshot.invalid'],
+            'update' => ['update-worker' => null],
+        ]));
+        $this->mockBrowsers();
+        $db = $this->entityManager->getConnection();
+        $pending = $db->fetchOne('SELECT version FROM doctrine_migration_versions ORDER BY version DESC LIMIT 1');
+        $db->delete('doctrine_migration_versions', ['version' => $pending]);
+        $heartbeats = $container->get(WorkerHeartbeatService::class);
+        $generation = $container->get(\App\Service\CodeGeneration::class)->current();
+        $now = new \DateTimeImmutable();
+        $start = new \DateTimeImmutable('2026-11-26T11:15:00+01:00');
+        $heartbeats->signal(WorkerHeartbeatService::UPDATE, 'update-worker', $now, $start, $generation);
+        $heartbeats->signal(WorkerHeartbeatService::SCREENSHOT, 'shot-1', $now, $start, str_repeat('a', 64));
+        $before = $this->databaseRows();
+
+        $response = $this->request('/status?fragment=1');
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode());
+        $xpath = $this->xpath($response->getContent());
+        foreach (['update-worker' => 'current', 'shot-1' => 'outdated', 'recheck-1' => 'unknown'] as $id => $state) {
+            self::assertSame($state, $xpath->evaluate('string(//*[@data-health-worker="'.$id.'"]//*[@data-worker-code-state]/@data-worker-code-state)'));
+        }
+        self::assertSame('1', $xpath->evaluate('string(//*[@data-pending-migrations]/@data-pending-migrations)'));
+        self::assertStringContainsString('Running since 26/11/2026 · 11:15:00 CET', $response->getContent());
+        self::assertStringContainsString('Pending migrations: 1. Workers pause before their next task.', $response->getContent());
+        self::assertSame($before, $this->databaseRows());
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM doctrine_migration_versions WHERE version = ?', [$pending]));
     }
 
     #[DataProvider('healthStates')]

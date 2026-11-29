@@ -2,6 +2,9 @@
 
 namespace App\Value;
 
+use App\Entity\ScreenshotJob;
+use App\Service\WorkerFailure;
+
 /** Shared wording for the independent dimensions of the finding read model. */
 final class FindingReadLabels
 {
@@ -64,6 +67,7 @@ final class FindingReadLabels
 
     public static function retryMessage(string $message): string
     {
+        if (WorkerFailure::reference($message) !== null) return $message;
         return match ($message) {
             'Der Fall wurde vor dem Versuch geändert.',
             'Der einmalige Versuch wurde unterbrochen; bitte bei Bedarf einen neuen Termin wählen.',
@@ -73,5 +77,20 @@ final class FindingReadLabels
             'Der Versuch konnte nicht gespeichert werden.' => $message,
             default => 'Die technische Prüfung konnte nicht abgeschlossen werden.',
         };
+    }
+
+    public static function screenshotFailure(callable $t, ScreenshotJob $job): string
+    {
+        $reason = $t(self::captureError($job->getErrorMessage()));
+        $failure = $job->getCaptureMetadata()['workerFailure'] ?? null;
+
+        return is_string($failure) && WorkerFailure::reference($failure) !== null
+            ? $reason.' · '.WorkerFailure::translate($t, $failure) : $reason;
+    }
+
+    public static function retestFailure(callable $t, string $message): string
+    {
+        return WorkerFailure::reference($message) === null
+            ? $t('Die technische Prüfung konnte nicht abgeschlossen werden.') : WorkerFailure::translate($t, $message);
     }
 }

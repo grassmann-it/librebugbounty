@@ -29,6 +29,7 @@ final class RecheckService
         private readonly RetestRunRepository $retestRuns,
         private readonly ScreenshotEnqueuerInterface $screenshots,
         private readonly ?ReviewDispositionService $recovery = null,
+        private readonly ?WorkerFailure $failures = null,
     ) {
     }
 
@@ -135,29 +136,35 @@ final class RecheckService
                 screenshot: false,
                 timeoutMs: $timeoutMs,
                 headless: true,
+                recordWorkerFailure: true,
             );
 
             if (($run->getRawResult()['stalePoc'] ?? false) || ($run->getRawResult()['staleFindingContext'] ?? false)) {
                 return 'skipped-stale-result';
+            }
+            if (WorkerFailure::reference($run->getErrorMessage()) !== null) {
+                return 'error: '.$run->getErrorMessage();
             }
 
             if ($this->policy->shouldQueueScreenshot($previousResult, $run->getResult(), $previousStatus)) {
                 try {
                     $this->screenshots->enqueue($finding);
                 } catch (\Throwable $exception) {
-                    return $run->getResult().' (screenshot queue failed: '.$exception->getMessage().')';
+                    $failure = $this->failures?->record('Queue screenshot after recheck', $exception) ?? 'internal error';
+                    return $run->getResult().' (screenshot queue failed: '.$failure.')';
                 }
             }
 
             return $run->getResult();
         } catch (\Throwable $exception) {
+            $failure = $this->failures?->record('Recheck finding', $exception) ?? 'internal error';
             // Do not lose the slot on unexpected failures; retry with the
             // short error backoff.
             if ($this->entityManager->contains($finding)) {
                 $finding->setNextDueAt($this->policy->nextDueAfter($finding, RetestResult::ERROR, new \DateTimeImmutable()));
                 $this->entityManager->flush();
             }
-            return 'error: '.$exception->getMessage();
+            return 'error: '.$failure;
         }
     }
 }

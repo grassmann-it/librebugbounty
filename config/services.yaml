@@ -13,6 +13,8 @@ parameters:
     screenshot:
       shot-1: 'http://playwright-shot-1:3000'
       shot-2: 'http://playwright-shot-2:3000'
+    update:
+      update-worker: null
 
 services:
   _defaults:

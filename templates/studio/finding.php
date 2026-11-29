@@ -142,7 +142,7 @@ ob_start();
             <?php if ($latestJob !== null): ?>
               <span class="studio-detail-muted"><?= $escape($formatTime($latestJob->getRequestedAt())) ?></span>
               <?php if ($latestJob->getStatus() === 'failed'): ?>
-                <p><?= $escape($t(FindingReadLabels::captureError($latestJob->getErrorMessage()))) ?></p>
+                <p><?= $escape(FindingReadLabels::screenshotFailure($t, $latestJob)) ?></p>
               <?php elseif (in_array($latestJob->getStatus(), ['queued', 'running'], true)): ?>
                 <p><?= $escape($t('Der Auftrag läuft separat. Vorhandene Bilder bleiben frühere Belege.')) ?></p>
               <?php endif; ?>

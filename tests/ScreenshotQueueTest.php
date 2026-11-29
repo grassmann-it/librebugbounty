@@ -21,10 +21,13 @@ use App\Service\FindingService;
 use App\Service\InteractiveCaptureService;
 use App\Service\ScreenshotQueueService;
 use App\Service\ResetService;
+use App\Service\WorkerFailure;
 use App\Value\ReviewState;
 use App\Value\ScreenshotJobStatus;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -162,6 +165,7 @@ final class ScreenshotQueueTest extends DatabaseTestCase
         self::assertSame($first->getId(), $processed?->getId());
         self::assertSame(ScreenshotJobStatus::FAILED, $processed?->getStatus());
         self::assertSame('Die Aufnahme konnte nicht abgeschlossen werden.', $processed?->getErrorMessage());
+        self::assertNotNull(WorkerFailure::reference($processed?->getCaptureMetadata()['workerFailure'] ?? null));
         self::assertNull($processed?->getActiveKey());
         self::assertCount(0, $this->entityManager->getRepository(Evidence::class)->findBy(['finding' => $finding]));
 
@@ -306,6 +310,26 @@ final class ScreenshotQueueTest extends DatabaseTestCase
             self::assertSame('Sidecar is starting', $error->getMessage());
         }
 
+        $this->entityManager->refresh($job);
+        self::assertSame(ScreenshotJobStatus::QUEUED, $job->getStatus());
+        self::assertSame(0, $job->getAttempts());
+    }
+
+    public function testWorkerChecksMigrationsAgainAfterWaitingForTheBrowser(): void
+    {
+        $this->recordMigrationsApplied();
+        $db = $this->entityManager->getConnection();
+        $client = $this->createMock(BrowserScreenshotClientInterface::class);
+        $client->expects(self::once())->method('waitUntilReady')->willReturnCallback(static function () use ($db): void {
+            $db->executeStatement('DELETE FROM doctrine_migration_versions WHERE version = (SELECT MAX(version) FROM doctrine_migration_versions)');
+        });
+        $client->expects(self::never())->method('capture');
+        self::getContainer()->set(BrowserScreenshotClientInterface::class, $client);
+        $job = self::getContainer()->get(ScreenshotQueueService::class)->enqueue($this->finding('pending-worker-migration'))->job;
+
+        $tester = new CommandTester((new Application(self::$kernel))->find('app:screenshot:worker'));
+        self::assertSame(Command::FAILURE, $tester->execute(['--once' => true, '--worker-id' => 'test-'.getmypid()]));
+        self::assertStringContainsString('Waiting for 1 pending database migration(s).', $tester->getDisplay());
         $this->entityManager->refresh($job);
         self::assertSame(ScreenshotJobStatus::QUEUED, $job->getStatus());
         self::assertSame(0, $job->getAttempts());

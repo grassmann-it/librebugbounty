@@ -5,6 +5,7 @@ namespace App\Command;
 use App\Entity\Finding;
 use App\Service\RecheckService;
 use App\Service\WorkerHeartbeatService;
+use App\Service\WorkerRuntime;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -24,12 +25,11 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class RecheckWorkerCommand extends Command
 {
     private bool $stop = false;
-    private string $workerId = 'default';
 
     public function __construct(
         private readonly RecheckService $recheckService,
         private readonly ManagerRegistry $doctrine,
-        private readonly WorkerHeartbeatService $heartbeats,
+        private readonly WorkerRuntime $runtime,
     ) {
         parent::__construct();
     }
@@ -47,7 +47,8 @@ final class RecheckWorkerCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $this->workerId = (string) ($input->getOption('worker-id') ?? 'process-'.getmypid());
+        $this->stop = false;
+        $workerId = (string) ($input->getOption('worker-id') ?? 'process-'.getmypid());
         // No global lock: several worker processes claim findings atomically
         // in the database (see RecheckService).
         if (function_exists('pcntl_async_signals')) {
@@ -58,18 +59,19 @@ final class RecheckWorkerCommand extends Command
 
         $once = (bool) $input->getOption('once');
         $untilEmpty = (bool) $input->getOption('until-empty');
-        if (!$this->waitForSchema($output, $once)) {
-            return $once ? Command::FAILURE : Command::SUCCESS;
-        }
-        $this->heartbeat();
-
         $sleepMicros = max(1000000, (int) round((float) $input->getOption('sleep') * 1000000));
         $maxJobs = max(0, (int) $input->getOption('max-jobs'));
         $timeout = max(1000, (int) $input->getOption('timeout'));
         $processed = 0;
 
-        while (!$this->stop) {
-            $this->heartbeat();
+        $this->runtime->start(WorkerHeartbeatService::RECHECK, $workerId, !$once);
+        $stopping = fn (): bool => $this->stop;
+        while (!$this->stop && !$this->runtime->shouldRestart($output)) {
+            if (!$this->runtime->schemaReady($output)) {
+                if ($once) return Command::FAILURE;
+                if (!$this->runtime->idle(2_000_000, $stopping, $output)) break;
+                continue;
+            }
             $outcome = $this->recheckService->processNext($timeout);
             if ($outcome !== null) {
                 $processed++;
@@ -87,68 +89,9 @@ final class RecheckWorkerCommand extends Command
             if ($once || $untilEmpty) {
                 break;
             }
-            $this->idle($sleepMicros);
+            if (!$this->runtime->idle($sleepMicros, $stopping, $output)) break;
         }
 
         return Command::SUCCESS;
-    }
-
-    private function waitForSchema(OutputInterface $output, bool $once): bool
-    {
-        $reported = false;
-        while (!$this->stop) {
-            try {
-                $manager = $this->doctrine->getManagerForClass(Finding::class);
-                if ($manager instanceof EntityManagerInterface) {
-                    $schemaManager = $manager->getConnection()->createSchemaManager();
-                    if ($schemaManager->tablesExist(['finding'])
-                        && array_key_exists('next_due_at', $schemaManager->listTableColumns('finding'))) {
-                        return true;
-                    }
-                }
-            } catch (\Throwable) {
-                // Database not reachable yet.
-            }
-            if ($once) {
-                $output->writeln('<error>Recheck schema is not ready.</error>');
-                return false;
-            }
-            if (!$reported) {
-                $output->writeln('Waiting for the recheck schema...');
-                $reported = true;
-            }
-            sleep(2);
-        }
-
-        return false;
-    }
-
-    /**
-     * Sleep in short chunks so the shared heartbeat stays fresh and SIGTERM
-     * is noticed within seconds even during the default five-minute idle
-     * poll interval.
-     */
-    private function idle(int $sleepMicros): void
-    {
-        $remaining = $sleepMicros;
-        while ($remaining > 0 && !$this->stop) {
-            $chunk = min(30_000_000, $remaining);
-            usleep($chunk);
-            $remaining -= $chunk;
-            if ($remaining > 0) {
-                $this->heartbeat();
-            }
-        }
-    }
-
-    private function heartbeat(): void
-    {
-        // Liveness reporting must never take the worker down; a failed
-        // heartbeat write is best-effort only.
-        try {
-            $this->heartbeats->touchIfDue(WorkerHeartbeatService::RECHECK, workerId: $this->workerId);
-        } catch (\Throwable) {
-            // Ignore transient database contention.
-        }
     }
 }

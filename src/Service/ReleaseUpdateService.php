@@ -20,6 +20,7 @@ final class ReleaseUpdateService
         private readonly HttpClientInterface $client,
         #[Autowire('%kernel.cache_dir%/release-update')]
         private readonly string $cacheDirectory,
+        private readonly ?WorkerFailure $failures = null,
     ) {
     }
 
@@ -74,14 +75,16 @@ final class ReleaseUpdateService
                 $cache['latestTag'] = $tag;
                 $cache['checkedAt'] = $now->getTimestamp();
                 $cache['failed'] = false;
-            } catch (\Throwable) {
+            } catch (\Throwable $error) {
                 // Keep the last verified candidate. Never persist remote bodies,
                 // exception text, credentials, or arbitrary release URLs.
+                $this->failures?->record('Check latest release', $error);
             }
             $this->writeCache($cache);
 
             return $this->present($cache, $now) + ['performed' => $performed];
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
+            $this->failures?->record('Cache latest release', $error);
             $cache = $this->readCache($now);
             $cache['failed'] = true;
 

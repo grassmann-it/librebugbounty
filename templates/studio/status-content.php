@@ -13,6 +13,11 @@
     <div>
       <strong><?= $escape($t($utilityWarning ? 'Dienststatus prüfen' : 'Erwartete HTTP-Dienste und Worker-Signale erreichbar')) ?></strong>
       <p><?= $escape($t('Momentaufnahme, kein Live-Monitoring')) ?> · <?= $escape($t('Stand: {date}', ['date' => $formatTime($health['checkedAt'], true)])) ?></p>
+      <p data-pending-migrations="<?= $escape($health['pendingMigrations'] ?? 'unknown') ?>"><?= $escape(match ($health['pendingMigrations']) {
+          null => $t('Migrationsstatus unbekannt'),
+          0 => $t('Datenbankmigrationen aktuell'),
+          default => $t('Ausstehende Migrationen: {count}. Worker warten vor der nächsten Aufgabe.', ['count' => $formatNumber($health['pendingMigrations'])]),
+      }) ?></p>
     </div>
   </div>
   <p class="studio-health-boundary"><?= $escape($t('Warteschlangen, Worker-Signale und interaktive Verfügbarkeit sind getrennte Zustände. Eine leere Warteschlange bestätigt keinen gesunden Worker.')) ?></p>
@@ -77,6 +82,7 @@
             <div class="studio-health-worker-identity">
               <strong><?= $escape($worker['id']) ?></strong>
               <span class="studio-health-worker-seen"><?= $worker['lastSeen'] === null ? $escape($t('Zeitpunkt unbekannt')) : $escape($t('Letztes Signal: {date}', ['date' => $formatTime($worker['lastSeen'], true)])) ?></span>
+              <?php require __DIR__.'/worker-runtime-status.php'; ?>
             </div>
             <div class="studio-health-worker-signals">
               <span class="studio-health-worker-state" data-state="<?= $escape($worker['state']) ?>"><span aria-hidden="true"><?= ['ok' => '✓', 'stale' => '!', 'unknown' => '–'][$worker['state']] ?></span> <?= $escape($t(['ok' => 'Signal aktuell', 'stale' => 'Signal veraltet', 'unknown' => 'Noch kein Signal'][$worker['state']])) ?></span>
@@ -89,6 +95,27 @@
       </section>
     </article>
     <?php endforeach; ?>
+    <?php if ($health['backgroundWorkers'] !== []): ?>
+    <article class="studio-settings-health-card" data-health-daemons>
+      <header><h3 id="health-background-workers"><?= $escape($t('Update-Worker')) ?></h3></header>
+      <section class="studio-health-fleet" aria-labelledby="health-background-workers">
+        <ul class="studio-health-workers">
+          <?php foreach ($health['backgroundWorkers'] as $worker): ?>
+          <li data-health-worker="<?= $escape($worker['id']) ?>" data-worker-state="<?= $escape($worker['state']) ?>">
+            <div class="studio-health-worker-identity">
+              <strong><?= $escape($worker['id']) ?></strong>
+              <span class="studio-health-worker-seen"><?= $worker['lastSeen'] === null ? $escape($t('Zeitpunkt unbekannt')) : $escape($t('Letztes Signal: {date}', ['date' => $formatTime($worker['lastSeen'], true)])) ?></span>
+              <?php require __DIR__.'/worker-runtime-status.php'; ?>
+            </div>
+            <div class="studio-health-worker-signals">
+              <span class="studio-health-worker-state" data-state="<?= $escape($worker['state']) ?>"><?= $escape($t(['ok' => 'Signal aktuell', 'stale' => 'Signal veraltet', 'unknown' => 'Noch kein Signal'][$worker['state']])) ?></span>
+            </div>
+          </li>
+          <?php endforeach; ?>
+        </ul>
+      </section>
+    </article>
+    <?php endif; ?>
     <?php $interactive = $health['interactive']; ?>
     <article class="studio-settings-health-card" data-health-kind="interactive" data-health-state="<?= $escape($interactive['state']) ?>">
       <header>

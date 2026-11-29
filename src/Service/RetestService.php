@@ -28,6 +28,7 @@ final class RetestService
         private readonly RecheckPolicy $recheckPolicy,
         private readonly ?CribrumProcessingService $cribrum = null,
         private readonly ?ReportProjectionService $reportProjection = null,
+        private readonly ?WorkerFailure $failures = null,
     ) {
     }
 
@@ -39,6 +40,7 @@ final class RetestService
         bool $noStatusUpdate = false,
         bool $headless = true,
         string $browser = 'chromium',
+        bool $recordWorkerFailure = false,
     ): RetestRun {
         if ($this->entityManager->contains($finding)) {
             $this->entityManager->refresh($finding);
@@ -68,14 +70,21 @@ final class RetestService
         $capturedPayload = $finding->getPayload();
         $capturedEvidence = $finding->getExpectedEvidence();
         $context = $this->captureContext($finding);
-        $result = $this->browserRetestClient->retest(new BrowserRetestRequest(
-            url: $context['active_poc_url'],
-            expectedEvidence: $context['expected_evidence'],
-            timeoutMs: $timeoutMs,
-            screenshot: $screenshot,
-            headless: $headless,
-            browser: $browser,
-        ));
+        try {
+            $result = $this->browserRetestClient->retest(new BrowserRetestRequest(
+                url: $context['active_poc_url'],
+                expectedEvidence: $context['expected_evidence'],
+                timeoutMs: $timeoutMs,
+                screenshot: $screenshot,
+                headless: $headless,
+                browser: $browser,
+            ));
+        } catch (\Throwable $error) {
+            if (!$recordWorkerFailure || $this->failures === null) {
+                throw $error;
+            }
+            $result = new RetestResultData(RetestResult::ERROR, errorMessage: $this->failures->record('Run browser recheck', $error));
+        }
 
         $this->applyResult($run, $finding, $result, $screenshot, $noStatusUpdate, $context['active_poc_url'], $context['poc_revision'], $context);
         $this->processCribrum($finding, $result, $run, $context['active_poc_url'], $context['poc_revision'], $capturedPayload, $capturedEvidence);
@@ -227,7 +236,7 @@ final class RetestService
         $run->setObservedEvidence($result->observedEvidence ?? $result->dialogText);
         $normalizer = new FindingProblemCauseNormalizer();
         $fallback = 'Die technische Prüfung konnte nicht abgeschlossen werden.';
-        $run->setErrorMessage($result->errorMessage === null ? null
+        $run->setErrorMessage($result->errorMessage === null || WorkerFailure::reference($result->errorMessage) !== null ? $result->errorMessage
             : $normalizer->safeMessage($result->errorMessage, $fallback, $result->httpStatus));
         $stalePoc = $finding->getPocUrl() !== $expectedPocUrl || $finding->getPocRevision() !== $expectedPocRevision;
         $staleContext = $expectedFindingContext !== null && $this->captureContext($finding) !== $expectedFindingContext;

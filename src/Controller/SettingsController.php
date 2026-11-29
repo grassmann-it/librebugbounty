@@ -246,7 +246,11 @@ final class SettingsController
         if ($utility === 'status') {
             $cribrum = $this->cribrumStatus->snapshot();
             $health = $this->health->snapshot();
-            $utilityWarning = $health['recheck']['state'] !== 'ok' || $health['screenshot']['state'] !== 'ok' || $health['interactive']['state'] !== 'ok';
+            $utilityWarning = $health['recheck']['state'] !== 'ok' || $health['screenshot']['state'] !== 'ok'
+                || $health['interactive']['state'] !== 'ok' || $health['pendingMigrations'] !== 0;
+            foreach ([...$health['recheck']['workers'], ...$health['screenshot']['workers'], ...$health['backgroundWorkers']] as $worker) {
+                $utilityWarning = $utilityWarning || $worker['state'] !== 'ok' || $worker['codeState'] === 'outdated';
+            }
         } else {
             $releaseUpdate = $this->updates->snapshot();
             $updateCsrfToken = $this->csrf->getToken('release_check')->getValue();

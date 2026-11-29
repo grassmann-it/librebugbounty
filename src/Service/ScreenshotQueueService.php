@@ -13,7 +13,6 @@ use App\Value\EvidenceKind;
 use App\Value\ScreenshotJobStatus;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
-use Psr\Log\LoggerInterface;
 
 final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
 {
@@ -25,7 +24,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         private readonly ScreenshotOperationLock $operationLock,
         private readonly ?CribrumProcessingService $cribrum = null,
         private readonly ?ReportProjectionService $reportProjection = null,
-        private readonly ?LoggerInterface $logger = null,
+        private readonly ?WorkerFailure $failures = null,
     ) {
     }
 
@@ -156,12 +155,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         }
     }
 
-    public function processNext(): ?ScreenshotJob
-    {
-        return $this->processNextWithLock();
-    }
-
-    private function processNextWithLock(): ?ScreenshotJob
+    public function processNext(?callable $mayClaim = null): ?ScreenshotJob
     {
         $jobs = $this->jobs();
         if ($jobs->countByStatus(ScreenshotJobStatus::QUEUED) === 0) {
@@ -174,7 +168,9 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         // Keep only the short queue mutation under the global lock. The actual
         // browser capture may run for a long time and is handled by parallel
         // workers, each with its own headed Playwright/Xvfb sidecar.
-        $job = $this->operationLock->synchronizedQueueMutation(fn (): ?ScreenshotJob => $jobs->claimNext());
+        $job = $this->operationLock->synchronizedQueueMutation(
+            fn (): ?ScreenshotJob => $mayClaim !== null && !$mayClaim() ? null : $jobs->claimNext(),
+        );
         if (!$job instanceof ScreenshotJob) {
             return null;
         }
@@ -272,6 +268,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
                 $proofContext['requestContextSha256'] ?? null,
             );
         } catch (\Throwable $error) {
+            $failure = $error instanceof FindingFormException ? null : $this->failures?->record('Capture screenshot', $error);
             if ($error instanceof BrowserScreenshotCaptureException && $error->observation !== null) {
                 try {
                     $this->assertCurrentPoc($job);
@@ -289,26 +286,28 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
                         $error->dialogText,
                         $proofContext['requestContextSha256'] ?? null,
                     );
-                } catch (\Throwable) {
+                } catch (\Throwable $observationError) {
                     // Screenshot failure remains the primary result. A stale or
                     // unusable observation is never attributed to the current PoC.
+                    if (!$observationError instanceof FindingFormException) {
+                        $this->failures?->record('Record failed screenshot observation', $observationError, WorkerFailure::reference($failure));
+                    }
                 }
             }
             if ($error instanceof FindingFormException) {
                 $failureMessage = $error->getMessage();
             } else {
                 $failureMessage = (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die Aufnahme konnte nicht abgeschlossen werden.');
-                $this->logger?->error('Screenshot capture failed: {reason}', ['reason' => $failureMessage, 'exceptionClass' => $error::class]);
             }
             if ($storedPath !== null) {
                 try {
                     $this->storage->deleteFile($storedPath);
                 } catch (\Throwable $cleanupError) {
-                    $this->logger?->error('Screenshot cleanup failed: {exception}', ['exception' => $cleanupError]);
+                    $failure = $this->failures?->record('Clean up failed screenshot', $cleanupError, WorkerFailure::reference($failure)) ?? $failure;
                     $failureMessage = 'Screenshot metadata could not be saved; an unreferenced file may remain. Run app:artifacts:audit.';
                 }
             }
-            $job = $this->recordFailure($job->getId(), $failureMessage, $error);
+            $job = $this->recordFailure($job->getId(), $failureMessage, $failure);
         }
 
         // The source has been committed. Refresh even if no HttpObservation was
@@ -322,13 +321,13 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         return $job;
     }
 
-    private function recordFailure(string $jobId, string $message, \Throwable $cause): ScreenshotJob
+    private function recordFailure(string $jobId, string $message, ?string $failure): ScreenshotJob
     {
         $entityManager = $this->resetClosedEntityManager();
         $entityManager->clear();
         $job = $entityManager->find(ScreenshotJob::class, $jobId);
         if (!$job instanceof ScreenshotJob) {
-            throw new \RuntimeException('Screenshot job disappeared while recording its failure.', 0, $cause);
+            throw new \RuntimeException('Screenshot job disappeared while recording its failure. '.$failure);
         }
 
         $job
@@ -336,14 +335,14 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
             ->setActiveKey(null)
             ->setFinishedAt(new \DateTimeImmutable())
             ->setErrorMessage($message);
+        if ($failure !== null) {
+            $job->setCaptureMetadata(['workerFailure' => $failure] + ($job->getCaptureMetadata() ?? []));
+        }
         try {
             $entityManager->flush();
         } catch (\Throwable $recordingError) {
-            throw new \RuntimeException(
-                sprintf('Screenshot failed (%s), and its failure state could not be saved: %s', $message, $recordingError->getMessage()),
-                0,
-                $recordingError,
-            );
+            $failure = $this->failures?->record('Save screenshot failure', $recordingError, WorkerFailure::reference($failure)) ?? $failure;
+            throw new \RuntimeException('Screenshot failure state could not be saved. '.$failure);
         }
 
         return $job;

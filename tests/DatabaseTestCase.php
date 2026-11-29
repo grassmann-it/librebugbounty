@@ -44,11 +44,22 @@ abstract class DatabaseTestCase extends KernelTestCase
         return true;
     }
 
+    /** Commands check the version ledger even when tests build schema with SchemaTool. */
+    protected function recordMigrationsApplied(): void
+    {
+        $db = $this->entityManager->getConnection();
+        $db->executeStatement('CREATE TABLE doctrine_migration_versions (version VARCHAR(191) PRIMARY KEY, executed_at DATETIME, execution_time INTEGER)');
+        foreach (glob(dirname(__DIR__).'/migrations/Version*.php') as $file) {
+            $db->insert('doctrine_migration_versions', ['version' => 'DoctrineMigrations\\'.basename($file, '.php')]);
+        }
+    }
+
     private function resetSchema(): void
     {
         // DBAL-only immutable report tables are deliberately outside ORM
         // metadata. Clear them with their triggers between isolated cases too.
         $connection = $this->entityManager->getConnection();
+        $connection->executeStatement('DROP TABLE IF EXISTS doctrine_migration_versions');
         foreach ($connection->fetchFirstColumn("SELECT name FROM sqlite_master WHERE type='trigger' AND (name LIKE 'report_basis_%' OR name IN ('finding_behavior_fact_immutable','finding_report_revision_immutable'))") as $name) {
             $connection->executeStatement('DROP TRIGGER '.$connection->quoteIdentifier($name));
         }

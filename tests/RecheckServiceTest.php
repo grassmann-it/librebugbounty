@@ -14,9 +14,11 @@ use App\Service\RecheckService;
 use App\Service\RetestService;
 use App\Service\ScreenshotEnqueuerInterface;
 use App\Service\ValidationService;
+use App\Service\WorkerFailure;
 use App\Value\ManualAssessment;
 use App\Value\RetestResult;
 use App\Value\ReviewState;
+use Psr\Log\LoggerInterface;
 
 final class RecheckServiceTest extends UnitTestCase
 {
@@ -264,7 +266,7 @@ final class RecheckServiceTest extends UnitTestCase
         $client = new class implements BrowserRetestClientInterface {
             public function retest(BrowserRetestRequest $request): RetestResultData
             {
-                throw new \RuntimeException('worker unreachable');
+                throw new \RuntimeException('worker unreachable at https://example.invalid/?auth=fixture-token');
             }
         };
         $entityManager->method('contains')->willReturn(true);
@@ -272,10 +274,18 @@ final class RecheckServiceTest extends UnitTestCase
 
         $finding = $this->dueFinding($entityManager, 'down.example', '-40 days', 'reported');
 
-        $service = $this->createService($entityManager, $repos, $client);
+        $logger = $this->createMock(LoggerInterface::class);
+        $reference = null;
+        $logger->expects(self::once())->method('error')->willReturnCallback(static function (string $message, array $context) use (&$reference): void {
+            self::assertSame('worker unreachable at https://example.invalid/', $context['detail']);
+            $reference = $context['reference'];
+        });
+        $service = $this->createService($entityManager, $repos, $client, failures: new WorkerFailure($logger));
         $outcome = $service->processNext();
 
-        self::assertStringStartsWith('error: worker unreachable', $outcome);
+        $stored = $repos['retestRuns']->findRecentByFinding($finding, 1)[0]->getErrorMessage();
+        self::assertSame('Interner Fehler (Ref '.$reference.')', $stored);
+        self::assertSame('error: '.$stored, $outcome);
         self::assertSame('reported', $finding->getStatus());
         self::assertNotNull($finding->getNextDueAt());
         self::assertLessThan(new \DateTimeImmutable('+4 days'), $finding->getNextDueAt());
@@ -381,6 +391,7 @@ final class RecheckServiceTest extends UnitTestCase
         array $repos,
         BrowserRetestClientInterface $client,
         ?ScreenshotEnqueuerInterface $screenshots = null,
+        ?WorkerFailure $failures = null,
     ): RecheckService {
         $policy = new RecheckPolicy();
         $screenshots ??= new class($this->queuedScreenshots) implements ScreenshotEnqueuerInterface {
@@ -406,11 +417,13 @@ final class RecheckServiceTest extends UnitTestCase
                 new ValidationService($this->createValidator()),
                 $this->storage,
                 $policy,
+                failures: $failures,
             ),
             $policy,
             $entityManager,
             $repos['retestRuns'],
             $screenshots,
+            failures: $failures,
         );
     }
 }

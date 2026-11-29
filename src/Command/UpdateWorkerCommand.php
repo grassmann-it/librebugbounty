@@ -3,6 +3,8 @@
 namespace App\Command;
 
 use App\Service\ReleaseUpdateService;
+use App\Service\WorkerHeartbeatService;
+use App\Service\WorkerRuntime;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -14,7 +16,7 @@ final class UpdateWorkerCommand extends Command
 {
     private bool $stop = false;
 
-    public function __construct(private readonly ReleaseUpdateService $updates)
+    public function __construct(private readonly ReleaseUpdateService $updates, private readonly WorkerRuntime $runtime)
     {
         parent::__construct();
     }
@@ -43,7 +45,14 @@ final class UpdateWorkerCommand extends Command
             pcntl_signal(SIGTERM, fn () => $this->stop = true);
             pcntl_signal(SIGINT, fn () => $this->stop = true);
         }
-        do {
+        $this->runtime->start(WorkerHeartbeatService::UPDATE, 'update-worker', !$once);
+        $stopping = fn (): bool => $this->stop;
+        while (!$this->stop && !$this->runtime->shouldRestart($output)) {
+            if (!$this->runtime->schemaReady($output)) {
+                if ($once) return Command::FAILURE;
+                if (!$this->runtime->idle(2_000_000, $stopping, $output)) break;
+                continue;
+            }
             $result = $this->updates->check($force);
             if ($result['performed'] || $once) {
                 $output->writeln(sprintf('Release check: %s%s.', $result['state'], $result['performed'] ? '' : ' (cached)'));
@@ -53,10 +62,8 @@ final class UpdateWorkerCommand extends Command
             if ($once) {
                 return $result['state'] === 'error' ? Command::FAILURE : Command::SUCCESS;
             }
-            for ($remaining = $sleep; $remaining > 0 && !$this->stop; --$remaining) {
-                sleep(1);
-            }
-        } while (!$this->stop);
+            if (!$this->runtime->idle($sleep * 1_000_000, $stopping, $output)) break;
+        }
 
         return Command::SUCCESS;
     }

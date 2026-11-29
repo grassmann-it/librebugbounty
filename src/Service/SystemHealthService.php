@@ -24,6 +24,9 @@ final class SystemHealthService
         private readonly BrowserHealthService $browsers,
         private readonly FindingProblemService $problems,
         private readonly ?InteractiveHealthService $interactive = null,
+        private readonly ?CodeGeneration $code = null,
+        private readonly ?MigrationStatus $migrations = null,
+        private readonly ?WorkerFailure $failures = null,
     ) {
     }
 
@@ -35,6 +38,14 @@ final class SystemHealthService
         $scope = $this->scopeSql();
 
         $browserStatus = $this->browsers->check();
+        $generation = $this->code?->current();
+        try {
+            $pendingMigrations = $this->migrations?->pending();
+        } catch (\Throwable $error) {
+            $this->failures?->record('Read system migration status', $error);
+            $pendingMigrations = null;
+        }
+        $background = $this->workerGroup(WorkerHeartbeatService::UPDATE, 60, [], $now, $generation)['workers'];
         $problemCounts = $this->problems->currentCounts();
         $nextDue = $this->connection->fetchOne(
             'SELECT MIN(next_due_at) FROM finding WHERE '.$scope.' AND next_due_at IS NOT NULL',
@@ -52,11 +63,13 @@ final class SystemHealthService
 
         return [
             'checkedAt' => $now,
+            'pendingMigrations' => $pendingMigrations,
+            'backgroundWorkers' => $background,
             'interactive' => $this->interactive?->snapshot($now) ?? [
                 'state' => 'unknown', 'workerReachable' => false, 'gatewayReachable' => false,
                 'gatewayConfigured' => false, 'availability' => 'unknown', 'expiresAt' => null,
             ],
-            'recheck' => $this->workerGroup(WorkerHeartbeatService::RECHECK, self::RECHECK_STALE_SECONDS, $browserStatus, $now) + [
+            'recheck' => $this->workerGroup(WorkerHeartbeatService::RECHECK, self::RECHECK_STALE_SECONDS, $browserStatus, $now, $generation) + [
                 'dueNow' => (int) $this->connection->fetchOne(
                     'SELECT COUNT(*) FROM finding WHERE '.$scope.' AND next_due_at IS NOT NULL AND next_due_at <= :now',
                     ['now' => $nowSql],
@@ -75,7 +88,7 @@ final class SystemHealthService
                 'errorBackoffDays' => $this->policy->errorBackoffDays(),
                 'errorCases' => $problemCounts['technical'],
             ],
-            'screenshot' => $this->workerGroup(WorkerHeartbeatService::SCREENSHOT, self::SCREENSHOT_STALE_SECONDS, $browserStatus, $now) + [
+            'screenshot' => $this->workerGroup(WorkerHeartbeatService::SCREENSHOT, self::SCREENSHOT_STALE_SECONDS, $browserStatus, $now, $generation) + [
                 'queued' => $jobs['queued'],
                 'running' => $jobs['running'],
                 'available' => $jobs['available'],
@@ -88,21 +101,25 @@ final class SystemHealthService
     /** @param array<string, bool> $browserStatus
      *  @return array<string, mixed>
      */
-    private function workerGroup(string $kind, int $staleSeconds, array $browserStatus, \DateTimeImmutable $now): array
+    private function workerGroup(string $kind, int $staleSeconds, array $browserStatus, \DateTimeImmutable $now, ?string $generation): array
     {
         $rows = [];
         $active = 0;
         $seen = 0;
         $expected = $this->registry->forKind($kind);
         foreach ($expected as $id => $url) {
-            $lastSeen = $this->heartbeats->lastSeen($kind, $id);
+            $signal = $this->heartbeats->read($kind, $id);
+            $lastSeen = $signal['lastSeen'];
             $age = $lastSeen === null ? null : max(0, $now->getTimestamp() - $lastSeen->getTimestamp());
             $state = $age === null ? 'unknown' : ($age <= $staleSeconds ? 'ok' : 'stale');
             $active += $state === 'ok' ? 1 : 0;
             $seen += $age !== null ? 1 : 0;
-            $rows[] = ['id' => $id, 'state' => $state, 'ageSeconds' => $age, 'lastSeen' => $lastSeen, 'browserReachable' => $browserStatus[$url] ?? false];
+            $codeState = $generation === null || $signal['generation'] === null ? 'unknown'
+                : ($generation === $signal['generation'] ? 'current' : 'outdated');
+            $rows[] = ['id' => $id, 'state' => $state, 'ageSeconds' => $age, 'lastSeen' => $lastSeen,
+                'browserReachable' => $browserStatus[$url] ?? false, 'startedAt' => $signal['startedAt'], 'codeState' => $codeState];
         }
-        $browserUrls = array_unique(array_values($expected));
+        $browserUrls = array_unique(array_filter($expected, is_string(...)));
         $reachable = count(array_filter($browserUrls, static fn (string $url): bool => $browserStatus[$url] ?? false));
         $healthy = $expected !== [] && $active === count($expected) && $reachable === count($browserUrls);
 

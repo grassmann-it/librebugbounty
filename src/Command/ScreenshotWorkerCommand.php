@@ -7,6 +7,7 @@ use App\Repository\ScreenshotJobRepository;
 use App\Service\ScreenshotOperationLock;
 use App\Service\ScreenshotQueueService;
 use App\Service\WorkerHeartbeatService;
+use App\Service\WorkerRuntime;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -19,13 +20,12 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class ScreenshotWorkerCommand extends Command
 {
     private bool $stop = false;
-    private string $workerId = 'default';
 
     public function __construct(
         private readonly ScreenshotQueueService $queue,
         private readonly ManagerRegistry $doctrine,
         private readonly ScreenshotOperationLock $operationLock,
-        private readonly WorkerHeartbeatService $heartbeats,
+        private readonly WorkerRuntime $runtime,
     ) {
         parent::__construct();
     }
@@ -44,7 +44,7 @@ final class ScreenshotWorkerCommand extends Command
         $workerId = preg_replace('/[^A-Za-z0-9_-]+/', '-', (string) $input->getOption('worker-id'));
         $workerId = trim($workerId === null ? '' : $workerId, '-');
         $workerId = $workerId === '' ? 'default' : $workerId;
-        $this->workerId = $workerId;
+        $this->stop = false;
         $lock = fopen(sys_get_temp_dir().'/librebugbounty-screenshot-worker-'.$workerId.'.lock', 'c+');
         if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
             $output->writeln('<error>Another screenshot worker already owns the queue.</error>');
@@ -58,35 +58,30 @@ final class ScreenshotWorkerCommand extends Command
         }
 
         $once = (bool) $input->getOption('once');
-        if (!$this->waitForSchema($output, $once)) {
-            flock($lock, LOCK_UN);
-            fclose($lock);
-            return $once ? Command::FAILURE : Command::SUCCESS;
-        }
-        $this->heartbeat();
-
-        [$failed, $recovered] = $this->operationLock->synchronizedMaintenance(function (): array {
-            $jobs = $this->screenshotJobs();
-            $failed = $jobs->failRepeatedlyInterrupted();
-            $recovered = $jobs->recoverInterrupted();
-
-            return [$failed, $recovered];
-        });
-        if ($failed > 0) {
-            $output->writeln(sprintf('Marked %d repeatedly interrupted screenshot job(s) as failed.', $failed));
-        }
-        if ($recovered > 0) {
-            $output->writeln(sprintf('Requeued %d interrupted screenshot job(s).', $recovered));
-        }
-
         $sleepMicros = max(100000, (int) round((float) $input->getOption('sleep') * 1000000));
         $maxJobs = max(0, (int) $input->getOption('max-jobs'));
         $processed = 0;
+        $maintained = false;
+        $stopping = fn (): bool => $this->stop;
 
         try {
-            while (!$this->stop) {
-                $this->heartbeat();
-                $job = $this->queue->processNext();
+            $this->runtime->start(WorkerHeartbeatService::SCREENSHOT, $workerId, !$once);
+            while (!$this->stop && !$this->runtime->shouldRestart($output)) {
+                if (!$this->runtime->schemaReady($output)) {
+                    if ($once) return Command::FAILURE;
+                    if (!$this->runtime->idle(2_000_000, $stopping, $output)) break;
+                    continue;
+                }
+                if (!$maintained) {
+                    $this->recoverInterrupted($output);
+                    $maintained = true;
+                    continue;
+                }
+                $ready = true;
+                $job = $this->queue->processNext(function () use ($output, &$ready): bool {
+                    return $ready = !$this->stop && !$this->runtime->shouldRestart($output) && $this->runtime->schemaReady($output);
+                });
+                if (!$ready) continue;
                 if ($job !== null) {
                     $processed++;
                     $output->writeln(sprintf('%s %s', substr($job->getId(), 0, 8), $job->getStatus()));
@@ -103,7 +98,7 @@ final class ScreenshotWorkerCommand extends Command
                 if ($once) {
                     break;
                 }
-                usleep($sleepMicros);
+                if (!$this->runtime->idle($sleepMicros, $stopping, $output)) break;
             }
         } finally {
             flock($lock, LOCK_UN);
@@ -123,42 +118,18 @@ final class ScreenshotWorkerCommand extends Command
         return $repository;
     }
 
-    private function heartbeat(): void
+    private function recoverInterrupted(OutputInterface $output): void
     {
-        // Liveness reporting must never take the worker down; a failed
-        // heartbeat write is best-effort only.
-        try {
-            $this->heartbeats->touchIfDue(WorkerHeartbeatService::SCREENSHOT, workerId: $this->workerId);
-        } catch (\Throwable) {
-            // Ignore transient database contention.
+        [$failed, $recovered] = $this->operationLock->synchronizedMaintenance(function (): array {
+            $jobs = $this->screenshotJobs();
+
+            return [$jobs->failRepeatedlyInterrupted(), $jobs->recoverInterrupted()];
+        });
+        if ($failed > 0) {
+            $output->writeln(sprintf('Marked %d repeatedly interrupted screenshot job(s) as failed.', $failed));
         }
-    }
-
-    private function waitForSchema(OutputInterface $output, bool $once): bool
-    {
-        $reported = false;
-        while (!$this->stop) {
-            try {
-                $manager = $this->doctrine->getManagerForClass(ScreenshotJob::class);
-                if ($manager instanceof EntityManagerInterface
-                    && $manager->getConnection()->createSchemaManager()->tablesExist(['screenshot_job'])) {
-                    return true;
-                }
-            } catch (\Throwable) {
-                // The database can be briefly unavailable while DDEV starts.
-            }
-
-            if ($once) {
-                $output->writeln('<error>The screenshot queue schema is not available. Run app:db:init first.</error>');
-                return false;
-            }
-            if (!$reported) {
-                $output->writeln('Waiting for the screenshot queue schema...');
-                $reported = true;
-            }
-            usleep(500000);
+        if ($recovered > 0) {
+            $output->writeln(sprintf('Requeued %d interrupted screenshot job(s).', $recovered));
         }
-
-        return false;
     }
 }
