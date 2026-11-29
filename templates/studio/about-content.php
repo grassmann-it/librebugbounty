@@ -48,16 +48,25 @@
     <div class="studio-about-main">
       <section class="studio-about-release-notes" data-release-notes aria-labelledby="release-notes-title">
         <h3 id="release-notes-title"><?= $escape($t('Neu in {version}', ['version' => $app['version']])) ?></h3>
+        <p><?= $escape($t('Überarbeitete Oberfläche in Vorbereitung auf das 2.3.0-Release')) ?></p>
         <ul>
-          <li><strong><?= $escape($t('Cribrum: lokaler Klassifikator')) ?></strong><p><?= $escape($t('Der Schwerpunkt dieser Version: gespeicherte HTTP-Antworten und DOM-Inhalte mit versionierten Regeln einordnen und nachvollziehbare Hinweise anzeigen. Die Auswertung startet keine zusätzlichen Zielaufrufe; du entscheidest über den Befund.')) ?></p></li>
-          <li><strong><?= $escape($t('Mehrere Befunde pro Fall')) ?></strong><p><?= $escape($t('Prüfe Vorschläge als einzelne Claims. Beobachtung, Verdacht und Bestätigung bleiben in Review, Bestand, Statistik und Export unterscheidbar. Manuelle Entscheidungen und frühere Ergebnisse bleiben erhalten.')) ?></p></li>
-          <li><strong><?= $escape($t('Regeln und Diagnose im Blick')) ?></strong><p><?= $escape($t('Sieh aktive Regelpakete und Speichergrenzen in den Einstellungen. Vergleiche gespeicherte Ergebnisse mit der aktuellen lokalen Auswertung und klassifiziere vorhandene Beobachtungen neu, ohne manuelle Entscheidungen zu überschreiben.')) ?></p></li>
+          <li><strong><?= $escape($t('Navigation und Darstellung')) ?></strong><p><?= $escape($t('Das Dock führt zur Erfassung, zum Review und zum Export. Über die Befehlspalette findest du Fälle und Aktionen. Wähle System, Hell oder Dunkel.')) ?></p></li>
+          <li><strong><?= $escape($t('Erfassung fortsetzen')) ?></strong><p><?= $escape($t('Füge einzelne URLs oder Listen ein. Ausstehende Erfassungen bleiben im Browser gespeichert und frühere Sitzungen lassen sich fortsetzen oder zusammenführen.')) ?></p></li>
+          <li><strong><?= $escape($t('Belege prüfen und Fälle verwalten')) ?></strong><p><?= $escape($t('Im Review stehen Belege neben den Entscheidungen. Im Bestand kannst du Fälle über mehrere Seiten auswählen. Der Eingang zeigt offene Wiedervorlagen.')) ?></p></li>
         </ul>
       </section>
 
       <section class="studio-about-history" data-release-history aria-labelledby="release-history-title">
         <h3 id="release-history-title"><?= $escape($t('Versionsgeschichte')) ?></h3>
         <div class="studio-about-history-entries">
+          <article data-release-entry>
+            <h4>2.2.0 <span>Cribrum</span></h4>
+            <p><?= $escape($t('Cribrum ordnet gespeicherte Browser-Beobachtungen mit nachvollziehbaren Regeln ein. Mehrere Befunde pro Fall bleiben bis zum Export sichtbar. Review bietet mehr Platz für Bildbelege und speichert Entscheidungen im Hintergrund.')) ?></p>
+          </article>
+          <article data-release-entry>
+            <h4>2.1.0 <span>Moneta (Conatus)</span></h4>
+            <p><?= $escape($t('Interaktiver Review öffnet Chromium direkt in Studio. Screenshots und gespeicherte Browserdialoge dienen als Belege. Der Systemstatus zeigt Screenshot- und Prüf-Worker getrennt.')) ?></p>
+          </article>
           <article data-release-entry>
             <h4>2.0.0 <span>Moneta</span></h4>
             <p><?= $escape($t('Aus dem Prototyp wird ein vollständiger lokaler Arbeitsbereich: schneller Eingang, bildbasierter Review, Aktivitätsstatistik und konfigurierbare Exporte.')) ?></p>

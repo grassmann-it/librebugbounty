@@ -5,216 +5,44 @@ repository's tagged commits.
 
 ## 2.2.1 — Cribrum (unreleased)
 
-### Added
+Reworked UI in preparation for the 2.3.0 release.
 
-- Studio uses the Instrument theme with System, Light and Dark preferences,
-  a shared product bar and a keyboard command palette. The Review count is
-  based on cases with readable screenshots.
-- Intake validates multiline submissions, shows per-URL results and persists
-  pending saves in the browser. The batch API records idempotent submission
-  receipts. Paste-to-submit defaults to on and respects the saved preference.
-- Intake shows session progress and recent activity. Prior sessions can be
-  resumed or merged after confirmation. Studio sessions are retained for 30 days.
-- Review places the evidence and case side by side with a compact decision pad.
-  Claim choices stay visible and keyboard verdicts bring clipped claims into
-  view before saving. Preloading supports 0 to 50 upcoming cases.
-- Review keeps pending assessments, skips and local deferrals in a durable
-  browser outbox. Transaction receipts protect against duplicate writes.
-- The Findings inventory offers separate status columns in compact view,
-  Cribrum evidence links, row actions and selection across pages. Bulk actions
-  support deferral and local reclassification. The export picker accepts the
-  exact selection.
+- Studio has a refreshed layout, System, Light and Dark themes, a command
+  palette, and a dock for Add, Review, Inbox, Cases, Statistics and Export.
+  Review shows how many cases have readable screenshots.
+- Paste one URL or a list into Intake. A checklist flags duplicates and invalid
+  entries. Pending submissions survive a reload. Recent activity and session
+  progress make it easier to resume or merge earlier work.
+- Review puts evidence beside the case and its decision controls. Pending
+  verdicts, skips and deferrals can be retried after an interruption. The Inbox
+  brings together open workbasket reminders.
+- Findings shows evidence and status in each row. Select across pages to defer,
+  reclassify locally or export the selected cases.
 
-### Fixed
-
-- Changing an expected marker or PoC revision invalidates older assessment
-  evidence. Intake rejects edits when a field has changed since it was read.
-- Skipped cases move behind unseen cases. Back preserves the previous position.
-  A quick Offline action records a configurable follow-up date and keeps notes.
-- Inconclusive retests use an evidence-bound fix-review window. SQLite uses WAL,
-  recognizes write contention for retries and indexes the intake history.
-- Keyboard and focus improvements cover the clipboard, mobile selection,
-  evidence controls and shortcut settings. Current saved shortcuts survive an
-  individual shortcut becoming invalid.
+[Release notes](https://github.com/tfgrass/librebugbounty/blob/v2.2.1/.github/releases/v2.2.1.md)
 
 ## 2.2.0 — Cribrum (2026-11-23)
 
-Cribrum focuses on the local response classifier: explainable evidence, multiple
-findings per case and a shared interpretation from Review through report export.
-The redesigned Review makes room for the evidence and keeps decisions moving
-with preloaded cards and ordered background saves. Cribrum can still miss or
-misclassify signals; human review remains essential. Bug reports, sanitized
-examples, regex improvements and regression fixtures are welcome through the
-[contribution guide](docs/cribrum/contributing.md). Candidate detector packs
-require explicit selection and default to shadow evaluation.
+Cribrum brought local response classification into everyday review. It uses
+versioned rules to explain signals in stored HTTP responses and DOM evidence.
+Reviewers can distinguish observations, suspected findings and manual judgments
+and keep multiple findings on the same case.
 
-### Added
+- Findings retain their evidence, certainty and decision history across Review,
+  inventory filters, saved views, statistics and exports. Reports bind selected
+  evidence to the current PoC. Private HTTP artifacts are included by opt-in.
+- Review gives screenshots more space, adds a compact focus mode and preloads up
+  to five upcoming cases. Decisions save in order in the background and failed
+  saves leave the case open for recovery.
+- Cribrum engine 1.3.8 ships with the optional behavior-triage 1.5.2 candidate
+  pack. Candidate selection defaults to shadow evaluation. Local diagnostics
+  and reclassification help explain results while preserving manual decisions.
+- Missing screenshots can be requeued individually or from a filtered queue.
+  Intake keeps duplicate receipts and links to existing cases after reload.
+- Backups gained retention previews and storage auditing. PHP 8.4 joined PHP 8.3
+  support, and Symfony dependencies received security updates.
 
-- Up to five upcoming Review cards and screenshots preload without advancing the
-  server-side review history. Decisions save one at a time in the background,
-  preserving each case's selected findings. Failed writes leave cases open with
-  recovery feedback; atomic receipts prevent duplicate commits. Back, Skip and
-  Defer synchronize pending writes before changing the review trail.
-- Compact focus menu with configurable M/I/H shortcuts for menu, details and
-  controls, alongside F for focus mode. Image metadata joins zoom/fit at the
-  bottom right; review information opens beside the decision dock when space
-  allows. Half-width, phone and landscape layouts keep panels and tools apart.
-- Bounded, private HTTP/DOM observations from existing browser runs, hash-verified
-  artifacts and a deterministic local classifier with versioned declarative
-  rulepacks, evidence spans and rule explanations. SQLi/LFI/RFI are never
-  automatically confirmed. Classification preserves manual assessment and sends
-  no additional target requests during normal browser processing.
-- Explicitly selectable `behavior-triage` 1.5.2 candidate pack with registered
-  SQL, file-include, reflection and context/disclosure/WAF detectors. Evidence
-  distinguishes SQL errors from structural SQL suspicion, include diagnostics
-  from LFI/RFI suspicion, and reflection from XSS execution. Candidate selection
-  and activation are separate; installing the code activates no candidate pack
-  or inventory-wide reclassification.
-- Consolidated classifier engine 1.3.7 with source-bound query disclosure,
-  additional stack/runtime and backend-source observations, neutral diagnostic
-  catalogue context and additional WAF/challenge recognition.
-- Classifier engine 1.3.8 reads request values decoded from the URL path, adds a
-  bounded multi-line carrier for SQL statements a debug page echoes across
-  several lines, and reports one suspicion when a disclosed statement retains a
-  quoting-carrying request value verbatim and unescaped inside its own quoting.
-  Path values stay out of the core context needles and qualify only source-bound
-  carriers; the hint remains suspicion and creates no structural fact or SQLi
-  report component.
-- Per-detector evaluation coverage with stage outcomes and limits. Partial,
-  unavailable and failed evaluation remain visible; no-hit results alone do not
-  establish complete coverage or a pure-XSS case.
-- Multiple claims per case with immutable decision history, claim-aware Review,
-  inventory filters, statistics, saved views and report exports. Legacy cases and
-  reflected-XSS exports remain compatible.
-- Visible finding selection in normal and focus Review, shared by buttons,
-  keyboard and swipe. Selection retains each finding's certainty. Deselecting a
-  proposed finding records a case-specific rejection and queues its originating
-  rule for human review without disabling the rule. Saved evidence and decision
-  history remain available.
-- Shared Cribrum badges with certainty and evidence links across inventory,
-  workbasket, detail, Review and export preview. Filters and ordering select
-  additional findings, new review context, report kind and current/stale/missing
-  report projections consistently in the UI and corresponding CLIs.
-  Source-bound SQL-error and database-runtime causes remain visible separately
-  from generic error claims and do not establish SQL injection.
-- Versioned report projections with immutable, source- and PoC-bound evidence,
-  explicit component selection, mixed-case summaries and WAF review holds.
-  `app:report:refresh` previews or refreshes explicitly selected local cases
-  without classification, browser jobs or target requests. Public contributor
-  guides, rule cards, evidence schemas and report-handoff contracts document the
-  classifier and report-gen integration.
-- Observation diagnostics, active pack versions and storage policy in Settings
-  and Status. Local `app:cribrum:reclassify` supports finding selection and dry
-  runs, a creation-time `--since` window, preserves manual decisions and historical
-  results, and reuses artifacts.
-- Hash- and context-bound AI source-reading receipts with atomic expiring worker
-  reservations. Case details show open, pending, current or stale source review,
-  reviewer, time and outcome. Reading receipts do not change claims, manual
-  assessments, report eligibility or detector activation.
-- CLI-only `app:cribrum:classify` probes one explicitly supplied URL or evaluates
-  a local HTTP response offline, with JSON output and optional rule explanations.
-  Offline input also supports explicit candidate/shadow comparisons. It saves
-  no cases, observations or jobs.
-- Backup listing and explicit retention previews, observation-aware storage
-  auditing, permission preflight and update information separating release
-  comparison from installation provenance.
-- Configurable image-Review shortcuts and simultaneous page-navigation key
-  combinations, with consistent hints/help and input protection. Optional
-  paste-to-submit in Intake starts disabled and uses normal URL validation.
-- Automatic Cribrum coverage for every valid bounded browser response: queued
-  screenshots, technical rechecks and interactive saves retain observations with
-  non-HTML bodies and non-2xx status codes. A response reached before a screenshot
-  failure is classified and retained instead of being discarded with the image result.
-- Explicit single-case and filtered queue actions for missing images. A readable
-  image for the active PoC resolves the current task while historical missing
-  files remain traceable in the artifact audit.
-
-### Changed
-
-- Larger screenshot area in classic Review with collapsed queue/details by
-  default, a narrower domain column, more room for selected findings and the
-  decision keys on the right. Finding pills keep consistent vertical alignment.
-- Two screenshot workers and two recheck workers by default, with separate
-  screenshot browser lanes and matching health expectations.
-- The queued assessment endpoint skips full-page rendering; preview hydration
-  releases the session lock so speculative reads do not block saving.
-- PHP 8.4 compatibility and PHP 8.3/8.4 CI coverage; PHP 8.3 remains the minimum.
-- Reports distinguish observations, suspicion and manual confirmation. Private
-  HTTP artifacts require explicit report selection; default exports omit them.
-- Report eligibility requires current qualified evidence. Missing, stale or
-  shadow-only classification does not become a confirmed finding or a fresh
-  report basis; reflection alone does not establish XSS execution. Qualified
-  additions remain visible in combined reports with their original certainty.
-- A case remains open while any reported claim is unresolved. Old cases without
-  claims retain their existing behavior.
-
-### Fixed
-
-- Prevent repeated .NET stack-frame scans from stalling classification on large
-  ordinary response bodies, with regression coverage for long identifiers and
-  source-bound trace evidence.
-- Update compatible Symfony dependencies to patched releases, resolving the
-  security advisories reported by the release-time Composer audit. PHP 8.3
-  remains supported.
-- Recognize canonical native MySQL/MariaDB diagnostics serialized into isolated
-  alert source frames, and localized native Access expression diagnostics with
-  an adjacent ASP source location. Qualified unique request relationships add a
-  suspected SQL-injection hint in default/shadow mode. Source spans retain raw
-  serialization; these helpers add no typed SQL fact or SQLi report eligibility.
-- Recognize supported native PHP fatal diagnostics even when an abort leaves the
-  surrounding HTML open, and MySQL/mysqli result/resource type warnings with
-  source locations. Database-result runtime errors receive an explicit observed
-  error explanation; a boolean result alone does not establish SQL injection.
-- Add a separate core SQL-injection suspicion hint for complete Phalcon PHQL
-  parser diagnostics with a byte-length-checked query and one distinctive request
-  value at an unquoted `ORDER BY` operand. Raw markup, model namespaces and
-  query placeholders retain their source context. ORM parsing does not establish
-  a native database error or execution; no typed structural SQL facts or SQLi
-  report eligibility are added. Explicit active mode and candidate 1.5.2 stay
-  unchanged.
-- Add a narrow core SQL-injection suspicion hint for canonical native MySQL or
-  MariaDB diagnostics whose bounded `near '…' at line N` excerpt retains a long
-  exact suffix of one unambiguous request value. SQLSTATE is optional for the
-  canonical message; conflicting SQLSTATE/recognized error-code wrappers remain
-  excluded. Bounded 80-byte ellipsis fragments can carry a SQL-keyword prefix
-  after the retained suffix. Qualified near-fragment entities can be compared
-  after one local decoding while evidence retains original raw spans.
-  The hint preserves partial-input and missing-query uncertainty; it never
-  confirms SQLi or creates structural candidate facts or report eligibility.
-  Candidate 1.5.2, explicit active-mode detection and report policy remain unchanged.
-- Add a separate core suspicion fallback for qualified PDO SQLSTATE `HY000` /
-  general-error `20018` diagnostics with a complete disclosed query and an exact
-  long request value in an `IN` list from supported ordered append-array
-  inputs. The hint does not identify a database vendor, confirm SQLi or create
-  structural candidate facts or report eligibility.
-- Keep Intake's **Already exists** receipt and existing-case link visible in
-  global history after refresh/reload, without increasing personal progress.
-- Prevent an exact repeat paste of the current full Intake URL from appending a
-  second copy when paste-to-submit is disabled. It stays a manual input action;
-  URL bytes and exact-URL duplicate handling remain unchanged.
-- Recognize a bounded `DB ERR` diagnostic followed by a concrete SQL statement,
-  including multiline `SELECT` queries in HTTP 200 responses whose diagnostic
-  container is left unclosed.
-  The generic database diagnostic remains an observed error with unknown vendor;
-  the wrapper alone does not establish SQL-injection suspicion or confirmation.
-  Request echoes and documentation/code contexts remain excluded.
-- Qualify concrete SQL and runtime diagnostics in successful HTTP responses while
-  excluding documentation, translation catalogs and generic error/product text.
-  Observed database errors remain distinct from SQL-injection suspicion.
-- Keep SQL query disclosures tied to genuine statements and their response carrier:
-  ordinary `Select`/`From` prose, HTML attribute lookalikes and SQL supplied by
-  the request do not establish exposed internals. Server-generated queries in
-  hidden form fields and adjacent database diagnostics retain exact source spans.
-- Decode structured error fields without promoting neighboring JSON labels, and
-  align bounded JSON scans to UTF-8 character boundaries while retaining budget
-  and partial-coverage reporting.
-- Require a complete numeric Oracle error code before treating an `ORA-` match
-  as a SQL diagnostic; ordinary navigation text no longer produces this SQLi
-  false positive.
-- Generic case confirmation no longer silently adopts all classifier claims.
-- Review and case layouts keep the screenshot prominent, with scoped stylesheet
-  cache invalidation and separate evidence/history access.
-- Cover the observation-based HTTP fallback path in worker retest regressions.
+[Release notes](https://github.com/tfgrass/librebugbounty/blob/v2.2.0/.github/releases/v2.2.0.md)
 
 ## 2.1.1 — Moneta (Conatus) (2026-10-19)
 
@@ -298,56 +126,19 @@ require explicit selection and default to shadow evaluation.
 
 ## 2.1.0 — Moneta (Conatus) (2026-10-18)
 
-### Added
+Interactive Review brings a dedicated Chromium session into Studio via noVNC.
+Start the browser explicitly, use it fullscreen if needed, and save screenshots
+or retained native-dialog images as evidence for a manual decision.
 
-- Embedded noVNC streams the dedicated Playwright Chromium desktop inside LBB.
-  Review always offers **Review interactively**; without a readable image the
-  live-browser panel is primary, with an explicit Start button. Opening Review,
-  reloading, counters and preloads never start a browser. Stored readable images
-  retain the 2.0.3 viewer.
-- Interactive panels offer fullscreen with save/end controls still reachable,
-  an in-tab fallback when fullscreen permission is denied, and Escape to return.
-  Switching presentation never starts, replaces or takes over a browser session.
-- One interactive operator can reconnect or explicitly take over the same
-  finding without replacing its browser or extending its 20-minute expiry.
-  Another finding requires confirmed end-and-start. Database leases and gateway
-  generation fences revoke stale input/save/close requests; the four automated
-  screenshot lanes remain independent. Captured proof stays immutable and input
-  locked through takeover until save, cancel or expiry.
-- DDEV provides a dedicated interactive sidecar, same-origin WSS and a private
-  session-authorization callback, with loopback-only RFB/websockify and no
-  host-published worker ports. A separate gateway credential never reaches HTML.
-- Review can reopen an unresolved browser-protection capture in one fresh
-  Playwright/Chromium retry context with bounded manual input and a 20-minute
-  worker TTL. A non-destructive capture can be saved as another screenshot with
-  interactive provenance and tri-state initial/current challenge metadata. The
-  evidence remains manual and must still be selected explicitly as the assessment
-  basis before a decision is saved.
-- Interactive retry retains native dialog desktop evidence before dismissal,
-  preferring that image at save time even after navigation while keeping the
-  control frame live. Cached captures support persistence retries with input
-  locked after capture; dialog observation alone does not imply image capture
-  or challenge clearance.
-- Internal worker mutations use a shared service token across the web container,
-  base worker, four screenshot lanes and interactive sidecar, with a development-only DDEV value and
-  no host-published worker HTTP ports.
+- The 20-minute session can be reconnected to or handed over on the same case
+  while preserving the browser and captured evidence. Automated screenshot
+  workers continue independently.
+- Settings, System status and About have distinct entry points. System status
+  shows screenshot and recheck queues, worker signals and browser reachability.
+- Symfony HttpFoundation and YAML were updated to 7.4.21 for CVE-2026-108082
+  and CVE-2026-109413.
 
-### Changed
-
-- Header branding centers the app name beside the two-line release block. The
-  shared stylesheet uses a content-based cache key so normal reloads pick up CSS fixes.
-- Footer tools separate Settings from About and System status dialogs, with
-  direct-page fallbacks. About keeps profiles, release history and documentation
-  visible. Status puts recheck and screenshot work side by side: queue tiles,
-  separate worker/browser-service signal meters and visible per-worker diagnostics.
-  Current case errors remain distinct from historical job totals. Health is only
-  checked on explicit opening or refresh, without polling or starting browser work.
-
-### Security
-
-- Update `symfony/http-foundation` and `symfony/yaml` to 7.4.21, addressing
-  CVE-2026-108082 (HeaderUtils/Cache-Control regular-expression denial of service)
-  and CVE-2026-109413 (unbounded recursion in the YAML inline lexer).
+[Release notes](https://github.com/tfgrass/librebugbounty/blob/v2.1.0/.github/releases/v2.1.0.md)
 
 ## 2.0.3 — Moneta (2026-10-12)
 

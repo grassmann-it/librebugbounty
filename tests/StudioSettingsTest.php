@@ -164,7 +164,14 @@ final class StudioSettingsTest extends DatabaseTestCase
         self::assertStringContainsString('v'.AppInfo::VERSION, $release);
         self::assertStringContainsString(AppInfo::RELEASE_NAME, $release);
         self::assertSame(3, $xpath->query('//*[@data-release-notes]/ul/li')->length);
-        self::assertSame(3, $xpath->query('//*[@data-release-history]//*[@data-release-entry]')->length);
+        self::assertSame(
+            $locale === 'en' ? 'Reworked UI in preparation for the 2.3.0 release' : 'Überarbeitete Oberfläche in Vorbereitung auf das 2.3.0-Release',
+            $xpath->evaluate('normalize-space(//*[@data-release-notes]/p)'),
+        );
+        $history = $xpath->query('//*[@data-release-history]//*[@data-release-entry]/h4');
+        self::assertSame(5, $history->length);
+        self::assertSame('2.2.0 Cribrum', trim($history->item(0)->textContent));
+        self::assertSame('2.1.0 Moneta (Conatus)', trim($history->item(1)->textContent));
         foreach ([AppInfo::HOMEPAGE, AppInfo::FLICKR_URL, AppInfo::OPENBUGBOUNTY_URL, AppInfo::REPOSITORY] as $href) {
             self::assertSame(1, $xpath->query('//*[@id="about"]//a[@href="'.$href.'" and @target="_blank" and contains(@rel,"noopener")]')->length);
         }

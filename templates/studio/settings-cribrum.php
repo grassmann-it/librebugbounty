@@ -1,6 +1,5 @@
 <details class="studio-settings-disclosure">
   <summary id="settings-cribrum-title"><?= $escape($t('Cribrum-Klassifikator')) ?></summary>
-  <p class="studio-settings-field-hint"><?= $escape($t('Schwerpunkt von {version} „{release}“: nachvollziehbare Befundhinweise aus gespeicherten Browser-Beobachtungen.', ['version' => \App\AppInfo::VERSION, 'release' => \App\AppInfo::RELEASE_NAME])) ?> <a href="/about#release-notes-title"><?= $escape($t('Neu in {version}', ['version' => \App\AppInfo::VERSION])) ?> →</a></p>
   <p class="studio-settings-field-hint"><?= $escape($t('Lokale, versionierte Klassifikation der gespeicherten Browser-Observations. Vorschläge ersetzen keine manuelle Bewertung; private Pakete liegen unter {directory}.', ['directory' => $cribrum['privateDirectory']])) ?></p>
   <p class="studio-settings-field-hint"><a href="/settings/cribrum/rule-review"><?= $escape($t('Regelprüfliste öffnen')) ?> →</a> <?= $escape($t('Im Review abgewählte Vorschläge mit ihren auslösenden Regeln prüfen.')) ?></p>
   <dl class="studio-health-metrics">
