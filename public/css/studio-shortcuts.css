@@ -12,10 +12,7 @@
 .studio-shortcut-dialog h2 { margin: 0; }
 .studio-shortcut-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; margin: 10px 0; }
 .studio-shortcut-dialog dd { margin: 0; }
-.studio-workspace-link > kbd { font-size: 10px; color: var(--studio-muted); }
-.studio-workspace-nav:has([data-shortcut-help]) { padding-inline: 204px; }
 [data-shortcut-help] { cursor: pointer; background: transparent; color: inherit; border: 0; }
-@media (max-width: 1120px) { .studio-workspace-link > kbd { display: none; } }
 @media (max-width: 420px) {
   .studio-shortcut-row > div { flex-wrap: wrap; }
   .studio-shortcut-row input { flex-basis: 100%; }

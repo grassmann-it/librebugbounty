@@ -72,6 +72,30 @@ final class StudioFindingTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public function testProductTabsPreserveCaseReturnLinksAndWorkbasketContext(): void
+    {
+        $finding = $this->finding('workspace-tabs');
+        $path = '/findings/'.$finding->getId();
+        foreach ([
+            '/review?kind=changed&images=all&after='.$finding->getId(),
+            '/findings?view=workbasket&reminder=open&page=2',
+        ] as $returnTo) {
+            $response = $this->request($path.'?'.http_build_query(['return_to' => $returnTo]));
+            self::assertSame(200, $response->getStatusCode());
+            $xpath = $this->xpath($response->getContent());
+            self::assertSame('nav.review', $xpath->evaluate('string(//nav[@class="studio-workspace-nav"]/a[@aria-current]/@data-shortcut-action)'));
+            $back = $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)');
+            self::assertStringStartsWith(strtok($returnTo, '?').'?', $back);
+            self::assertStringContainsString(str_starts_with($returnTo, '/review') ? 'kind=changed' : 'view=workbasket', $back);
+            self::assertSame(1, $xpath->query('//nav[@data-workspace-tabs]/a[@href="'.$back.'"]')->length);
+            if (str_starts_with($returnTo, '/findings')) {
+                self::assertSame($back, $xpath->evaluate('string(//nav[@data-workspace-tabs]/a[@aria-current]/@href)'));
+                self::assertSame($back, $xpath->evaluate('string(//nav[@data-workspace-tabs]/a[@data-shortcut-action="nav.inventory"]/@href)'));
+                self::assertStringContainsString('page=2', $back);
+            }
+        }
+    }
+
     public function testInvalidComparisonLinksBackToTheSameCaseWithoutInvalidParameters(): void
     {
         $finding = $this->finding('invalid-comparison');

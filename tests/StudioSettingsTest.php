@@ -61,7 +61,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame(0, $xpath->query('//*[@data-health-kind or @data-about-release or @data-documentation-links]')->length);
             self::assertSame(1, $xpath->query('//*[@data-restrictions]')->length);
             self::assertSame(0, $xpath->query('//a[starts-with(@href,"/legacy")]')->length);
-            self::assertSame(1, $xpath->query('//a[@href="/settings" and @aria-current="page" and contains(concat(" ", normalize-space(@class), " "), " studio-settings-link-active ")]')->length);
+            self::assertSame(1, $xpath->query('//a[@href="/settings" and @aria-current="page" and @data-shortcut-action="nav.settings"]')->length);
         }
         self::assertSame($before, $this->rows());
     }

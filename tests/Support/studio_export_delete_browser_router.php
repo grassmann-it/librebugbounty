@@ -153,7 +153,7 @@ if ($delete) {
 }
 $public = realpath(dirname(__DIR__, 2).'/public');
 $file = realpath($public.'/'.$path);
-if ($method === 'GET' && preg_match('~^/(?:css|js)/[a-zA-Z0-9._-]+$~D', $path) && $file !== false && str_starts_with($file, $public.'/') && is_file($file)) {
+if ($method === 'GET' && preg_match('~^/(?:css|js|fonts)/[a-zA-Z0-9._-]+$~D', $path) && $file !== false && str_starts_with($file, $public.'/') && is_file($file)) {
     return false;
 }
 if (!$read && !$delete) {

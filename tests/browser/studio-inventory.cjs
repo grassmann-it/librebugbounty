@@ -271,11 +271,14 @@ async function main() {
     await page.locator('#intake-form [name="payload"]').fill(draft.payload);
     await page.locator('#intake-form [name="annotate"]').fill(draft.notes);
     const storedDraft = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('librebugbounty.intake.v1') || 'null')?.draft);
-    assert.deepEqual(await storedDraft(), draft, 'Input events must persist the complete intake draft before navigation');
-    await page.locator('.studio-workspace-nav a[href="/findings"]').click();
-    assert.deepEqual(await storedDraft(), draft, 'Inventory navigation must retain the tab-local intake draft');
+    const beforeNavigation = await storedDraft();
+    const { url, payload, notes } = beforeNavigation;
+    assert.deepEqual({ url, payload, notes }, draft, 'Input events must persist the edited values before navigation');
+    await page.locator('.studio-workspace-nav [data-shortcut-action="nav.review"]').click();
+    await page.locator('[data-workspace-tabs] a[href="/findings"]').click();
+    assert.deepEqual(await storedDraft(), beforeNavigation, 'Inventory navigation must retain the tab-local intake draft');
     await page.locator('.studio-workspace-nav a[href="/"]').click();
-    assert.deepEqual(await storedDraft(), draft, 'Returning to intake must not overwrite the stored draft');
+    assert.deepEqual(await storedDraft(), beforeNavigation, 'Returning to intake must not overwrite the stored draft');
     await page.waitForFunction((expected) => {
       const form = document.querySelector('#intake-form');
       return form?.elements.url.value === expected.url

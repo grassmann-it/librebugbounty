@@ -3,16 +3,26 @@
   window.lbbUtilitiesMounted = true;
   let dialog, body, heading, footer, opener, request, kind, sequence = 0;
   const warningKey = 'lbb.utility.lastStatusWarning';
+  const root = document.documentElement;
   const updateBadge = warning => {
-    document.querySelectorAll('[data-utility-open="status"]').forEach(link => {
-      link.querySelector('[data-utility-warning-dot]').hidden = !warning;
-      const label = warning ? link.closest('.studio-utility-nav').dataset.utilityLabelWarning : link.dataset.utilityOriginalLabel || link.getAttribute('aria-label');
-      link.dataset.utilityOriginalLabel ||= link.getAttribute('aria-label');
-      link.setAttribute('aria-label', label); link.title = label;
-    });
+    root.dataset.serviceStatus = warning ? 'warning' : 'ok';
+    try { sessionStorage.setItem(warningKey, String(warning)); } catch (_) {}
   };
-  try { updateBadge(sessionStorage.getItem(warningKey) === 'true'); } catch (_) {}
-  const labels = () => opener.closest('.studio-utility-nav').dataset;
+  const restoreBadge = () => {
+    try {
+      const warning = sessionStorage.getItem(warningKey);
+      if (warning !== null) root.dataset.serviceStatus = warning === 'true' ? 'warning' : 'ok';
+    } catch (_) {}
+  };
+  if (root.dataset.serviceStatus) updateBadge(root.dataset.serviceStatus === 'warning');
+  else restoreBadge();
+  window.addEventListener('pageshow', event => { if (event.persisted) restoreBadge(); });
+  const labels = () => document.querySelector('.lbb-utility-tools').dataset;
+  const tabs = document.querySelector('[data-workspace-tabs]');
+  const activeTab = tabs?.querySelector('[aria-current]');
+  if (activeTab) {
+    tabs.scrollLeft = Math.max(0, activeTab.getBoundingClientRect().right - tabs.getBoundingClientRect().right);
+  }
   const close = () => {
     ++sequence; request?.abort(); request = null;
     if (dialog?.open) dialog.close();
@@ -75,10 +85,7 @@
       content.querySelectorAll('script').forEach(script => script.remove());
       body.replaceChildren(document.importNode(content, true));
       if (content.dataset.utilityTitle) heading.textContent = content.dataset.utilityTitle;
-      if (kind === 'status') {
-        const warning = content.dataset.utilityWarning === 'true';
-        updateBadge(warning); try { sessionStorage.setItem(warningKey, String(warning)); } catch (_) {}
-      }
+      if (kind === 'status') updateBadge(content.dataset.utilityWarning === 'true');
     } catch (error) {
       if (version === sequence && dialog.open) body.textContent = labels().utilityLabelError;
     } finally {
@@ -91,7 +98,7 @@
     if (!['about', 'status'].includes(link.dataset.utilityOpen) || typeof HTMLDialogElement === 'undefined' || !HTMLDialogElement.prototype.showModal) return;
     event.preventDefault(); opener = link; kind = link.dataset.utilityOpen;
     if (!dialog) create();
-    heading.textContent = link.dataset.utilityOriginalLabel || link.getAttribute('aria-label');
+    heading.textContent = link.dataset.utilityTitle || link.getAttribute('aria-label');
     dialog.querySelector('[data-utility-close]').textContent = labels().utilityLabelClose;
     footer.replaceChildren();
     const fallback = document.createElement('a'); fallback.href = '/' + kind; fallback.textContent = labels().utilityLabelFallback;

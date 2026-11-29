@@ -238,7 +238,7 @@ final class SettingsController
         ];
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $locale = $this->i18n->locale();
-        $languageReturnPath = $request->getPathInfo();
+        $languageReturnPath = $request->getRequestUri();
         $t = fn (string $key, array $parameters = []): string => $this->i18n->trans($key, $parameters);
         $formatTime = fn (?\DateTimeInterface $at, bool $withSeconds = false): string => $this->i18n->formatDateTime($at, $withSeconds);
         $formatNumber = fn (int|float $value, int $decimals = 0): string => $this->i18n->formatNumber($value, $decimals);

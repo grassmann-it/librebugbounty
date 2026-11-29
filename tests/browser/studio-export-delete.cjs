@@ -147,8 +147,8 @@ async function main() {
       return {
         documentWidth: document.documentElement.scrollWidth,
         mainWidth: main.scrollWidth, mainClient: main.clientWidth,
-        items: [...document.querySelectorAll('.studio-workspace-link')].map((node) => ({ ...rect(node), label: node.textContent.trim(), text: rect(node.querySelector('span')) })),
-        settings: rect(document.querySelector('.studio-settings-link')),
+        items: [...document.querySelectorAll('.studio-workspace-nav a')].map((node) => ({ ...rect(node), label: node.textContent.trim(), text: rect(node.querySelector('span')) })),
+        settings: rect(document.querySelector('[data-shortcut-action="nav.settings"]')),
       };
     });
     assert.ok(dimensions.documentWidth <= width + 1, `${width}px: document overflow ${dimensions.documentWidth}`);
@@ -240,10 +240,10 @@ async function main() {
     assert.equal(selection.searchParams.get('assessment'), 'confirmed');
     assert.equal(selection.searchParams.get('domain'), 'uncontacted.localhost');
     assert.equal(selection.searchParams.get('exact_domain'), '1');
-    assert.equal(await page.locator('.studio-workspace-nav a[href^="/export"]').getAttribute('href'), selection.pathname + selection.search);
+    assert.equal(await page.locator('[data-shortcut-action="nav.export"]:visible').getAttribute('href'), selection.pathname + selection.search);
     await page.locator('[data-export-selection]').click();
     await counts(3, 1);
-    mark('Inventory selection and footer carry all selected filters to export without pagination');
+    mark('Inventory selection and header action carry all selected filters to export without pagination');
 
     await getExport('profile=state');
     await page.locator('#export-filters [name="q"]').fill('Literal');
@@ -360,8 +360,8 @@ async function main() {
     await open.click();
     await page.setViewportSize({ width: 375, height: 844 });
     await geometry(375);
-    assert.equal(await page.locator('.studio-workspace-link').count(), 6);
-    await snapshot('detail-six-links-375.png');
+    assert.equal(await page.locator('.studio-workspace-nav a').count(), 3);
+    await snapshot('detail-workspace-links-375.png');
     await page.locator('[data-studio-delete-section] summary').click();
     const form = page.locator('[data-studio-delete]');
     const confirmation = form.locator('[name="confirm_delete"]');
@@ -372,7 +372,7 @@ async function main() {
     assert.deepEqual(postRequests, []);
     assert.deepEqual((await fixture()).snapshot, initial.snapshot);
     await snapshot('delete-unconfirmed-375.png');
-    mark('Six-link detail navigation fits at 375px and native required confirmation blocks accidental deletion');
+    mark('Four product groups fit at 375px and native required confirmation blocks accidental deletion');
 
     const deletePath = base + '/findings/' + f['delete-js'].id + '/delete';
     const token = await form.locator('[name="_token"]').inputValue();

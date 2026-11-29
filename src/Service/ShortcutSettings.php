@@ -5,6 +5,8 @@ namespace App\Service;
 /** One binding vocabulary for validation, hints and keyboard dispatch. */
 final class ShortcutSettings
 {
+    public const PALETTE_SHORTCUT = 'Ctrl+K';
+
     public const DEFAULTS = [
         'review.fixed' => 'ArrowLeft',
         'review.confirmed' => 'ArrowRight',
@@ -15,11 +17,12 @@ final class ShortcutSettings
         'review.menu' => 'M',
         'review.details' => 'I',
         'review.controls' => 'H',
-        'nav.intake' => '',
-        'nav.review' => '',
+        'nav.intake' => 'Alt+Shift+1',
+        'nav.review' => 'Alt+Shift+2',
         'nav.inventory' => '',
         'nav.statistics' => '',
         'nav.export' => '',
+        'nav.status' => 'Alt+Shift+4',
         'nav.settings' => '',
     ];
 
@@ -33,15 +36,19 @@ final class ShortcutSettings
         'review.menu' => 'Fokus-Menü',
         'review.details' => 'Angaben & Optionen ein-/ausblenden',
         'review.controls' => 'Bedienelemente ein-/ausblenden',
-        'nav.intake' => 'Eingang',
-        'nav.review' => 'Bewerten',
+        'nav.intake' => 'Erfassen',
+        'nav.review' => 'Prüfen',
         'nav.inventory' => 'Bestand',
         'nav.statistics' => 'Statistiken',
         'nav.export' => 'Export',
+        'nav.status' => 'Status',
         'nav.settings' => 'Einstellungen',
     ];
 
-    private const ADDED_DEFAULTS = ['review.menu', 'review.details', 'review.controls'];
+    private const ADDED_DEFAULTS = [
+        'review.menu', 'review.details', 'review.controls',
+        'nav.intake', 'nav.review', 'nav.ai', 'nav.status',
+    ];
 
     public function __construct(private readonly SettingsService $settings)
     {
@@ -52,6 +59,8 @@ final class ShortcutSettings
     {
         try {
             $stored = json_decode($this->settings->getString('ui.shortcuts', '{}'), true, 16, JSON_THROW_ON_ERROR);
+            // Older settings forms saved empty bindings for all navigation
+            // actions. Keep those explicit choices and any custom bindings.
             return self::validate($stored);
         } catch (\InvalidArgumentException|\JsonException) {
             return self::DEFAULTS;
@@ -73,8 +82,7 @@ final class ShortcutSettings
         $used = [];
         foreach ($bindings as $action => $default) {
             $value = $provided[$action] ?? $default;
-            // Older saved maps may already use M/I/H. Keep those custom keys
-            // and leave the new action unassigned; explicit collisions fail.
+            // A newly introduced default yields to a saved binding.
             if (!array_key_exists($action, $provided) && in_array($action, self::ADDED_DEFAULTS, true)
                 && in_array($default, $provided, true)) {
                 $value = '';
@@ -110,6 +118,9 @@ final class ShortcutSettings
         // AltGr is text entry on many keyboards, never a workspace command.
         if (in_array('Ctrl', $modifiers, true) && in_array('Alt', $modifiers, true)) {
             throw new \InvalidArgumentException('Ctrl+Alt ist für AltGr-Texteingaben reserviert.');
+        }
+        if ($binding === self::PALETTE_SHORTCUT) {
+            throw new \InvalidArgumentException('Diese Tastenkombination ist für die Befehlspalette reserviert.');
         }
         if (in_array('Ctrl', $modifiers, true) || in_array('Meta', $modifiers, true)) {
             if (!in_array('Shift', $modifiers, true) || in_array($key, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'], true)) {

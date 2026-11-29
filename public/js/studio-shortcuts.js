@@ -52,10 +52,14 @@
     if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]') || protectedTarget(event.target) || window.getSelection()?.toString()) return;
     const action = Object.keys(bindings).find(action => action.startsWith('nav.') && bindings[action] && bindings[action] === fromEvent(event));
     if (!action) return;
-    const link = document.querySelector(`[data-shortcut-action="${action}"]`);
+    const selector = `[data-shortcut-action="${action}"]`;
+    const fallback = document.querySelector('[data-shortcut-links]')?.content.querySelector(selector);
+    const link = document.querySelector(selector) || fallback;
     if (!link) return;
     event.preventDefault();
-    if (!event.repeat && !document.querySelector('[data-review-submitting="true"]')) link.click();
+    if (event.repeat || document.querySelector('[data-review-submitting="true"]')) return;
+    if (link === fallback) window.location.assign(link.getAttribute('href'));
+    else link.click();
   });
   const setup = () => {
     refresh();

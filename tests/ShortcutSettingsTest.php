@@ -73,6 +73,8 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         yield 'duplicate display keys' => [['review.menu' => 'I', 'review.details' => 'I']];
         yield 'context collision' => [['review.fixed' => 'Alt+Shift+B', 'nav.inventory' => 'Alt+Shift+B']];
         yield 'browser paste' => [['review.fixed' => 'Ctrl+V']];
+        yield 'reserved palette' => [['nav.status' => ShortcutSettings::PALETTE_SHORTCUT]];
+        yield 'explicit product collision' => [['nav.status' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
         yield 'browser tab' => [['nav.inventory' => 'Ctrl+Shift+T']];
         yield 'browser responsive design' => [['nav.inventory' => 'Ctrl+Shift+M']];
         yield 'macOS Command+Down' => [['review.back' => 'Meta+ArrowDown']];
@@ -136,6 +138,20 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame('M', $uncontested['review.menu']);
         self::assertSame('I', $uncontested['review.details']);
         self::assertSame('H', $uncontested['review.controls']);
+    }
+
+    public function testProductDefaultsAndExistingShortcutSettingsRemainCompatible(): void
+    {
+        $groups = ['nav.intake' => 'Alt+Shift+1', 'nav.review' => 'Alt+Shift+2', 'nav.status' => 'Alt+Shift+4'];
+        self::assertSame($groups, array_intersect_key(ShortcutSettings::validate([]), $groups));
+        self::assertSame(ShortcutSettings::DEFAULTS, ShortcutSettings::validate(ShortcutSettings::DEFAULTS));
+
+        $legacy = ['nav.intake' => '', 'nav.inventory' => 'Alt+Shift+2', 'nav.export' => 'Alt+Shift+4'];
+        $bindings = ShortcutSettings::validate($legacy);
+        self::assertSame($legacy, array_intersect_key($bindings, $legacy));
+        self::assertSame('', $bindings['nav.review']);
+        self::assertSame('', $bindings['nav.status']);
+        self::assertSame($bindings, ShortcutSettings::validate($bindings));
     }
 
     private function token(): string

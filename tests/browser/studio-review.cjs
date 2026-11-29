@@ -208,7 +208,7 @@ async function main() {
         await nav.waitFor();
         await nav.scrollIntoViewIfNeeded();
         assert.equal(await nav.locator('a[href="/review"]').count(), 1);
-        assert.equal(await nav.locator('a[href="/settings"]').count(), 1);
+        assert.equal(await page.locator('.lbb-utility-tools a[href="/settings"]').count(), 1);
         assert.equal(await nav.locator('a[href^="/legacy"]').count(), 0);
         const geometry = await nav.evaluate((node) => {
           const rect = (target) => {
@@ -216,9 +216,9 @@ async function main() {
             return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
           };
           return { document: document.documentElement.scrollWidth, nav: rect(node),
-            links: [...node.querySelectorAll('.studio-workspace-link')].map(rect),
-            labels: [...node.querySelectorAll('.studio-workspace-link span')].map(rect),
-            settings: rect(node.querySelector('.studio-settings-link')) };
+            links: [...node.querySelectorAll('a')].map(rect),
+            labels: [...node.querySelectorAll('a > span')].map(rect),
+            settings: rect(document.querySelector('[data-shortcut-action="nav.settings"]')) };
         });
         assert.ok(geometry.document <= width, `${width} ${route}: shared navigation leaves document overflow`);
         assert.ok(geometry.nav.top >= 0 && geometry.nav.bottom <= (width === 375 ? 844 : 1000) + 1, `${width} ${route}: navigation is not visible`);
@@ -237,7 +237,7 @@ async function main() {
           `${width} ${route}: settings overlaps the final workspace link or clips`);
         if (route.startsWith('/findings/')) {
           assert.equal(await page.locator('.studio-detail-back').getAttribute('href'), '/review');
-          assert.equal(await nav.locator('.studio-detail-context').count(), 1);
+          assert.equal(await nav.locator('[data-shortcut-action="nav.review"][aria-current]').count(), 1);
         }
         await saveScreenshot(`studio-review-nav-${width}-${route === '/' ? 'intake' : route.startsWith('/findings/') ? 'detail' : route.slice(1)}.png`);
       }
@@ -255,7 +255,7 @@ async function main() {
     assert.equal(Number(await page.locator('[data-review-count="ready"]').textContent()), f._expect.ready);
     assert.equal(Number(await page.locator('[data-review-count="missing"]').textContent()), f._expect.missing);
     assert.equal(await page.evaluate(() => window.__reviewFixtureExecuted), undefined);
-    assert.equal(await page.locator('.studio-workspace-nav a[href="/review"][aria-current="page"]').count(), 1);
+    assert.equal(await page.locator('.studio-workspace-nav [data-shortcut-action="nav.review"][aria-current="true"]').count(), 1);
     assert.equal(await page.locator('[data-review-fixed]').getAttribute('value'), 'fixed');
     assert.equal(await page.locator('[data-review-confirm]').getAttribute('value'), 'confirmed');
     assert.equal(await page.locator('[data-review-fixed] span').innerText(), 'Behoben');

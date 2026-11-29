@@ -103,10 +103,6 @@ button.review-alert-chip { cursor: pointer; }
 
 [data-review-focus-mode="true"] .review-navigation > summary { display: block; padding: 9px 12px; font-size: 11px; color: var(--studio-text); text-align: left; list-style: none; }
 [data-review-focus-mode="true"] .review-navigation > summary::before { content: '☰ '; }
-[data-review-focus-mode="true"] .studio-workspace-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); position: static; gap: 4px; padding: 8px; height: auto; min-height: 0; border: 0; background: transparent; }
-[data-review-focus-mode="true"] .studio-workspace-link { min-width: 0; padding: 7px; gap: 4px; font-size: 10px; border-radius: 6px; }
-[data-review-focus-mode="true"] .studio-workspace-link svg { width: 18px; height: 18px; }
-[data-review-focus-mode="true"] .studio-settings-link { position: static; width: auto; height: 42px; padding: 8px; }
 [data-review-focus-mode="true"] .studio-header { position: static; min-height: 0; padding: 8px 12px; gap: 8px; border: 0; background: none; }
 [data-review-focus-mode="true"] .studio-brand-mark, [data-review-focus-mode="true"] .studio-brand-tag,
 [data-review-focus-mode="true"] .studio-header-link { display: none; }

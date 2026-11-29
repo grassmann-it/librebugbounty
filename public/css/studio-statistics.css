@@ -227,7 +227,5 @@ a.stat-history-item:hover { border-color: #627b9b; background: #263348; }
   .stat-heatmap-wrap { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #53657e #202835; padding-bottom: 8px; }
   .stat-heatmap-svg { min-width: 650px; min-height: 108px; }
   .stat-heatmap-scroll-hint { display: block; margin-top: 8px; }
-  [data-statistics] .studio-workspace-nav { gap: 3px; padding-right: 38px; }
-  [data-statistics] .studio-workspace-link { flex: 1; min-width: 0; padding-inline: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .stat-donut-segment { transition: none; } }

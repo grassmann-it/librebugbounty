@@ -66,7 +66,7 @@ final class ObservationDiagnosticsTest extends DatabaseTestCase
         @$document->loadHTML($response->getContent());
         $xpath = new \DOMXPath($document);
         self::assertSame('width=device-width, initial-scale=1', $xpath->evaluate('string(/html/head/meta[@name="viewport"]/@content)'));
-        self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]/a[@href="/findings"]')->length);
+        self::assertSame(1, $xpath->query('//nav[@data-workspace-tabs]/a[@href="/findings"]')->length);
         $other = (new Finding())->setTitle('Diagnostics fixture')->setType('xss')->setDomain($observation->getFinding()->getDomain())->setUrl('https://other.test/')->setPocUrl('https://other.test/', 1);
         $this->entityManager->persist($other);
         $this->entityManager->flush();

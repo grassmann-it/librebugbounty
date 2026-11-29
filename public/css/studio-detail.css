@@ -167,8 +167,6 @@
   .studio-record-data { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .studio-record-data dd { margin-bottom: 6px; }
   .studio-detail-feedback { padding-inline: 20px; }
-  .studio-workspace-nav { gap: 0; justify-content: flex-start; padding-left: 9px; }
-  .studio-workspace-link { min-width: 82px; padding-inline: 8px; }
 }
 
 @media (max-width: 479px) {
@@ -181,8 +179,6 @@
   .studio-case-subtitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .studio-evidence-workspace, .studio-inspector-section { padding-inline: 17px; }
   .studio-detail-sections { padding-inline: 17px; }
-  .studio-workspace-link { min-width: 76px; }
-  .studio-settings-link { right: 10px; }
   .studio-header .studio-header-link { font-size: 10px; }
 }
 

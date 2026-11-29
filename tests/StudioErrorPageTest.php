@@ -35,7 +35,7 @@ final class StudioErrorPageTest extends DatabaseTestCase
                 $xpath = $this->xpath($response);
                 self::assertSame($locale, $xpath->evaluate('string(/html/@lang)'));
                 self::assertSame('width=device-width, initial-scale=1', $xpath->evaluate('string(//meta[@name="viewport"]/@content)'));
-                self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]//a[@href="/findings"]')->length);
+                self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]/a[@href="/review"]')->length);
                 self::assertSame(2, $xpath->query('//nav[@data-language-switcher]/a')->length);
                 self::assertSame($reason, $xpath->evaluate('string(//main/p)'));
                 self::assertSame($label, $xpath->evaluate('string(//main/a[@href="'.$back.'"])'));

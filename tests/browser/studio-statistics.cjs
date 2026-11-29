@@ -121,7 +121,7 @@ async function main() {
     assert.deepEqual(data.history.items.map((row) => row.count), [1, 1, 1]);
     assert.equal(data.period.timezone, 'Europe/Berlin');
     assert.equal(await page.evaluate(() => window.__statisticsFixtureExecuted), undefined);
-    assert.equal(await page.locator('.studio-workspace-nav a[href="/statistics"][aria-current="page"]').count(), 1);
+    assert.equal(await page.locator('[data-workspace-tabs] a[href="/statistics"][aria-current="page"]').count(), 1);
     assert.equal(await page.locator('[data-activity-chart]').count(), 1, 'All activity shares one SVG plot');
     assert.equal(await page.locator('[data-chart-crosshair]').count(), 1, 'The shared chart has one inspection crosshair');
     assert.equal(await page.locator('[data-series-toggle]').count(), 3);
@@ -156,7 +156,7 @@ async function main() {
       assert.ok(geometry.height <= height, `${width}: fixed dashboard leaves stray document overflow (${geometry.height})`);
       for (const card of geometry.cards) assert.ok(card.left >= 0 && card.right <= width + 1, `${width}: metric outside viewport`);
       for (const plot of geometry.plots) assert.ok(plot.left >= 0 && plot.right <= width + 1, `${width}: metric plot outside viewport`);
-      for (const selector of ['#statistics-filters', '[data-activity-chart]', '.studio-workspace-nav a[href="/statistics"]']) {
+      for (const selector of ['#statistics-filters', '[data-activity-chart]', '[data-workspace-tabs] a[href="/statistics"]']) {
         const locator = page.locator(selector).first();
         await locator.scrollIntoViewIfNeeded();
         const box = await locator.boundingBox();
@@ -336,7 +336,8 @@ async function main() {
     assert.equal(Number(await page.locator('[data-total-filtered]').getAttribute('data-total-filtered')), f._expect.octoberReported);
     assert.equal(ids.length, Math.min(10, f._expect.octoberReported));
     assert.ok(ids.every((id) => f._expect.octoberReportedIds.includes(id)), 'Metric list must show only its counted findings');
-    await page.locator('.studio-workspace-nav a[href="/statistics"]').click();
+    await page.locator('.studio-workspace-nav a[href="/status"]').click();
+    await page.locator('[data-workspace-tabs] a[href="/statistics"]').click();
     assert.equal(new URL(page.url()).pathname, '/statistics');
     mark('Metric, daily-chart and TLD case drilldowns have exact list counts and retain archived activity');
 
@@ -349,7 +350,8 @@ async function main() {
     assert.equal(new URL(page.url()).searchParams.has('from'), false);
     assert.equal(new URL(page.url()).searchParams.has('to'), false);
     assert.equal(Number(await page.locator('[data-total-filtered]').getAttribute('data-total-filtered')), f._expect.historicalContacts);
-    await page.locator('.studio-workspace-nav a[href="/statistics"]').click();
+    await page.locator('.studio-workspace-nav a[href="/status"]').click();
+    await page.locator('[data-workspace-tabs] a[href="/statistics"]').click();
     await page.locator('[data-history-timeline]').click();
     assert.equal(new URL(page.url()).pathname, '/statistics');
     assert.equal((await payload()).period.kind, 'all');
@@ -370,7 +372,8 @@ async function main() {
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, historyReturn);
     assert.equal(new URL(page.url()).searchParams.get('legacy_review'), 'confirmed_fixed');
     assert.equal(await page.locator('#finding-filters [name="legacy_review"]').inputValue(), 'confirmed_fixed');
-    await page.locator('.studio-workspace-nav a[href="/statistics"]').click();
+    await page.locator('.studio-workspace-nav a[href="/status"]').click();
+    await page.locator('[data-workspace-tabs] a[href="/statistics"]').click();
     mark('Historical contacts open the complete recorded timeline; undated marker drilldowns preserve legacy review through case opening and return');
 
     const noJs = await browser.newContext({ viewport: { width: 640, height: 1000 }, javaScriptEnabled: false });

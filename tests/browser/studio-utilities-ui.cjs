@@ -9,11 +9,12 @@ const root = path.resolve(__dirname, '../..');
 const output = process.env.STUDIO_BROWSER_OUTPUT || '/tmp/lbb-utilities-ui';
 const render = spawnSync('php', ['-r', `
 require 'vendor/autoload.php';
-$i18n=new App\\Service\\UiTranslator('en');$t=fn($key)=>$i18n->trans($key);
+$locale='en';$i18n=new App\\Service\\UiTranslator($locale);$t=fn($key)=>$i18n->trans($key);
 $escape=fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-$activeWorkspace='review';
-echo '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/studio.css"></head><body data-studio><div class="studio-shell"><header>Fixture</header><main><label>Unsaved draft <input id="draft" value="preserve me"></label></main>';
-require 'templates/studio/navigation.php';echo '</div></body></html>';
+$activeWorkspace='intake';
+$pageTitle='Utilities fixture';
+$pageContent='<main><label>Unsaved draft <input id="draft" value="preserve me"></label></main>';
+require 'templates/studio/layout.php';
 `], { cwd: root, encoding: 'utf8' });
 assert.equal(render.status, 0, render.stderr);
 let aboutCalls = 0, statusCalls = 0, fail = false, slow = false;
@@ -47,7 +48,7 @@ const server = http.createServer(async (req, res) => {
     assert.equal(aboutCalls, 0); assert.equal(statusCalls, 0);
     assert.equal(await page.locator('a.studio-utility-link').count(), 3);
     assert.equal(await page.locator('[data-shortcut-help]').count(), 1);
-    assert.equal(await page.locator('[data-shortcut-help]').isVisible(), false, 'Shortcut help remains hidden without its configuration script');
+    assert.equal(await page.locator('[data-shortcut-help]').isVisible(), true);
     await page.locator('[data-utility-open="about"]').click();
     await page.locator('dialog [data-utility-content]').waitFor();
     assert.equal(aboutCalls, 1); assert.equal(statusCalls, 0);

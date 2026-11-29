@@ -2,6 +2,7 @@
 
 $pageTitle = $t('URL erfassen – so funktioniert’s').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
 $activeWorkspace = 'intake';
+$workspaceSection = 'help';
 $shellClass = 'studio-settings-shell';
 $bodyAttributes = ['data-studio-settings' => true];
 ob_start();

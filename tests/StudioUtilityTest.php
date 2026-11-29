@@ -53,6 +53,8 @@ final class StudioUtilityTest extends DatabaseTestCase
         }
         self::assertSame(0, $client->getRequestsCount());
         $settings = $this->request('/settings')->getContent();
+        $settingsLinks = $this->xpath($settings);
+        self::assertSame(1, $settingsLinks->query('//main//header//a[@href="/ai/models"]')->length);
         self::assertStringContainsString('settings-cribrum-title', $settings);
         self::assertStringContainsString('data-cribrum-pack="core"', $settings);
         self::assertStringContainsString('app:cribrum:reclassify', $settings);

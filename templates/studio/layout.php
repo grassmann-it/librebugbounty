@@ -8,9 +8,12 @@ $attributes = static function (array $attributes) use ($escape): void {
         }
     }
 };
+if (!($standalone ?? false)) {
+    require __DIR__.'/workspace-navigation.php';
+}
 ?>
 <!doctype html>
-<html lang="<?= $escape($locale) ?>">
+<html lang="<?= $escape($locale) ?>"<?php if (isset($utilityWarning)): ?> data-service-status="<?= $utilityWarning ? 'warning' : 'ok' ?>"<?php endif; ?>>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,19 +21,27 @@ $attributes = static function (array $attributes) use ($escape): void {
   <meta name="theme-color" content="#121416">
   <title><?= $escape($pageTitle) ?></title>
   <?php require __DIR__.'/styles.php'; ?>
+  <?php if (!($standalone ?? false)): ?>
+    <link rel="stylesheet" href="/css/studio-utilities.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-utilities.css'), 0, 16) ?>">
+    <script src="/js/studio-utilities.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-utilities.js'), 0, 16) ?>" defer></script>
+  <?php endif; ?>
   <?= $pageHead ?? '' ?>
 </head>
 <body data-studio<?php $attributes($bodyAttributes ?? []); ?>>
   <?php if ($standalone ?? false): ?>
     <?= $pageContent ?>
   <?php else: ?>
-    <div class="studio-shell<?= isset($shellClass) ? ' '.$escape($shellClass) : '' ?>"<?php $attributes($shellAttributes ?? []); ?>>
-      <header class="studio-header" data-studio-header>
-        <?php require __DIR__.'/brand.php'; ?>
-        <div class="studio-header-tools">
-          <?= $pageTools ?? '' ?>
-          <?php require __DIR__.'/language.php'; ?>
+    <div class="studio-shell<?= isset($shellClass) ? ' '.$escape($shellClass) : '' ?>" data-product-shell<?php $attributes($shellAttributes ?? []); ?>>
+      <header class="lbb-workspace-header" data-studio-header>
+        <div class="studio-header">
+          <?php require __DIR__.'/brand.php'; ?>
+          <div class="studio-header-tools" data-command-palette-slot>
+            <?= $pageTools ?? '' ?>
+            <?php require __DIR__.'/utility-navigation.php'; ?>
+            <?php require __DIR__.'/language.php'; ?>
+          </div>
         </div>
+        <?php require __DIR__.'/workspace-tabs.php'; ?>
       </header>
       <?php if (isset($pageFlash)): ?>
         <div class="lbb-shell-content">
@@ -41,15 +52,13 @@ $attributes = static function (array $attributes) use ($escape): void {
         <?= $pageContent ?>
       <?php endif; ?>
       <?php if ($collapsibleNavigation ?? false): ?>
-        <details class="review-navigation" open data-review-navigation>
+        <details class="review-navigation" data-review-navigation>
           <summary><?= $escape($t('Navigation')) ?></summary>
-      <?php endif; ?>
-      <?php require __DIR__.'/navigation.php'; ?>
-      <?php if ($collapsibleNavigation ?? false): ?>
         </details>
       <?php endif; ?>
-      <?= $afterNavigation ?? '' ?>
       <?= $pageStatus ?? '' ?>
+      <?= $afterNavigation ?? '' ?>
+      <?php require __DIR__.'/navigation.php'; ?>
     </div>
   <?php endif; ?>
   <?php if (isset($i18nJson)): ?>

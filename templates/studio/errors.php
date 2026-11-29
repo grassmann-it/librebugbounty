@@ -24,7 +24,7 @@ $pageUrl = static fn (int $page): string => $errorUrl(array_replace($listQuery, 
 $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQuery, ['cause' => $cause, 'page' => 1]));
 
 $pageTitle = $t('Fehlerübersicht').' · '.\App\AppInfo::NAME;
-$activeWorkspace = 'inventory';
+$activeWorkspace = 'errors';
 $shellClass = 'studio-list-shell';
 $bodyAttributes = ['data-studio-errors' => true];
 ob_start();
