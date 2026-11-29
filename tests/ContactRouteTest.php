@@ -127,7 +127,8 @@ final class ContactRouteTest extends DatabaseTestCase
         self::assertStringEndsWith('#kontakte', $response->headers->get('Location'));
         $chosen = $this->routes->state($finding);
         $response = $this->request($path.'/contact-route', 'POST', array_replace($post, ['destination' => 'new@route.invalid']));
-        self::assertStringContainsString('?error=', $response->headers->get('Location'));
+        self::assertSame(409, $response->getStatusCode());
+        self::assertStringContainsString('Der Meldeweg wurde inzwischen geändert.', $response->getContent());
         self::assertSame($chosen, $this->routes->state($finding));
         $html = $this->request($path)->getContent();
         self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
@@ -149,6 +150,50 @@ final class ContactRouteTest extends DatabaseTestCase
         self::getContainer()->get(FindingService::class)->deleteFinding($finding);
         self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM finding_contact_route'));
         self::assertSame(1, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM domain_work_restriction'));
+    }
+
+    public function testInvalidManualRouteKeepsDraftAndDoesNotBypassStaleRevisionOnRetry(): void
+    {
+        $finding = $this->finding();
+        $path = '/findings/'.$finding->getId();
+        $returnTo = '/findings?scope=all';
+        $post = $this->form($this->request($path.'?return_to='.rawurlencode($returnTo))) + [
+            'channel' => 'web', 'destination' => 'not a URL', 'person' => 'Case team',
+            'source' => '', 'notes' => "First line\n<draft-note>Second line</draft-note>",
+        ];
+        $invalid = $this->request($path.'/contact-route', 'POST', $post);
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertNull($invalid->headers->get('Location'));
+        self::assertTrue($invalid->headers->hasCacheControlDirective('no-store'));
+        $doc = new \DOMDocument();
+        @$doc->loadHTML('<?xml encoding="UTF-8">'.$invalid->getContent());
+        $xpath = new \DOMXPath($doc);
+        self::assertSame(1, $xpath->query('//details[@data-contact-route-manual-fold and @open]')->length);
+        self::assertSame(1, $xpath->query('//input[@id="route-destination" and @aria-invalid="true" and @aria-describedby="route-destination-error" and @autofocus]')->length);
+        self::assertStringContainsString('Gib eine gültige E-Mail-Adresse', $xpath->evaluate('string(//*[@id="route-destination-error"])'));
+        self::assertSame('web', $xpath->evaluate('string(//select[@id="route-channel"]/option[@selected]/@value)'));
+        foreach (['destination', 'person', 'source'] as $field) {
+            self::assertSame($post[$field], $xpath->evaluate('string(//*[@id="route-'.$field.'"]/@value)'));
+        }
+        self::assertSame($post['notes'], ltrim($xpath->evaluate('string(//*[@id="route-notes"])'), "\n"));
+        self::assertSame(0, $xpath->query('//draft-note')->length);
+        self::assertNull($this->routes->state($finding)['selected']);
+        $fields = $this->form($invalid);
+        self::assertSame('none', $fields['revision']);
+        self::assertSame($returnTo, $fields['return_to']);
+
+        $this->save($finding, ['source' => 'Saved source']);
+        $saved = $this->routes->state($finding);
+        $corrected = array_replace($post, $fields, ['destination' => 'https://route.invalid/report']);
+        $conflict = $this->request($path.'/contact-route', 'POST', $corrected);
+        self::assertSame(409, $conflict->getStatusCode());
+        self::assertStringContainsString('Saved source', $conflict->getContent());
+        self::assertStringContainsString('value="https://route.invalid/report"', $conflict->getContent());
+        self::assertSame($saved, $this->routes->state($finding));
+
+        $retry = $this->request($path.'/contact-route', 'POST', array_replace($corrected, $this->form($conflict)));
+        self::assertSame(303, $retry->getStatusCode());
+        self::assertSame('https://route.invalid/report', $this->routes->state($finding)['selected']['destination']);
     }
 
     public function testAdditiveMigrationAndMissingSchemaGracefulFallback(): void

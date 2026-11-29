@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Service\FindingNavigation;
 use App\Service\InventoryViewService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -19,6 +20,7 @@ final class InventoryViewController
         private readonly FindingNavigation $navigation,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
     ) {
     }
 
@@ -40,7 +42,7 @@ final class InventoryViewController
         $token = $parameters['_token'] ?? null;
         $tokenId = 'inventory_view_'.$action.($id === null ? '' : '_'.$id);
         if (!is_string($token) || !$this->csrf->isTokenValid(new CsrfToken($tokenId, $token))) {
-            return new Response($this->i18n->trans('Ungültiges Formular. Bitte lade die Seite neu.'), Response::HTTP_FORBIDDEN, ['Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte lade die Seite neu.');
         }
         $return = $this->navigation->listReturnPath($parameters['return_to'] ?? null) ?? '/findings';
         if (parse_url($return, PHP_URL_PATH) !== '/findings') {
@@ -63,7 +65,7 @@ final class InventoryViewController
                 $this->views->delete($id);
             }
         } catch (\OutOfBoundsException $exception) {
-            return new Response($this->i18n->trans($exception->getMessage()), Response::HTTP_NOT_FOUND, ['Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_NOT_FOUND, $exception->getMessage());
         } catch (\InvalidArgumentException|\JsonException $exception) {
             $error = $exception instanceof \JsonException ? 'Ungültige Ansichtsangaben.' : $exception->getMessage();
             return $this->redirect($return, 'error', $error);

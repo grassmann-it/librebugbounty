@@ -240,6 +240,12 @@ final class StudioReviewInteractiveControllerTest extends DatabaseTestCase
         $id = $malformed ? 'not-a-uuid' : Uuid::v7()->toRfc4122();
         $response = $this->operateId($id, $action);
         self::assertSame(404, $response->getStatusCode());
+        if (in_array($action, ['frame', 'input'], true)) {
+            self::assertSame('text/plain; charset=UTF-8', $response->headers->get('Content-Type'));
+        } else {
+            self::assertSame('text/html; charset=UTF-8', $response->headers->get('Content-Type'));
+            self::assertSame('Zur Review', $this->xpath($response->getContent())->evaluate('string(//main/a[@href="/review"])'));
+        }
         self::assertSame([], $this->browser->calls);
         $this->post($finding, 'start');
         $this->entityManager->getConnection()->delete('finding', ['id' => $finding->getId()]);

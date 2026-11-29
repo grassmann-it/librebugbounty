@@ -4,6 +4,7 @@ namespace App\Controller;
 use App\Entity\Finding;
 use App\Repository\FindingRepository;
 use App\Service\FollowUpService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -16,13 +17,13 @@ use Symfony\Component\Uid\Uuid;
 final class RestrictionController
 {
     public function __construct(private readonly FollowUpService $followUp, private readonly FindingRepository $findings,
-        private readonly CsrfTokenManagerInterface $csrf, private readonly UiTranslator $i18n) {}
+        private readonly CsrfTokenManagerInterface $csrf, private readonly StudioErrorPage $errorPage, private readonly UiTranslator $i18n) {}
 
     #[Route('/settings/restrictions', name: 'settings_restrictions_save', methods: ['POST'])]
     public function save(Request $request): Response
     {
         $input = $request->request->all();
-        if (!is_string($input['_token'] ?? null) || !$this->csrf->isTokenValid(new CsrfToken('settings_restrictions', $input['_token']))) return new Response($this->i18n->trans('Ungültiges Formular. Bitte lade die Seite neu.'), 403, ['Cache-Control' => 'no-store']);
+        if (!is_string($input['_token'] ?? null) || !$this->csrf->isTokenValid(new CsrfToken('settings_restrictions', $input['_token']))) return $this->errorPage->render($request, 403, 'Ungültiges Formular. Bitte lade die Seite neu.', '/settings#restrictions', 'Zurück zu Einstellungen');
         $kind = 'message';
         try {
             if (!is_string($input['lift'] ?? null)) throw new \InvalidArgumentException('Ungültige Angaben zur Nachverfolgung.');

@@ -4,9 +4,11 @@ namespace App\Controller;
 
 use App\Service\SettingsService;
 use App\Service\FindingDetailService;
+use App\Service\FindingFormException;
 use App\Service\FindingListService;
 use App\Service\FindingNavigation;
 use App\Service\StatisticsService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use App\Service\ScreenshotComparisonService;
 use App\Service\FindingProblemService;
@@ -31,6 +33,7 @@ final class StudioController
         private readonly FindingNavigation $navigation,
         private readonly StatisticsService $statistics,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
         private readonly ScreenshotComparisonService $comparison,
         private readonly FindingProblemService $problems,
         private readonly InventoryViewService $inventoryViews,
@@ -105,7 +108,7 @@ final class StudioController
         try {
             $view = $this->findingList->get($request->query->all(), '/findings');
         } catch (\InvalidArgumentException $exception) {
-            return new Response($this->i18n->trans('Ungültiger Filter: {message}', ['message' => $this->i18n->trans($exception->getMessage())]), Response::HTTP_BAD_REQUEST, ['Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/findings', 'Filter zurücksetzen');
         }
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
@@ -133,9 +136,7 @@ final class StudioController
         try {
             $view = $this->statistics->get($request->query->all());
         } catch (\InvalidArgumentException $exception) {
-            return new Response($this->i18n->trans('Ungültiger Zeitraum: {message}', ['message' => $this->i18n->trans($exception->getMessage())]), Response::HTTP_BAD_REQUEST, [
-                'Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store',
-            ]);
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/statistics', 'Statistikfilter zurücksetzen');
         }
         $followUpStats = $this->followUpStatistics->get($view['filters']['tld'] ?? '');
         $isFirstStart = $this->findings->count([]) === 0;
@@ -155,7 +156,7 @@ final class StudioController
         try {
             $problems = $this->problems->get($request->query->all());
         } catch (\InvalidArgumentException $exception) {
-            return new Response($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST, ['Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/errors', 'Filter zurücksetzen');
         }
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
@@ -187,9 +188,30 @@ final class StudioController
     public function finding(string $id, Request $request): Response
     {
         if (!Uuid::isValid($id) || !$this->findings->find($id) instanceof Finding) {
-            return new Response($this->i18n->trans('Fall nicht gefunden.'), Response::HTTP_NOT_FOUND, ['Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_NOT_FOUND, 'Fall nicht gefunden.');
         }
 
+        return $this->renderFinding($id, $request, $request->query->all());
+    }
+
+    public function renderFindingFormError(string $id, Request $request, string $form, \LogicException $exception): Response
+    {
+        $input = $request->request->all();
+        $field = $exception instanceof FindingFormException ? $exception->field : null;
+        $conflict = $exception instanceof FindingFormException && $exception->conflict;
+
+        return $this->renderFinding($id, $request, ['return_to' => $input['return_to'] ?? null], [
+            'form' => $form,
+            'message' => $this->i18n->trans($exception->getMessage()),
+            'field' => $field,
+            'conflict' => $conflict,
+            'draft' => array_filter($input, is_string(...)),
+        ], $conflict ? Response::HTTP_CONFLICT : Response::HTTP_UNPROCESSABLE_ENTITY);
+    }
+
+    /** @param array{form: string, message: string, field: ?string, conflict: bool, draft: array<string, string>}|null $formError */
+    private function renderFinding(string $id, Request $request, array $query, ?array $formError = null, int $status = Response::HTTP_OK): Response
+    {
         $view = $this->findingDetail->get($id);
         $reportProjection = $this->reportProjections?->current($view->finding);
         $reportProjectionCurrent = $this->reportProjections?->isCurrent($view->finding);
@@ -205,25 +227,29 @@ final class StudioController
         $contactRoute = $this->contactRoutes->state($view->finding);
         $disclosureRecord = $this->disclosureRecords->state($view->finding);
         try {
-            $comparison = $this->comparison->get($view, $request->query->all());
+            $comparison = $this->comparison->get($view, $query);
         } catch (\InvalidArgumentException $exception) {
-            return new Response($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST, ['Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(),
+                $this->navigation->findingReturnPath($id, $query), 'Zurück zum Fall');
         }
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($this->csrf->getToken($tokenId)->getValue()).'">';
-        $query = $request->query->all();
         $message = is_string($query['message'] ?? null) ? $query['message'] : null;
         $error = is_string($query['error'] ?? null) ? $query['error'] : null;
 
         $returnPath = $this->navigation->listReturnPath($query['return_to'] ?? null);
-        $languageReturnPath = $request->getRequestUri();
+        $languageReturnPath = match ($formError['form'] ?? null) {
+            'contact-manual', 'contact-suggestion' => $this->navigation->findingReturnPath($id, $query).'#kontakte',
+            'activity', 'reminder', 'reminder-complete', 'disclosure' => $this->navigation->findingReturnPath($id, $query).'#meldung',
+            default => $request->getRequestUri(),
+        };
 
         ob_start();
         require dirname(__DIR__, 2).'/templates/studio/finding.php';
         $html = ob_get_clean();
 
-        return new Response($html, Response::HTTP_OK, [
+        return new Response($html, $status, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'Cache-Control' => 'no-store',
         ]);

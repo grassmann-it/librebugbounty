@@ -6,6 +6,7 @@ use App\Repository\FindingRepository;
 use App\Service\ContactDiscoveryService;
 use App\Service\FindingNavigation;
 use App\Service\FollowUpService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -19,7 +20,7 @@ final class FindingWorkController
 {
     public function __construct(private readonly FindingRepository $findings, private readonly FollowUpService $followUp,
         private readonly ContactDiscoveryService $contacts, private readonly CsrfTokenManagerInterface $csrf,
-        private readonly FindingNavigation $navigation, private readonly UiTranslator $i18n) {}
+        private readonly FindingNavigation $navigation, private readonly StudioErrorPage $errorPage, private readonly UiTranslator $i18n) {}
 
     #[Route('/findings/{id}/follow-up', name: 'finding_follow_up', methods: ['POST'])]
     public function followUp(string $id, Request $request): Response { return $this->change($id, $request, false); }
@@ -30,9 +31,9 @@ final class FindingWorkController
     {
         $input = $request->request->all();
         $token = $input['_token'] ?? null;
-        if (!is_string($token) || !$this->csrf->isTokenValid(new CsrfToken(($discovery ? 'finding_contact_discovery_' : 'finding_follow_up_').$id, $token))) return new Response($this->i18n->trans('Ungültiges Formular. Bitte lade die Seite neu.'), 403, ['Cache-Control' => 'no-store']);
+        if (!is_string($token) || !$this->csrf->isTokenValid(new CsrfToken(($discovery ? 'finding_contact_discovery_' : 'finding_follow_up_').$id, $token))) return $this->errorPage->render($request, 403, 'Ungültiges Formular. Bitte lade die Seite neu.', '/findings', 'Zum Bestand');
         $finding = Uuid::isValid($id) ? $this->findings->find($id) : null;
-        if (!$finding instanceof Finding) return new Response($this->i18n->trans('Fall nicht gefunden.'), 404, ['Cache-Control' => 'no-store']);
+        if (!$finding instanceof Finding) return $this->errorPage->render($request, 404, 'Fall nicht gefunden.', '/findings', 'Zum Bestand');
         $return = $this->navigation->findingReturnPath($id, $input);
         $kind = 'message';
         try {

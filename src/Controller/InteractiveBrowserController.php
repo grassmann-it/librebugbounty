@@ -8,6 +8,7 @@ use App\Service\InteractiveBrowserCoordinator;
 use App\Service\InteractiveBrowserLeaseService;
 use App\Service\ReviewQueueService;
 use App\Service\ReviewTrail;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -26,6 +27,7 @@ final class InteractiveBrowserController
         private readonly InteractiveBrowserLeaseService $leases,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
         private readonly ReviewQueueService $queue,
         private readonly ReviewTrail $trails,
     ) {}
@@ -34,7 +36,9 @@ final class InteractiveBrowserController
     public function show(string $id, Request $request): Response
     {
         $finding = $this->finding($id);
-        if ($finding === null) { return new Response('Not found', 404); }
+        if ($finding === null) {
+            return $this->errorPage->render($request, 404, 'Fall nicht gefunden.', '/review', 'Zur Review');
+        }
         $locale = $this->i18n->locale();
         $t = fn (string $key, array $parameters = []): string => $this->i18n->trans($key, $parameters);
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

@@ -5,11 +5,13 @@ namespace App\Controller;
 use App\Entity\Finding;
 use App\Entity\HttpObservation;
 use App\Service\ObservationDiagnostics;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Uid\Uuid;
 
 final class ObservationDiagnosticsController
 {
@@ -17,6 +19,7 @@ final class ObservationDiagnosticsController
         private readonly EntityManagerInterface $entityManager,
         private readonly ObservationDiagnostics $diagnostics,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
     ) {
     }
 
@@ -24,16 +27,25 @@ final class ObservationDiagnosticsController
     public function show(string $id, Request $request): Response
     {
         $headers = ['Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff'];
-        $finding = $this->entityManager->find(Finding::class, $id);
-        if (!$finding instanceof Finding) return new Response('', 404, $headers);
+        $finding = Uuid::isValid($id) ? $this->entityManager->find(Finding::class, $id) : null;
+        if (!$finding instanceof Finding) {
+            return $this->errorPage->render($request, 404, 'Fall nicht gefunden.');
+        }
         $observations = $this->entityManager->getRepository(HttpObservation::class)->findBy(
             ['finding' => $finding], ['createdAt' => 'DESC', 'id' => 'DESC'], 100,
         );
         $selected = null;
-        $requested = $request->query->getString('observation');
+        $requested = $request->query->all()['observation'] ?? '';
+        $backPath = '/findings/'.rawurlencode($id).'/diagnostics';
+        if (!is_string($requested)) {
+            return $this->errorPage->render($request, 400, 'Ungültige Auswahl.', $backPath, 'Zurück zur Diagnose');
+        }
         if ($requested !== '') {
-            $selected = $this->entityManager->find(HttpObservation::class, $requested);
-            if (!$selected instanceof HttpObservation || $selected->getFinding()->getId() !== $id) return new Response('', 404, $headers);
+            $selected = Uuid::isValid($requested) ? $this->entityManager->find(HttpObservation::class, $requested) : null;
+            if (!$selected instanceof HttpObservation || $selected->getFinding()->getId() !== $id) {
+                return $this->errorPage->render($request, 404, 'Die gewählte Beobachtung gehört nicht zu diesem Fall.',
+                    $backPath, 'Zurück zur Diagnose');
+            }
         } else {
             $selected = $observations[0] ?? null;
         }

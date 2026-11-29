@@ -14,6 +14,7 @@ use App\Service\FindingService;
 use App\Service\RetestService;
 use App\Service\ScreenshotQueueService;
 use App\Service\SettingsService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use App\Value\FindingReadLabels;
 use App\Value\ScreenshotJobStatus;
@@ -23,6 +24,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
+use Symfony\Component\Uid\Uuid;
 
 #[Route(path: '/')]
 final class WebController
@@ -38,6 +40,7 @@ final class WebController
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly FindingNavigation $navigation,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
     ) {
     }
 
@@ -53,25 +56,25 @@ final class WebController
         return $this->redirectWithQuery('/findings/'.rawurlencode($id), $request);
     }
 
-    #[Route(path: 'about', name: 'about', methods: ['GET'])]
+    #[Route(path: 'legacy/about', name: 'about', methods: ['GET'])]
     public function about(Request $request): RedirectResponse
     {
         $query = $request->getQueryString();
 
-        return new RedirectResponse('/settings'.($query === null ? '' : '?'.$query).'#about', Response::HTTP_PERMANENTLY_REDIRECT);
+        return new RedirectResponse('/about'.($query === null ? '' : '?'.$query), Response::HTTP_PERMANENTLY_REDIRECT);
     }
 
     #[Route(path: 'findings', name: 'finding_create', methods: ['POST'])]
     public function createFinding(Request $request): Response
     {
         if (!$this->validCsrf($request, 'finding_create')) {
-            return new Response($this->i18n->trans('Ungültiges Formular. Bitte neu laden.'), Response::HTTP_FORBIDDEN);
+            return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.', '/', 'Zurück zur URL-Erfassung');
         }
 
         $parameters = $request->request->all();
         foreach (['url', 'payload', 'annotate', 'surface', 'declaredType'] as $field) {
             if (array_key_exists($field, $parameters) && !is_string($parameters[$field])) {
-                return new Response($this->i18n->trans('Ungültige Eingabe.'), Response::HTTP_BAD_REQUEST);
+                return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Eingabe.', '/', 'Zurück zur URL-Erfassung');
             }
         }
 
@@ -107,14 +110,14 @@ final class WebController
     {
         $parameters = $request->request->all();
         if (!$this->validNavigationParameters($parameters)) {
-            return new Response($this->i18n->trans('Ungültige Angaben für die technische Prüfung.'), Response::HTTP_BAD_REQUEST);
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für die technische Prüfung.');
         }
         $returnPath = $this->navigation->findingReturnPath($id, $parameters);
 
         try {
             $finding = $this->findingService->getFindingOrFail($id);
             if ($finding->isDiscarded()) {
-                return new Response($this->i18n->trans('Verworfene Fälle werden im normalen Arbeiten ignoriert.'), Response::HTTP_CONFLICT);
+                return $this->findingError($request, $id, Response::HTTP_CONFLICT, 'Verworfene Fälle werden im normalen Arbeiten ignoriert.');
             }
             $run = $this->retestService->retest(
                 finding: $finding,
@@ -139,14 +142,14 @@ final class WebController
     {
         $parameters = $request->request->all();
         if (!$this->validNavigationParameters($parameters)) {
-            return new Response($this->i18n->trans('Ungültige Angaben für den Screenshot-Auftrag.'), Response::HTTP_BAD_REQUEST);
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für den Screenshot-Auftrag.');
         }
         $returnPath = $this->navigation->findingReturnPath($id, $parameters);
 
         try {
             $finding = $this->findingService->getFindingOrFail($id);
             if ($finding->isDiscarded()) {
-                return new Response($this->i18n->trans('Verworfene Fälle werden im normalen Arbeiten ignoriert.'), Response::HTTP_CONFLICT);
+                return $this->findingError($request, $id, Response::HTTP_CONFLICT, 'Verworfene Fälle werden im normalen Arbeiten ignoriert.');
             }
             $queued = $this->screenshotQueue->enqueue($finding);
 
@@ -174,12 +177,12 @@ final class WebController
     public function assessFinding(string $id, Request $request): Response
     {
         if (!$this->validCsrf($request, 'finding_assessment_'.$id)) {
-            return new Response($this->i18n->trans('Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.'), Response::HTTP_FORBIDDEN);
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.');
         }
         $parameters = $request->request->all();
         foreach (['assessment', 'discard_reason', 'observation_id', 'evidence_id', 'surface', 'return_to'] as $field) {
             if (array_key_exists($field, $parameters) && !is_string($parameters[$field])) {
-                return new Response($this->i18n->trans('Ungültige Bewertungsangaben.'), Response::HTTP_BAD_REQUEST);
+                return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Bewertungsangaben.');
             }
         }
         $returnPath = $this->navigation->findingReturnPath($id, $parameters);
@@ -191,7 +194,7 @@ final class WebController
             if (!in_array($assessment, ['confirmed', 'fixed', 'discarded'], true)
                 || !in_array($reason, [null, 'duplicate'], true)
             ) {
-                return new Response($this->i18n->trans('Ungültige Bewertung oder ungültiger Verwerfungsgrund.'), Response::HTTP_BAD_REQUEST);
+                return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Bewertung oder ungültiger Verwerfungsgrund.');
             }
 
             // References are explicit user choices. An empty field must never
@@ -201,13 +204,13 @@ final class WebController
             if ($observationId !== null) {
                 $observation = $this->retestRunRepository->find($observationId);
                 if (!$observation instanceof RetestRun || $observation->getFinding()->getId() !== $finding->getId()) {
-                    return new Response($this->i18n->trans('Die gewählte Beobachtung gehört nicht zu diesem Fall.'), Response::HTTP_BAD_REQUEST);
+                    return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Die gewählte Beobachtung gehört nicht zu diesem Fall.');
                 }
             }
             if ($evidenceId !== null) {
                 $evidence = $this->evidenceRepository->find($evidenceId);
                 if (!$evidence instanceof Evidence || $evidence->getFinding()->getId() !== $finding->getId()) {
-                    return new Response($this->i18n->trans('Der gewählte Beleg gehört nicht zu diesem Fall.'), Response::HTTP_BAD_REQUEST);
+                    return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Der gewählte Beleg gehört nicht zu diesem Fall.');
                 }
             }
 
@@ -221,7 +224,7 @@ final class WebController
 
             return $this->redirectMessage($this->i18n->trans('Bewertung gespeichert: {assessment}.', ['assessment' => $this->i18n->trans(FindingReadLabels::assessment($assessment, $assessment === 'discarded' ? $reason : null))]), $returnPath);
         } catch (\InvalidArgumentException $exception) {
-            return new Response($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST);
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, $exception->getMessage());
         } catch (\Throwable $exception) {
             return $this->redirectError($this->i18n->trans($exception->getMessage()), $returnPath);
         }
@@ -231,11 +234,11 @@ final class WebController
     public function updateFindingNotes(string $id, Request $request): Response
     {
         if (!$this->validCsrf($request, 'finding_notes_'.$id)) {
-            return new Response($this->i18n->trans('Die Notiz wurde nicht gespeichert. Formular bitte neu laden.'), Response::HTTP_FORBIDDEN);
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Die Notiz wurde nicht gespeichert. Formular bitte neu laden.');
         }
         $parameters = $request->request->all();
         if (!is_string($parameters['notes'] ?? null) || !$this->validNavigationParameters($parameters)) {
-            return new Response($this->i18n->trans('Ungültige Notizangaben.'), Response::HTTP_BAD_REQUEST);
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Notizangaben.');
         }
         $returnPath = $this->navigation->findingReturnPath($id, $parameters);
         try {
@@ -252,11 +255,11 @@ final class WebController
     public function markContacted(string $id, Request $request): Response
     {
         if (!$this->validCsrf($request, 'finding_mark_contacted_'.$id)) {
-            return new Response($this->i18n->trans('Ungültiges Formular. Bitte neu laden.'), Response::HTTP_FORBIDDEN);
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.');
         }
         $parameters = $request->request->all();
         if (!$this->validNavigationParameters($parameters)) {
-            return new Response($this->i18n->trans('Ungültige Kontaktangaben.'), Response::HTTP_BAD_REQUEST);
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Kontaktangaben.');
         }
         $returnPath = $this->navigation->findingReturnPath($id, $parameters);
         try {
@@ -273,11 +276,11 @@ final class WebController
     public function markSent(string $id, Request $request): Response
     {
         if (!$this->validCsrf($request, 'finding_mark_sent_'.$id)) {
-            return new Response($this->i18n->trans('Ungültiges Formular. Bitte neu laden.'), Response::HTTP_FORBIDDEN);
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.');
         }
         $parameters = $request->request->all();
         if (!$this->validNavigationParameters($parameters)) {
-            return new Response($this->i18n->trans('Ungültige Versandangaben.'), Response::HTTP_BAD_REQUEST);
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Versandangaben.');
         }
         $returnPath = $this->navigation->findingReturnPath($id, $parameters);
         try {
@@ -296,7 +299,7 @@ final class WebController
         $parameters = $request->request->all();
         foreach (['surface', 'return_to', 'confirm_delete'] as $field) {
             if (array_key_exists($field, $parameters) && !is_string($parameters[$field])) {
-                return new Response($this->i18n->trans('Ungültige Löschangaben.'), Response::HTTP_BAD_REQUEST);
+                return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Löschangaben.');
             }
         }
         $failurePath = $this->navigation->findingReturnPath($id, $parameters);
@@ -350,6 +353,16 @@ final class WebController
             'Content-Disposition' => 'inline; filename="'.basename($normalizedPath).'"',
             'Cache-Control' => 'private, max-age=0, no-cache',
         ]);
+    }
+
+    private function findingError(Request $request, string $id, int $status, string $reason): Response
+    {
+        if (!Uuid::isValid($id)) {
+            return $this->errorPage->render($request, $status, $reason);
+        }
+
+        return $this->errorPage->render($request, $status, $reason,
+            $this->navigation->findingReturnPath($id, $request->request->all()), 'Zurück zum Fall');
     }
 
     /** @param array<string, mixed> $parameters */

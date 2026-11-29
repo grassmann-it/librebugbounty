@@ -356,7 +356,7 @@ final class StudioInventoryTest extends DatabaseTestCase
         foreach (['q%5B%5D=bad', 'assessment=unknown-value', 'observation=unknown-value', 'contact=maybe', 'scope=archive', 'page=0', 'pageSize=13', 'status=new&legacy_status=fixed', 'exact_domain=1&exactDomain=0'] as $query) {
             $response = $this->request('/findings?'.$query);
             self::assertSame(400, $response->getStatusCode(), '/findings?'.$query);
-            self::assertSame('text/plain; charset=UTF-8', $response->headers->get('Content-Type'));
+            self::assertSame('text/html; charset=UTF-8', $response->headers->get('Content-Type'));
             self::assertSame($before, $this->snapshot());
         }
     }

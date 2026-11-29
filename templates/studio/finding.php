@@ -49,6 +49,18 @@ $returnPath ??= null;
 $returnField = $returnPath !== null
     ? '<input type="hidden" name="return_to" value="'.$escape($returnPath).'">'
     : '';
+$errorForForm = static fn (string $form): ?array => ($formError['form'] ?? null) === $form ? $formError : null;
+$fieldErrorAttributes = static fn (?array $error, string $field, string $id): string => ($error['field'] ?? null) === $field
+    ? ' aria-invalid="true" aria-describedby="'.$escape($id).'-error" autofocus'
+    : '';
+$showFormError = static function (?array $error, string $id, ?string $field = null) use ($escape): void {
+    if ($error === null || ($field !== null && $error['field'] !== $field)) {
+        return;
+    }
+    ?>
+    <p id="<?= $escape($id) ?>-error" class="studio-detail-error" role="alert"<?= $field === null ? ' tabindex="-1" autofocus' : '' ?>><?= $escape($error['message']) ?></p>
+    <?php
+};
 $jobLabel = static fn (string $status): string => $t(match ($status) {
     'queued' => 'Vorgemerkt',
     'running' => 'Aufnahme läuft',

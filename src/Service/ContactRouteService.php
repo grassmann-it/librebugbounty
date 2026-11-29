@@ -27,20 +27,22 @@ final class ContactRouteService
     {
         if (!self::available($this->connection)) throw new \LogicException('Bitte zuerst die Datenbankmigration für die Kontaktwahl ausführen.');
         foreach (['mode', 'revision', 'channel', 'destination', 'person', 'source', 'notes', 'attempt_id', 'contact_index'] as $field) {
-            if (array_key_exists($field, $input) && !is_string($input[$field])) throw new \InvalidArgumentException('Ungültige Angaben zur Kontaktwahl.');
+            if (array_key_exists($field, $input) && !is_string($input[$field])) throw new FindingFormException('Ungültige Angaben zur Kontaktwahl.', $field);
         }
         if (!is_string($input['revision'] ?? null)) throw new \InvalidArgumentException('Ungültige Formularrevision. Bitte lade die Seite neu.');
         $mode = $input['mode'] ?? '';
         if (!in_array($mode, ['manual', 'suggestion'], true)) throw new \InvalidArgumentException('Ungültige Angaben zur Kontaktwahl.');
-        $person = $this->text($input['person'] ?? '', 255);
-        $source = $this->text($input['source'] ?? '', 2048);
-        $notes = $this->text($input['notes'] ?? '', 4000, true);
+        $person = $this->text($input['person'] ?? '', 255, 'person');
+        $source = $this->text($input['source'] ?? '', 2048, 'source');
+        $notes = $this->text($input['notes'] ?? '', 4000, 'notes', true);
         $this->connection->transactional(function () use ($finding, $input, $mode, $person, $source, $notes): void {
             // Acquire the write lock even when no selected route exists yet.
             $this->connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
             if (!$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$finding->getId()])) throw new \InvalidArgumentException('Fall nicht gefunden.');
             $state = $this->state($finding);
-            if (!hash_equals($state['revision'], $input['revision'])) throw new \InvalidArgumentException('Der Meldeweg wurde inzwischen geändert. Bitte lade die Seite neu.');
+            if (!hash_equals($state['revision'], $input['revision'])) {
+                throw new FindingFormException('Der Meldeweg wurde inzwischen geändert. Prüfe den angezeigten Meldeweg, bevor du erneut speicherst.', conflict: true);
+            }
             if ($mode === 'suggestion') {
                 $id = $input['attempt_id'] ?? '';
                 $index = $input['contact_index'] ?? '';
@@ -78,20 +80,20 @@ final class ContactRouteService
 
     private function destination(mixed $channel, mixed $value): array
     {
-        $value = $this->text($value, 2048);
+        $value = $this->text($value, 2048, 'destination');
         if ($channel === 'email') {
             if (str_starts_with(strtolower($value), 'mailto:')) $value = substr($value, 7);
-            if (!filter_var($value, FILTER_VALIDATE_EMAIL)) throw new \InvalidArgumentException('Gib eine gültige E-Mail-Adresse oder eine HTTP(S)-Formular-/Portal-URL an.');
+            if (!filter_var($value, FILTER_VALIDATE_EMAIL)) throw new FindingFormException('Gib eine gültige E-Mail-Adresse oder eine HTTP(S)-Formular-/Portal-URL an.', 'destination');
         } elseif ($channel === 'web') {
             $parts = parse_url($value);
-            if (!filter_var($value, FILTER_VALIDATE_URL) || !is_array($parts) || !in_array(strtolower($parts['scheme'] ?? ''), ['https', 'http'], true) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass']) || preg_match('/[\s\x00-\x1f\x7f]/u', $value)) throw new \InvalidArgumentException('Gib eine gültige E-Mail-Adresse oder eine HTTP(S)-Formular-/Portal-URL an.');
-        } else throw new \InvalidArgumentException('Ungültige Angaben zur Kontaktwahl.');
+            if (!filter_var($value, FILTER_VALIDATE_URL) || !is_array($parts) || !in_array(strtolower($parts['scheme'] ?? ''), ['https', 'http'], true) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass']) || preg_match('/[\s\x00-\x1f\x7f]/u', $value)) throw new FindingFormException('Gib eine gültige E-Mail-Adresse oder eine HTTP(S)-Formular-/Portal-URL an.', 'destination');
+        } else throw new FindingFormException('Ungültige Angaben zur Kontaktwahl.', 'channel');
         return [$channel, $value];
     }
 
-    private function text(mixed $value, int $max, bool $multiline = false): string
+    private function text(mixed $value, int $max, ?string $field = null, bool $multiline = false): string
     {
-        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $max || preg_match($multiline ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u' : '/[\x00-\x1f\x7f]/u', $value)) throw new \InvalidArgumentException('Ungültige Angaben zur Kontaktwahl.');
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $max || preg_match($multiline ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u' : '/[\x00-\x1f\x7f]/u', $value)) throw new FindingFormException('Ungültige Angaben zur Kontaktwahl.', $field);
         return trim($value);
     }
 }

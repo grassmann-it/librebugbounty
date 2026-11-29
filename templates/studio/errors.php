@@ -42,7 +42,7 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
       <div class="studio-header-tools"><?php require __DIR__.'/language.php'; ?></div>
     </header>
     <main class="studio-list-main">
-      <div class="studio-list-heading"><div><p class="studio-eyebrow"><?= $escape($t('Betriebsübersicht')) ?></p><h1><?= $escape($t('Fehlerübersicht')) ?></h1></div><a class="studio-list-button" href="/settings#health"><?= $escape($t('Status & Gesundheit')) ?></a></div>
+      <div class="studio-list-heading"><div><p class="studio-eyebrow"><?= $escape($t('Betriebsübersicht')) ?></p><h1><?= $escape($t('Fehlerübersicht')) ?></h1></div><a class="studio-list-button" href="/status"><?= $escape($t('Status & Gesundheit')) ?></a></div>
       <p class="studio-list-hint"><?= $escape($t('Aufnahme-, Bilddatei- und technische Fehler je Fall, einschließlich Archiv. Fehler sind keine Schwachstellenbewertung; ältere Fehler bleiben im Verlauf.')) ?></p>
       <p class="studio-list-hint"><?= $escape($t('Bilddateien werden beim Öffnen dieser Übersicht auf Lesbarkeit und unterstützte Bildheader geprüft, nicht vollständig dekodiert. Es werden keine Aufträge eingereiht oder Zielseiten aufgerufen.')) ?></p>
       <p class="studio-list-hint"><?= $escape($t('Stand: {date}', ['date' => $formatTime($problems['checkedAt'], true)])) ?></p>

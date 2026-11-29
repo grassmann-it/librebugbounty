@@ -1,8 +1,15 @@
+<?php
+$manualError = $errorForForm('contact-manual');
+$suggestionError = $errorForForm('contact-suggestion');
+?>
 <div class="studio-contact-route" data-contact-route>
   <p class="studio-follow-up-step"><?= $escape($t('Schritt 2 · Meldeweg wählen')) ?></p>
   <h3><?= $escape($t('Gewählter Meldeweg')) ?></h3>
   <p class="studio-detail-hint"><?= $escape($t('Ein Meldeweg pro Fall. Neue Kontaktabfragen ändern deine Auswahl nicht. Die Auswahl versendet nichts und hebt keine Sperren auf.')) ?></p>
-  <?php if (!$contactRoute['available']): ?>
+  <?php $showFormError($suggestionError, 'route-suggestion'); ?>
+  <?php if (!$contactRoute['available'] && $manualError !== null): ?>
+    <?php $showFormError($manualError, 'route-unavailable'); ?>
+  <?php elseif (!$contactRoute['available']): ?>
     <p><?= $escape($t('Bitte zuerst die Datenbankmigration für die Kontaktwahl ausführen.')) ?></p>
   <?php else: $selectedRoute = $contactRoute['selected']; ?>
     <?php if ($selectedRoute): ?>
@@ -19,19 +26,31 @@
         <?php endif; ?>
       </div>
     <?php else: ?><p class="studio-follow-up-empty" data-no-contact-route><?= $escape($t('Noch kein Meldeweg gewählt. Vorschläge werden nicht automatisch übernommen.')) ?></p><?php endif; ?>
-    <details class="studio-detail-fold" data-contact-route-manual-fold>
+    <?php
+    $manualChannels = ['email' => 'E-Mail', 'web' => 'Formular oder Meldeportal'];
+    $manualDraft = $manualError === null ? ($selectedRoute ?? []) : $manualError['draft'];
+    $manualRevision = ($manualError['conflict'] ?? false) ? $contactRoute['revision'] : ($manualError['draft']['revision'] ?? $contactRoute['revision']);
+    ?>
+    <details class="studio-detail-fold" data-contact-route-manual-fold<?= $manualError !== null ? ' open' : '' ?>>
       <summary><?= $escape($t('Kontakt manuell hinzufügen')) ?></summary>
       <p class="studio-detail-hint"><?= $escape($t('Speichern ersetzt den bisherigen Meldeweg. E-Mail oder HTTP(S)-Formular-/Portal-URL; HTTPS ist empfohlen.')) ?></p>
       <form method="post" action="<?= $escape($findingPath) ?>/contact-route" data-contact-route-manual>
         <?= $csrfField('finding_contact_route_'.$finding->getId()) ?><?= $returnField ?>
-        <input type="hidden" name="mode" value="manual"><input type="hidden" name="revision" value="<?= $escape($contactRoute['revision']) ?>">
+        <input type="hidden" name="mode" value="manual"><input type="hidden" name="revision" value="<?= $escape($manualRevision) ?>">
+        <?php if (!in_array($manualError['field'] ?? null, ['channel', 'destination', 'person', 'source', 'notes'], true)) $showFormError($manualError, 'route-manual'); ?>
         <label for="route-channel"><?= $escape($t('Kanal')) ?></label>
-        <select name="channel" id="route-channel"><?php foreach (['email' => 'E-Mail', 'web' => 'Formular oder Meldeportal'] as $value => $label): ?><option value="<?= $value ?>"<?= ($selectedRoute['channel'] ?? 'email') === $value ? ' selected' : '' ?>><?= $escape($t($label)) ?></option><?php endforeach; ?></select>
+        <select name="channel" id="route-channel"<?= $fieldErrorAttributes($manualError, 'channel', 'route-channel') ?>><?php foreach ($manualChannels as $value => $label): ?><option value="<?= $value ?>"<?= ($manualDraft['channel'] ?? 'email') === $value ? ' selected' : '' ?>><?= $escape($t($label)) ?></option><?php endforeach; ?></select>
+        <?php $showFormError($manualError, 'route-channel', 'channel'); ?>
         <label for="route-destination"><?= $escape($t('E-Mail oder Formular-/Portal-URL')) ?></label>
-        <input name="destination" id="route-destination" type="text" maxlength="2048" required value="<?= $escape($selectedRoute['destination'] ?? '') ?>">
-        <label for="route-person"><?= $escape($t('Ansprechpartner (optional)')) ?></label><input name="person" id="route-person" type="text" maxlength="255" value="<?= $escape($selectedRoute['person'] ?? '') ?>">
-        <label for="route-source"><?= $escape($t('Quelle (optional)')) ?></label><input name="source" id="route-source" type="text" maxlength="2048" value="<?= $escape($selectedRoute['source'] ?? '') ?>">
-        <label for="route-notes"><?= $escape($t('Notiz (optional)')) ?></label><textarea name="notes" id="route-notes" rows="3" maxlength="4000"><?= $escape($selectedRoute['notes'] ?? '') ?></textarea>
+        <input name="destination" id="route-destination" type="text" maxlength="2048" required value="<?= $escape($manualDraft['destination'] ?? '') ?>"<?= $fieldErrorAttributes($manualError, 'destination', 'route-destination') ?>>
+        <?php $showFormError($manualError, 'route-destination', 'destination'); ?>
+        <label for="route-person"><?= $escape($t('Ansprechpartner (optional)')) ?></label><input name="person" id="route-person" type="text" maxlength="255" value="<?= $escape($manualDraft['person'] ?? '') ?>"<?= $fieldErrorAttributes($manualError, 'person', 'route-person') ?>>
+        <?php $showFormError($manualError, 'route-person', 'person'); ?>
+        <label for="route-source"><?= $escape($t('Quelle (optional)')) ?></label><input name="source" id="route-source" type="text" maxlength="2048" value="<?= $escape($manualDraft['source'] ?? '') ?>"<?= $fieldErrorAttributes($manualError, 'source', 'route-source') ?>>
+        <?php $showFormError($manualError, 'route-source', 'source'); ?>
+        <label for="route-notes"><?= $escape($t('Notiz (optional)')) ?></label><textarea name="notes" id="route-notes" rows="3" maxlength="4000"<?= $fieldErrorAttributes($manualError, 'notes', 'route-notes') ?>>
+<?= $escape($manualDraft['notes'] ?? '') ?></textarea>
+        <?php $showFormError($manualError, 'route-notes', 'notes'); ?>
         <button class="studio-detail-button" type="submit"><?= $escape($t('Meldeweg speichern')) ?></button>
       </form>
     </details>

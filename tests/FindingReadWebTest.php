@@ -154,14 +154,14 @@ final class FindingReadWebTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
-    public function testInvalidFiltersReturnPlainBadRequestWithoutChangingData(): void
+    public function testInvalidFiltersReturnHtmlBadRequestWithoutChangingData(): void
     {
         $this->finding('invalid');
         $before = $this->snapshot();
         foreach (['assessment=unrecognised-text', 'observation=unrecognised', 'scope=missing', 'contact=maybe', 'status=unknown', 'bucket=invalid', 'assessment%5B%5D=fixed', 'pageSize=13', 'page=0', 'status=new&legacy_status=fixed'] as $query) {
             $response = $this->get('/findings?'.$query, false);
             self::assertSame(400, $response->getStatusCode());
-            self::assertSame('text/plain; charset=UTF-8', $response->headers->get('Content-Type'));
+            self::assertSame('text/html; charset=UTF-8', $response->headers->get('Content-Type'));
             self::assertSame($before, $this->snapshot());
         }
     }

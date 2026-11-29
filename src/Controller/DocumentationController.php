@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Service\DocumentationService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -15,6 +16,7 @@ final class DocumentationController
     public function __construct(
         private readonly DocumentationService $documentation,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
     ) {
     }
 
@@ -29,7 +31,7 @@ final class DocumentationController
     {
         $page = $this->documentation->page($slug);
         if ($page === null) {
-            return new Response('', Response::HTTP_NOT_FOUND, ['Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_NOT_FOUND, 'Diese Dokumentationsseite gibt es nicht.', '/docs', 'Zur Dokumentation');
         }
         $pages = $this->documentation->pages();
         $locale = $this->i18n->locale();

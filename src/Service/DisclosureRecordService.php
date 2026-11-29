@@ -26,20 +26,23 @@ final class DisclosureRecordService
     public function addActivity(Finding $finding, array $input): void
     {
         $this->assertAvailable();
-        $id = $this->text($input['entry_id'] ?? '', 36);
-        $activity = $this->text($input['activity'] ?? '', 16);
-        $channel = $this->text($input['channel'] ?? '', 16);
-        $day = $this->day($input['occurred_on'] ?? '');
-        $recipient = $this->text($input['recipient'] ?? '', 2048);
-        $ticket = $this->text($input['ticket'] ?? '', 255);
-        $comment = $this->text($input['comment'] ?? '', 4000, true);
-        if (!Uuid::isValid($id) || !isset(self::ACTIVITIES[$activity], self::CHANNELS[$channel]) || $recipient === '') throw new \InvalidArgumentException('Wähle Aktivität, Datum, Kanal und Empfänger.');
+        $id = $this->text($input['entry_id'] ?? '', 36, 'entry_id');
+        $activity = $this->text($input['activity'] ?? '', 16, 'activity');
+        $channel = $this->text($input['channel'] ?? '', 16, 'channel');
+        $day = $this->day($input['occurred_on'] ?? '', 'occurred_on');
+        $recipient = $this->text($input['recipient'] ?? '', 2048, 'recipient');
+        $ticket = $this->text($input['ticket'] ?? '', 255, 'ticket');
+        $comment = $this->text($input['comment'] ?? '', 4000, 'comment', true);
+        if (!Uuid::isValid($id)) throw new FindingFormException('Ungültige Angaben zur Meldeakte.', 'entry_id');
+        if (!isset(self::ACTIVITIES[$activity])) throw new FindingFormException('Wähle eine Aktivität aus.', 'activity');
+        if (!isset(self::CHANNELS[$channel])) throw new FindingFormException('Wähle einen Kanal aus.', 'channel');
+        if ($recipient === '') throw new FindingFormException('Gib einen Empfänger oder Beteiligten an.', 'recipient');
         $data = ['finding_id' => $finding->getId(), 'activity' => $activity, 'occurred_on' => $day, 'channel' => $channel, 'recipient' => $recipient, 'ticket' => $ticket === '' ? null : $ticket, 'comment' => $comment === '' ? null : $comment];
         $this->connection->transactional(function () use ($finding, $id, $data): void {
             $this->lock($finding);
             $existing = $this->connection->fetchAssociative('SELECT finding_id, activity, occurred_on, channel, recipient, ticket, comment FROM disclosure_activity WHERE id = ?', [$id]);
             if ($existing) {
-                if ($existing !== $data) throw new \InvalidArgumentException('Dieser Verlaufseintrag wurde bereits gespeichert. Bitte lade die Seite neu.');
+                if ($existing !== $data) throw new FindingFormException('Dieser Verlaufseintrag wurde bereits gespeichert. Prüfe den Verlauf, bevor du einen neuen Eintrag speicherst.', 'entry_id', conflict: true);
                 return; // Repeated submission is not a second activity.
             }
             $this->connection->insert('disclosure_activity', ['id' => $id] + $data + ['recorded_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')]);
@@ -48,16 +51,19 @@ final class DisclosureRecordService
     public function reminder(Finding $finding, array $input): void
     {
         $this->assertAvailable();
-        $revision = $this->text($input['revision'] ?? '', 36);
-        $action = $this->text($input['action'] ?? '', 16);
-        if (!in_array($action, ['save', 'complete'], true) || $revision === '') throw new \InvalidArgumentException('Ungültige Angaben zur Wiedervorlage.');
-        $day = $action === 'save' ? $this->day($input['due_on'] ?? '') : null;
-        $step = $action === 'save' ? $this->text($input['next_step'] ?? '', 255) : null;
-        if ($action === 'save' && $step === '') throw new \InvalidArgumentException('Gib einen nächsten Schritt für die Wiedervorlage an.');
+        $revision = $this->text($input['revision'] ?? '', 36, 'revision');
+        $action = $this->text($input['action'] ?? '', 16, 'action');
+        if (!in_array($action, ['save', 'complete'], true)) throw new FindingFormException('Ungültige Angaben zur Wiedervorlage.', 'action');
+        if ($revision === '') throw new FindingFormException('Ungültige Formularrevision. Bitte lade die Seite neu.', 'revision');
+        $day = $action === 'save' ? $this->day($input['due_on'] ?? '', 'due_on') : null;
+        $step = $action === 'save' ? $this->text($input['next_step'] ?? '', 255, 'next_step') : null;
+        if ($action === 'save' && $step === '') throw new FindingFormException('Gib einen nächsten Schritt für die Wiedervorlage an.', 'next_step');
         $this->connection->transactional(function () use ($finding, $revision, $action, $day, $step): void {
             $this->lock($finding);
             $old = $this->connection->fetchAssociative('SELECT * FROM disclosure_reminder WHERE finding_id = ?', [$finding->getId()]);
-            if (!hash_equals($old['revision'] ?? 'none', $revision)) throw new \InvalidArgumentException('Die Wiedervorlage wurde inzwischen geändert. Bitte lade die Seite neu.');
+            if (!hash_equals($old['revision'] ?? 'none', $revision)) {
+                throw new FindingFormException('Die Wiedervorlage wurde inzwischen geändert. Prüfe den angezeigten Termin, bevor du erneut speicherst.', conflict: true);
+            }
             $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
             if ($action === 'complete') {
                 if (!$old || $old['completed_at'] !== null) throw new \InvalidArgumentException('Keine offene Wiedervorlage vorhanden.');
@@ -78,14 +84,19 @@ final class DisclosureRecordService
         $this->connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
         if (!$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$finding->getId()])) throw new \InvalidArgumentException('Fall nicht gefunden.');
     }
-    private function day(mixed $value): string
+    private function day(mixed $value, string $field): string
     {
-        if (!is_string($value)) throw new \InvalidArgumentException('Ungültige Angaben zur Meldeakte.');
-        FindingReadFilter::date($value); return $value;
+        if (!is_string($value)) throw new FindingFormException('Ungültige Angaben zur Meldeakte.', $field);
+        try {
+            FindingReadFilter::date($value);
+        } catch (\InvalidArgumentException $exception) {
+            throw new FindingFormException($exception->getMessage(), $field);
+        }
+        return $value;
     }
-    private function text(mixed $value, int $max, bool $multiline = false): string
+    private function text(mixed $value, int $max, string $field, bool $multiline = false): string
     {
-        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $max || preg_match($multiline ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u' : '/[\x00-\x1f\x7f]/u', $value)) throw new \InvalidArgumentException('Ungültige Angaben zur Meldeakte.');
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $max || preg_match($multiline ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u' : '/[\x00-\x1f\x7f]/u', $value)) throw new FindingFormException('Ungültige Angaben zur Meldeakte.', $field);
         return trim($value);
     }
 }

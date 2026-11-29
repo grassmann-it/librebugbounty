@@ -72,6 +72,19 @@ final class StudioFindingTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public function testInvalidComparisonLinksBackToTheSameCaseWithoutInvalidParameters(): void
+    {
+        $finding = $this->finding('invalid-comparison');
+        $path = '/findings/'.$finding->getId();
+        $response = $this->request($path.'?compare_before=missing&return_to=%2Ffindings%3Fscope%3Dall');
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('text/html; charset=UTF-8', $response->headers->get('Content-Type'));
+        $xpath = $this->xpath($response->getContent());
+        self::assertSame($path.'?return_to=%2Ffindings%3Fscope%3Dall', $xpath->evaluate('string(//main/a/@href)'));
+        self::assertStringContainsString('Der Vergleich benötigt Bildbelege dieses Falls.', $response->getContent());
+    }
+
     public function testStoredMarkupAndFailedOrMissingCaptureDiagnosticsAreEscaped(): void
     {
         $finding = $this->finding('escaping');

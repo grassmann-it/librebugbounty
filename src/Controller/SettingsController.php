@@ -7,6 +7,7 @@ use App\Service\RecheckScheduleService;
 use App\Service\SettingsService;
 use App\Service\ShortcutSettings;
 use App\Service\SystemHealthService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use App\Service\ReleaseUpdateService;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -19,6 +20,7 @@ final class SettingsController
     public function __construct(
         private readonly SettingsService $settings,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
         private readonly RecheckScheduleService $recheckSchedule,
         private readonly SystemHealthService $health,
         private readonly \App\Service\FollowUpService $followUp,
@@ -60,12 +62,12 @@ final class SettingsController
         if (array_key_exists('shortcut_bindings', $parameters) || array_key_exists('paste_submit_present', $parameters)) {
             $token = $parameters['_token'] ?? null;
             if (!is_string($token) || !$this->csrf->isTokenValid(new \Symfony\Component\Security\Csrf\CsrfToken('settings_preferences', $token))) {
-                return new Response($this->i18n->trans('Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.'), Response::HTTP_FORBIDDEN);
+                return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.', '/settings', 'Zurück zu Einstellungen');
             }
         }
         if (array_key_exists('paste_submit_present', $parameters)) {
             if ($parameters['paste_submit_present'] !== '1' || !in_array($parameters['paste_submit'] ?? '0', ['0', '1'], true)) {
-                return new Response($this->i18n->trans('Ungültige Einstellungsangaben.'), Response::HTTP_BAD_REQUEST);
+                return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
             }
             $pasteSubmitEnabled = ($parameters['paste_submit'] ?? '0') === '1';
         }
@@ -81,18 +83,12 @@ final class SettingsController
         if (!is_string($parameters['default_payload'] ?? null)
             || !is_string($parameters['review_timeout_ms'] ?? null)
         ) {
-            return new Response($this->i18n->trans('Ungültige Einstellungsangaben.'), Response::HTTP_BAD_REQUEST, [
-                'Content-Type' => 'text/plain; charset=UTF-8',
-                'Cache-Control' => 'no-store',
-            ]);
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
         }
         foreach (array_keys($optional) as $field) {
             if (array_key_exists($field, $parameters)) {
                 if (!is_string($parameters[$field])) {
-                    return new Response($this->i18n->trans('Ungültige Einstellungsangaben.'), Response::HTTP_BAD_REQUEST, [
-                        'Content-Type' => 'text/plain; charset=UTF-8',
-                        'Cache-Control' => 'no-store',
-                    ]);
+                    return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
                 }
                 $optional[$field] = trim($parameters[$field]);
             }
@@ -200,7 +196,7 @@ final class SettingsController
     {
         $token = $request->request->all()['_token'] ?? null;
         if (!is_string($token) || !$this->csrf->isTokenValid(new \Symfony\Component\Security\Csrf\CsrfToken('release_check', $token))) {
-            return new Response($this->i18n->trans('Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.'), Response::HTTP_FORBIDDEN, ['Cache-Control' => 'no-store']);
+            return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.', '/about', 'Zurück zu Über');
         }
         $this->updates->check(force: true);
 

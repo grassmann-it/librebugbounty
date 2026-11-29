@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Dto\FindingReadFilter;
 use App\Repository\FindingReadRepository;
 use App\Service\StudioExportProfileService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -17,6 +18,7 @@ final class StudioExportController
     public function __construct(
         private readonly StudioExportProfileService $profiles,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
         private readonly FindingReadRepository $findings,
     ) {}
 
@@ -26,7 +28,7 @@ final class StudioExportController
         try {
             $view = $this->profiles->get($request->query->all());
         } catch (\InvalidArgumentException $exception) {
-            return $this->invalidFilter($exception);
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/export', 'Filter zurücksetzen');
         }
         $isFirstStart = $this->findings->count(new FindingReadFilter(scope: 'all')) === 0;
         $cribrumPreview = $this->findings->findPage($view->filter, 5);
@@ -51,14 +53,14 @@ final class StudioExportController
         try {
             $options = $this->profiles->parse($request->query->all());
         } catch (\InvalidArgumentException $exception) {
-            return $this->invalidFilter($exception);
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/export', 'Filter zurücksetzen');
         }
 
         if ($options->profile === 'report') {
             try {
                 $path = $this->profiles->buildReportArchive($options);
             } catch (\InvalidArgumentException $exception) {
-                return $this->invalidFilter($exception);
+                return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/export', 'Filter zurücksetzen');
             }
             try {
                 $response = new BinaryFileResponse($path, Response::HTTP_OK, [
@@ -89,12 +91,5 @@ final class StudioExportController
                 'X-Content-Type-Options' => 'nosniff',
             ],
         );
-    }
-
-    private function invalidFilter(\InvalidArgumentException $exception): Response
-    {
-        return new Response($this->i18n->trans('Ungültiger Exportfilter: {message}', ['message' => $this->i18n->trans($exception->getMessage())]), Response::HTTP_BAD_REQUEST, [
-            'Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store',
-        ]);
     }
 }

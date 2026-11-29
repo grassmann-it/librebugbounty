@@ -124,6 +124,79 @@ final class DisclosureRecordTest extends DatabaseTestCase
         foreach (['disclosure_activity', 'disclosure_reminder'] as $table) self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
         $this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class); $migration->down(new Schema());
     }
+
+    public function testInvalidActivityKeepsAllFieldsAndCanBeCorrectedAndSavedOnce(): void
+    {
+        $finding = $this->finding();
+        $path = '/findings/'.$finding->getId();
+        $post = $this->form($this->request($path), 'data-disclosure-activity') + [
+            'activity' => 'response', 'channel' => 'web', 'occurred_on' => '2026-02-30',
+            'recipient' => 'Case owner', 'ticket' => 'CASE-2', 'comment' => "First line\n<draft-comment>Reply</draft-comment>",
+        ];
+
+        $invalid = $this->request($path.'/disclosure-record', 'POST', $post);
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertNull($invalid->headers->get('Location'));
+        $xpath = $this->xpath($invalid);
+        self::assertSame(1, $xpath->query('//input[@id="record-day" and @type="text" and @aria-invalid="true" and @aria-describedby="record-day-error" and @autofocus]')->length);
+        self::assertStringContainsString('JJJJ-MM-TT', $xpath->evaluate('string(//*[@id="record-day-error"])'));
+        self::assertSame('response', $xpath->evaluate('string(//*[@id="record-activity"]/option[@selected]/@value)'));
+        self::assertSame('web', $xpath->evaluate('string(//*[@id="record-channel"]/option[@selected]/@value)'));
+        foreach (['occurred_on' => 'day', 'recipient' => 'recipient', 'ticket' => 'ticket'] as $field => $id) {
+            self::assertSame($post[$field], $xpath->evaluate('string(//*[@id="record-'.$id.'"]/@value)'));
+        }
+        self::assertSame($post['comment'], ltrim($xpath->evaluate('string(//*[@id="record-comment"])'), "\n"));
+        self::assertSame(0, $xpath->query('//draft-comment')->length);
+        self::assertSame([], $this->records->state($finding)['activities']);
+
+        $fields = $this->form($invalid, 'data-disclosure-activity');
+        self::assertSame($post['entry_id'], $fields['entry_id']);
+        $corrected = array_replace($post, $fields, ['occurred_on' => '2026-02-28']);
+        self::assertSame(303, $this->request($path.'/disclosure-record', 'POST', $corrected)->getStatusCode());
+        self::assertSame(303, $this->request($path.'/disclosure-record', 'POST', $corrected)->getStatusCode());
+        $entries = $this->records->state($finding)['activities'];
+        self::assertCount(1, $entries);
+        self::assertSame($post['comment'], $entries[0]['comment']);
+    }
+
+    public function testInvalidAndStaleReminderKeepsDraftBesideTheSavedReminder(): void
+    {
+        $finding = $this->finding();
+        $path = '/findings/'.$finding->getId();
+        $post = $this->form($this->request($path), 'data-disclosure-reminder') + ['due_on' => '2026-12-08', 'next_step' => ''];
+        $this->saveReminder($finding, '2026-12-04', 'Saved step');
+        $saved = $this->records->state($finding);
+
+        $invalid = $this->request($path.'/disclosure-record', 'POST', $post);
+        self::assertSame(422, $invalid->getStatusCode());
+        $xpath = $this->xpath($invalid);
+        self::assertSame($post['due_on'], $xpath->evaluate('string(//*[@id="reminder-day"]/@value)'));
+        self::assertSame('', $xpath->evaluate('string(//*[@id="reminder-step"]/@value)'));
+        self::assertSame(1, $xpath->query('//input[@id="reminder-step" and @aria-describedby="reminder-step-error" and @autofocus]')->length);
+        self::assertSame('Gib einen nächsten Schritt für die Wiedervorlage an.', $xpath->evaluate('string(//*[@id="reminder-step-error"])'));
+        self::assertSame($saved, $this->records->state($finding));
+
+        $corrected = array_replace($post, $this->form($invalid, 'data-disclosure-reminder'), ['next_step' => 'Draft step']);
+        $conflict = $this->request($path.'/disclosure-record', 'POST', $corrected);
+        self::assertSame(409, $conflict->getStatusCode());
+        $xpath = $this->xpath($conflict);
+        self::assertStringContainsString('Saved step', $xpath->evaluate('string(//*[@data-current-reminder])'));
+        self::assertSame('Draft step', $xpath->evaluate('string(//*[@id="reminder-step"]/@value)'));
+        self::assertSame(1, $xpath->query('//form[@data-disclosure-reminder]//*[@id="record-reminder-form-error" and @role="alert"]')->length);
+        self::assertSame($saved, $this->records->state($finding));
+
+        $retry = array_replace($corrected, $this->form($conflict, 'data-disclosure-reminder'));
+        self::assertSame(303, $this->request($path.'/disclosure-record', 'POST', $retry)->getStatusCode());
+        self::assertSame('Draft step', $this->records->state($finding)['reminder']['next_step']);
+    }
+
+    private function xpath(Response $response): \DOMXPath
+    {
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
+
+        return new \DOMXPath($document);
+    }
     private function activity(array $overrides = []): array { return array_replace(['entry_id' => Uuid::v7()->toRfc4122(), 'activity' => 'reported', 'occurred_on' => '2026-01-01', 'channel' => 'email', 'recipient' => 'security@record.invalid'], $overrides); }
     private function saveReminder(Finding $f, string $day, string $step): void { $this->records->reminder($f, ['action' => 'save', 'revision' => $this->records->state($f)['revision'], 'due_on' => $day, 'next_step' => $step]); }
     private function finding(string $path = '/case'): Finding

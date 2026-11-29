@@ -14,6 +14,7 @@ use App\Service\ReviewQueueService;
 use App\Service\ReviewDispositionService;
 use App\Service\ReviewTrail;
 use App\Service\SettingsService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -37,6 +38,7 @@ final class ReviewController
         private readonly FindingRepository $findings,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
         private readonly ReviewTrail $trails,
         private readonly SettingsService $settings,
         private readonly \App\Service\FindingWorkPolicy $workPolicy,
@@ -86,9 +88,9 @@ final class ReviewController
             }
             $view = $this->queue->get($query, $card, $card !== null);
         } catch (\InvalidArgumentException $exception) {
-            return $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST);
+            return $this->reviewError($request, $exception->getMessage(), Response::HTTP_BAD_REQUEST);
         } catch (\UnexpectedValueException $exception) {
-            return $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_CONFLICT);
+            return $this->reviewError($request, $exception->getMessage(), Response::HTTP_CONFLICT);
         }
         $query = $request->query->all();
         $message = is_string($query['message'] ?? null) ? $query['message'] : null;
@@ -100,7 +102,7 @@ final class ReviewController
     public function assess(string $id, Request $request): Response
     {
         if (!Uuid::isValid($id) || !$this->findings->find($id) instanceof Finding) {
-            return $this->plain($this->i18n->trans('Fall nicht gefunden.'), Response::HTTP_NOT_FOUND);
+            return $this->reviewError($request, 'Fall nicht gefunden.', Response::HTTP_NOT_FOUND);
         }
         $parameters = $request->request->all();
         $submitted = [];
@@ -368,10 +370,10 @@ final class ReviewController
             $path = $this->queue->path($view->kind, $view->images, $id, null, $trail['id']);
             return new RedirectResponse($path.($prompt ? '&prompt='.rawurlencode($id) : ''), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $exception) {
-            return $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST);
+            return $this->reviewError($request, $exception->getMessage(), Response::HTTP_BAD_REQUEST);
         } catch (\UnexpectedValueException $exception) {
             return isset($trail) ? $this->navigationFailure($request, $trail, $exception->getMessage(), Response::HTTP_CONFLICT)
-                : $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_CONFLICT);
+                : $this->reviewError($request, $exception->getMessage(), Response::HTTP_CONFLICT);
         }
     }
 
@@ -390,7 +392,7 @@ final class ReviewController
     private function changeDisposition(string $id, Request $request, bool $resume): Response
     {
         if (!Uuid::isValid($id) || !$this->findings->find($id) instanceof Finding) {
-            return $this->plain($this->i18n->trans('Fall nicht gefunden.'), Response::HTTP_NOT_FOUND);
+            return $this->reviewError($request, 'Fall nicht gefunden.', Response::HTTP_NOT_FOUND);
         }
         $trail = null;
         try {
@@ -401,7 +403,7 @@ final class ReviewController
                 }
             }
             if (!$this->csrf->isTokenValid(new CsrfToken('review_'.($resume ? 'resume_' : 'defer_').$id, $parameters['_token'] ?? ''))) {
-                return $this->plain($this->i18n->trans('Die Änderung wurde nicht gespeichert. Formular bitte neu laden.'), Response::HTTP_FORBIDDEN);
+                return $this->reviewError($request, 'Die Änderung wurde nicht gespeichert. Formular bitte neu laden.', Response::HTTP_FORBIDDEN);
             }
             if (($parameters['trail_id'] ?? '') !== '') {
                 $trail = $this->trails->check($request->getSession(), $parameters['trail_id'], $parameters['trail_version'] ?? '', $id);
@@ -433,12 +435,12 @@ final class ReviewController
             }
             return new RedirectResponse($path.(str_contains($path, '?') ? '&' : '?').'message='.rawurlencode($message), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $error) {
-            return $this->plain($this->i18n->trans($error->getMessage()), Response::HTTP_BAD_REQUEST);
+            return $this->reviewError($request, $error->getMessage(), Response::HTTP_BAD_REQUEST);
         } catch (\UnexpectedValueException $error) {
-            return $trail === null ? $this->plain($this->i18n->trans($error->getMessage()), Response::HTTP_CONFLICT)
+            return $trail === null ? $this->reviewError($request, $error->getMessage(), Response::HTTP_CONFLICT)
                 : $this->navigationFailure($request, $trail, $error->getMessage(), Response::HTTP_CONFLICT);
         } catch (\Throwable) {
-            return $this->plain($this->i18n->trans('Die Änderung konnte nicht gespeichert werden. Bitte neu laden und erneut versuchen.'), Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->reviewError($request, 'Die Änderung konnte nicht gespeichert werden. Bitte neu laden und erneut versuchen.', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -542,7 +544,7 @@ final class ReviewController
                 'Content-Length' => strlen($image),
                 'Cache-Control' => 'no-store',
             ]);
-        });
+        }, transport: true);
     }
 
     #[Route(path: '/review/{id}/interactive-session/input', name: 'studio_review_interactive_input', methods: ['POST'])]
@@ -562,7 +564,7 @@ final class ReviewController
             $request->getSession()->set(self::INTERACTIVE_SESSION_PREFIX.$id, $record);
 
             return $this->interactiveRedirect($id);
-        });
+        }, transport: true);
     }
 
     #[Route(path: '/review/{id}/interactive-session/save', name: 'studio_review_interactive_save', methods: ['POST'])]
@@ -628,10 +630,10 @@ final class ReviewController
             $path = $this->queue->path($card['kind'], $card['images'], $card['after'], $card['evidence'], $trail['id'], $card['id']);
             return new RedirectResponse($path, Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $exception) {
-            return $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST);
+            return $this->reviewError($request, $exception->getMessage(), Response::HTTP_BAD_REQUEST);
         } catch (\UnexpectedValueException $exception) {
             return isset($trail) ? $this->navigationFailure($request, $trail, $exception->getMessage(), Response::HTTP_CONFLICT)
-                : $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_CONFLICT);
+                : $this->reviewError($request, $exception->getMessage(), Response::HTTP_CONFLICT);
         }
     }
 
@@ -661,12 +663,12 @@ final class ReviewController
             $message = $this->i18n->trans('Der Fall wurde auf unbewertet gesetzt.');
             return new RedirectResponse($path.'&message='.rawurlencode($message), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $exception) {
-            return $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_BAD_REQUEST);
+            return $this->reviewError($request, $exception->getMessage(), Response::HTTP_BAD_REQUEST);
         } catch (\UnexpectedValueException $exception) {
             return isset($trail) ? $this->navigationFailure($request, $trail, $exception->getMessage(), Response::HTTP_CONFLICT)
-                : $this->plain($this->i18n->trans($exception->getMessage()), Response::HTTP_CONFLICT);
+                : $this->reviewError($request, $exception->getMessage(), Response::HTTP_CONFLICT);
         } catch (\Throwable) {
-            return $this->plain($this->i18n->trans('Die Bewertung konnte nicht zurückgesetzt werden. Bitte Review neu laden.'), Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->reviewError($request, 'Die Bewertung konnte nicht zurückgesetzt werden. Bitte Review neu laden.', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -677,7 +679,7 @@ final class ReviewController
     }
 
     /** All worker access is behind the same browser-session and case checks. */
-    private function interactiveOperation(string $id, Request $request, callable $operation, bool $start = false): Response
+    private function interactiveOperation(string $id, Request $request, callable $operation, bool $start = false, bool $transport = false): Response
     {
         try {
             // GET show/frame are read-only, session-bound routes. Every POST,
@@ -725,15 +727,15 @@ final class ReviewController
 
             return $operation($detail, $record);
         } catch (HttpExceptionInterface $error) {
-            return $this->plain($this->i18n->trans($error->getMessage()), $error->getStatusCode());
+            return $this->interactiveError($request, $error->getMessage(), $error->getStatusCode(), $transport);
         } catch (\Throwable $error) {
             if ($error instanceof InteractiveCaptureInvalidatedException || $this->workerSessionGone($error)) {
                 $this->closeExistingInteractiveSession($request, $id);
-                return $this->plain($this->i18n->trans('Die interaktive Browser-Session ist nicht mehr verfügbar. Bitte im Review neu starten.'), Response::HTTP_GONE);
+                return $this->interactiveError($request, 'Die interaktive Browser-Session ist nicht mehr verfügbar. Bitte im Review neu starten.', Response::HTTP_GONE, $transport);
             }
             // Transport, worker 5xx, storage and DB failures are inconclusive.
             // Retain the binding so a transient failure cannot discard a page.
-            return $this->plain($this->i18n->trans('Die interaktive Browser-Aktion ist vorübergehend fehlgeschlagen. Bitte erneut versuchen.'), Response::HTTP_BAD_GATEWAY);
+            return $this->interactiveError($request, 'Die interaktive Browser-Aktion ist vorübergehend fehlgeschlagen. Bitte erneut versuchen.', Response::HTTP_BAD_GATEWAY, $transport);
         }
     }
 
@@ -977,7 +979,7 @@ final class ReviewController
     {
         $card = $trail['current'];
         if ($card === null || !$this->queue->exists($card['id'])) {
-            return $this->plain($this->i18n->trans($message), $status);
+            return $this->reviewError($request, $message, $status);
         }
         $view = $this->queue->get($this->cardQuery($card, $trail['id']), $card['id'], $card['explicit']);
         return $this->render($request, $view, null, $this->i18n->trans($message), [], $status);
@@ -1066,8 +1068,17 @@ final class ReviewController
         return new Response($html, $status, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
     }
 
-    private function plain(string $message, int $status): Response
+    private function reviewError(Request $request, string $message, int $status): Response
     {
-        return new Response($message, $status, ['Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        return $this->errorPage->render($request, $status, $message, '/review', 'Zur Review');
+    }
+
+    private function interactiveError(Request $request, string $message, int $status, bool $transport): Response
+    {
+        if (!$transport) {
+            return $this->reviewError($request, $message, $status);
+        }
+
+        return new Response($this->i18n->trans($message), $status, ['Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store']);
     }
 }

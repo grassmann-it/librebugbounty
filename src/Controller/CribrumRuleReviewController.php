@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Service\CribrumRuleReviewService;
+use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -20,6 +21,7 @@ final class CribrumRuleReviewController
         private readonly CribrumRuleReviewService $rules,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly UiTranslator $i18n,
+        private readonly StudioErrorPage $errorPage,
     ) {}
 
     #[Route('/settings/cribrum/rule-review', name: 'cribrum_rule_review', methods: ['GET'])]
@@ -30,7 +32,7 @@ final class CribrumRuleReviewController
         $page = $query['page'] ?? '1';
         if (!in_array($status, ['pending', 'reviewed'], true)
             || !is_string($page) || preg_match('/^[1-9][0-9]{0,5}$/D', $page) !== 1) {
-            return new Response($this->i18n->trans('Ungültige Auswahl.'), 400);
+            return $this->errorPage->render($request, 400, 'Ungültige Auswahl.', '/settings/cribrum/rule-review', 'Filter zurücksetzen');
         }
         return $this->render($status, (int) $page);
     }
