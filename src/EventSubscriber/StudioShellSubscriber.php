@@ -3,8 +3,7 @@
 namespace App\EventSubscriber;
 
 use App\Service\ReviewQueueService;
-use Doctrine\DBAL\Exception\InvalidFieldNameException;
-use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\DBAL\Exception\DriverException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -31,7 +30,7 @@ final class StudioShellSubscriber implements EventSubscriberInterface
     {
         try {
             return $this->reviews->readyCount();
-        } catch (TableNotFoundException|InvalidFieldNameException) {
+        } catch (DriverException) {
             // Settings and system status must remain available before migration.
             return null;
         }
