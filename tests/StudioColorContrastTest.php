@@ -78,7 +78,7 @@ final class StudioColorContrastTest extends TestCase
         foreach ([
             'components.css' => '.lbb-badge--info',
             'studio.css' => '.cribrum-badge[data-certainty="confirmed"]',
-            'studio-review.css' => '.review-claim-badge[data-review-claim-state="confirmed"]:has(input:checked)',
+            'studio-review.css' => '.review-claim-badge[data-review-claim-state="confirmed"]',
         ] as $file => $selector) {
             $css = (string) file_get_contents(self::CSS.'/'.$file);
             self::assertSame(1, preg_match('/'.preg_quote($selector, '/').'\s*\{([^}]+)\}/', $css, $rule));

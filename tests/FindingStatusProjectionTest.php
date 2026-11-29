@@ -90,16 +90,18 @@ final class FindingStatusProjectionTest extends DatabaseTestCase
         self::assertSame('Kontakt fehlt', $status['Meldung']['label']);
 
         foreach ([
-            ['assessment' => ManualAssessment::FIXED],
-            ['legacyStatus' => FindingStatus::FIXED, 'observationResult' => RetestResult::INCONCLUSIVE],
-        ] as $finding) {
+            'Manuelle Prüfung' => ['assessment' => ManualAssessment::FIXED],
+            'Keine aufgezeichnete manuelle Bewertung' => ['legacyStatus' => FindingStatus::FIXED, 'observationResult' => RetestResult::INCONCLUSIVE],
+        ] as $source => $finding) {
             $status = $this->projection()->project($this->finding($finding));
             self::assertSame('Behoben', $status['Urteil']['label']);
             self::assertSame('ok', $status['Urteil']['tone']);
+            self::assertSame($source, $status['Urteil']['source']);
         }
 
         $status = $this->projection()->project($this->finding(['legacyStatus' => FindingStatus::DUPLICATE]));
         self::assertSame('Verworfen', $status['Urteil']['label']);
+        self::assertSame('Im Archiv · historische Kennzeichnung', $status['Urteil']['source']);
         self::assertSame('Duplikat', $status['Urteil']['cause']);
     }
 

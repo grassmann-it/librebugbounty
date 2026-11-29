@@ -182,8 +182,8 @@ final class IntakeSessionConcurrencyTest extends DatabaseTestCase
             'DATABASE_URL' => (string) $_SERVER['DATABASE_URL'],
             'EVIDENCE_STORAGE_DIR' => (string) $_SERVER['EVIDENCE_STORAGE_DIR'],
             'PLAYWRIGHT_WORKER_URL' => 'http://127.0.0.1:1',
-            'INTAKE_CONCURRENT_CACHE_DIR' => $fixtureDir.'/cache',
-            'INTAKE_CONCURRENT_LOG_DIR' => $fixtureDir.'/logs',
+            'INTAKE_CONCURRENT_CACHE_DIR' => APP_TEST_ROOT.'/intake-worker-cache',
+            'INTAKE_CONCURRENT_LOG_DIR' => APP_TEST_ROOT.'/intake-worker-logs',
         ]), timeout: 15);
     }
 
@@ -195,7 +195,7 @@ final class IntakeSessionConcurrencyTest extends DatabaseTestCase
                 self::fail('Intake fixture stopped before signaling: '.$process->getOutput().$process->getErrorOutput());
             }
             if (microtime(true) >= $deadline) {
-                self::fail('Timed out waiting for intake fixture signal '.$path);
+                self::fail('Timed out waiting for intake fixture signal '.$path.': '.$process->getOutput().$process->getErrorOutput());
             }
             usleep(1000);
         }

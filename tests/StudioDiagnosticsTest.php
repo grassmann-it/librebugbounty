@@ -193,7 +193,8 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         self::assertCount(10, $first['rows']);
         self::assertCount(6, $second['rows']);
         self::assertSame([], array_values(array_intersect(array_column($first['rows'], 'id'), array_column($second['rows'], 'id'))));
-        self::assertSame(2, $service->get(['page' => '999'])['page']);
+        self::assertSame(1, $service->get(['page' => '999'])['page']);
+        self::assertSame(2, $service->get(['page' => '999', 'pageSize' => '10'])['page']);
         self::assertSame(12, $first['groups']['timeout']['count']);
         self::assertCount(12, array_merge($first['groups']['timeout']['rows'], $second['groups']['timeout']['rows']));
         self::assertSame(2, $first['groups']['missing-image']['count']);

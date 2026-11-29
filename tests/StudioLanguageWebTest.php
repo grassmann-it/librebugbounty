@@ -93,7 +93,7 @@ final class StudioLanguageWebTest extends DatabaseTestCase
     public function testSharedWebTranslatorDoesNotCarryOneBrowserPreferenceIntoAnother(): void
     {
         $before = $this->snapshot();
-        foreach ([['de', 'Fälle'], ['en', 'Cases'], [null, 'Cases'], ['de', 'Fälle'], ['invalid', 'Cases']] as [$locale, $heading]) {
+        foreach ([['de', 'Bestand'], ['en', 'Inventory'], [null, 'Inventory'], ['de', 'Bestand'], ['invalid', 'Inventory']] as [$locale, $heading]) {
             $response = $this->request('/findings', $locale === null ? [] : ['lbb_locale' => $locale]);
             $xpath = $this->xpath($response->getContent());
             self::assertSame($locale === 'de' ? 'de' : 'en', $xpath->evaluate('string(/html/@lang)'));

@@ -26,10 +26,9 @@ final class FindingReadWebTest extends DatabaseTestCase
         self::assertStringContainsString('Uneindeutig (inconclusive)', $manual);
         self::assertStringContainsString('Manuell', $manual);
         $auto = $this->row($html, $cases['auto']->getId());
+        self::assertStringContainsString('Behoben', $auto);
         self::assertStringContainsString('Keine aufgezeichnete manuelle Bewertung', $auto);
         self::assertStringContainsString('Kein Nachweis (fixed)', $auto);
-        self::assertStringContainsString('Historische Herkunft unklar', $auto);
-        self::assertStringContainsString('manual_checking', $auto);
         self::assertStringContainsString('Kontaktiert', $this->row($html, $cases['confirmed']->getId()));
         self::assertStringNotContainsString('<img ', $html);
         self::assertStringNotContainsString('private fixture note', $html);
@@ -48,6 +47,7 @@ final class FindingReadWebTest extends DatabaseTestCase
         self::assertSame(1, $this->xpath($detail)->query('//body[@data-studio-detail]')->length);
         self::assertStringContainsString('Kein Nachweis (fixed)', $detail);
         self::assertStringContainsString('Historischer Bestand · Herkunft und Entscheidungsgrundlage unbekannt', $detail);
+        self::assertStringContainsString('manual_checking', $detail);
         self::assertSame('unknown', $this->xpath($detail)->query('//*[@data-assessment]')->item(0)->getAttribute('data-assessment'));
         self::assertSame($before, $this->snapshot());
         self::assertSame($paths, $storage->listPaths());
@@ -73,8 +73,10 @@ final class FindingReadWebTest extends DatabaseTestCase
             }
         }
         $html = $this->get('/findings?scope=duplicates')->getContent();
-        self::assertStringContainsString('Verworfen · Duplikat', $this->row($html, $cases['duplicate']->getId()));
-        self::assertStringContainsString('Keine aufgezeichnete manuelle Bewertung', $this->row($html, $cases['legacy_duplicate']->getId()));
+        $duplicate = $this->row($html, $cases['duplicate']->getId());
+        self::assertStringContainsString('Verworfen', $duplicate);
+        self::assertStringContainsString('Duplikat', $duplicate);
+        self::assertStringContainsString('Manuelle Prüfung', $duplicate);
         self::assertStringContainsString('Im Archiv · historische Kennzeichnung', $this->row($html, $cases['legacy_duplicate']->getId()));
 
         $query = 'scope=duplicates&pageSize=25&message=fixture%20message';
@@ -109,7 +111,7 @@ final class FindingReadWebTest extends DatabaseTestCase
             parse_str(parse_url($link, PHP_URL_QUERY), $query);
             self::assertArrayNotHasKey('domain', $query);
             self::assertArrayNotHasKey('legacy_status', $query);
-            self::assertSame('10', $query['pageSize']);
+            self::assertSame('25', $query['pageSize']);
             unset($query['pageSize']);
             self::assertLessThanOrEqual(2, count($query));
             $linked = $this->get($link)->getContent();

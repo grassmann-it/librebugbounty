@@ -5,6 +5,7 @@ use App\Service\FindingService;
 use App\Service\IntakeActivityService;
 use App\Tests\Support\ConcurrentWorkerKernel;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
@@ -12,13 +13,10 @@ require dirname(__DIR__, 2).'/vendor/autoload.php';
 $resultFile = $fixtureDir.'/result-'.$mode.'.json';
 
 try {
-    $kernel = new ConcurrentWorkerKernel('test', false);
-    $kernel->boot();
-    $container = $kernel->getContainer()->get('test.service_container');
-    $connection = $container->get(Connection::class);
-    $connection->executeStatement('PRAGMA busy_timeout = 1000');
-
     if ($mode === 'held-writer') {
+        // This process only needs a separate connection to the PHPUnit fixture database.
+        $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => dirname($fixtureDir).'/database.sqlite']);
+        $connection->executeStatement('PRAGMA busy_timeout = 1000');
         $connection->transactional(function () use ($connection, $url, $fixtureDir): void {
             $connection->executeStatement('UPDATE finding SET title = ? WHERE url = ?', ['worker committed', $url]);
             touch($fixtureDir.'/writer-held');
@@ -30,10 +28,15 @@ try {
                 usleep(1000);
             }
         });
-        $kernel->shutdown();
+        $connection->close();
         exit(0);
     }
 
+    $kernel = new ConcurrentWorkerKernel('test', false);
+    $kernel->boot();
+    $container = $kernel->getContainer()->get('test.service_container');
+    $connection = $container->get(Connection::class);
+    $connection->executeStatement('PRAGMA busy_timeout = 1000');
     $findings = $container->get(FindingService::class);
 
     if ($mode === 'held-browser') {

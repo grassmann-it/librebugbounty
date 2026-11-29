@@ -103,25 +103,37 @@ final class ShortcutSettings
             if (!is_string($value)) throw new \InvalidArgumentException('Ungültige Tastenkürzel.');
             $provided[$action] = self::normalize($value);
         }
-        $bindings = self::DEFAULTS;
-        $used = [];
-        foreach ($bindings as $action => $default) {
+        $bindings = [];
+        foreach (self::DEFAULTS as $action => $default) {
             $value = $provided[$action] ?? $default;
-            // A newly introduced default yields to a saved binding.
+            // A newly introduced default yields to a saved binding in the same scope.
             if (!array_key_exists($action, $provided) && in_array($action, self::ADDED_DEFAULTS, true)
-                && in_array($default, $provided, true)) {
+                && self::conflicts($action, $default, $provided)) {
                 $value = '';
             }
             if ($value !== '' && str_starts_with($action, 'nav.') && !preg_match('/(?:Ctrl|Alt|Meta)\+/', $value)) {
                 throw new \InvalidArgumentException('Seitenwechsel benötigen eine Tastenkombination mit Ctrl, Alt oder Meta.');
             }
-            if ($value !== '' && isset($used[$value])) {
+            if ($value !== '' && self::conflicts($action, $value, $bindings)) {
                 throw new \InvalidArgumentException('Jedes Tastenkürzel darf nur einmal vergeben werden.');
             }
-            if ($value !== '') $used[$value] = true;
             $bindings[$action] = $value;
         }
         return $bindings;
+    }
+
+    /** @param array<string, string> $bindings */
+    private static function conflicts(string $action, string $binding, array $bindings): bool
+    {
+        $scope = strstr($action, '.', true);
+        foreach (array_keys($bindings, $binding, true) as $otherAction) {
+            $otherScope = strstr($otherAction, '.', true);
+            if ($scope === $otherScope || $scope === 'nav' || $otherScope === 'nav') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function normalize(string $value): string

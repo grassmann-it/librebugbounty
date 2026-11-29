@@ -79,7 +79,7 @@ final class FirstStartWebTest extends DatabaseTestCase
         self::assertStringContainsString($locale === 'de' ? 'Keine aktiven Fälle' : 'No active cases', $xpath->evaluate('string(//*[@data-list-empty-state="archived"])'));
         $archivePath = $xpath->evaluate('string(//*[@data-list-empty-state="archived"]//a[starts-with(@href,"/findings?")]/@href)');
         parse_str((string) parse_url($archivePath, PHP_URL_QUERY), $archiveQuery);
-        self::assertSame(['scope' => 'discarded', 'pageSize' => '10'], $archiveQuery, 'A scope change starts at page one without being marked as pagination.');
+        self::assertSame(['scope' => 'discarded', 'pageSize' => '25'], $archiveQuery, 'A scope change starts at page one without being marked as pagination.');
         $archive = $this->xpath($this->request($archivePath)->getContent());
         self::assertSame(1, $archive->query('//*[@data-finding-id="'.$finding->getId().'"]')->length);
         foreach (['/statistics', '/export', '/review'] as $path) {
@@ -98,10 +98,10 @@ final class FirstStartWebTest extends DatabaseTestCase
             $xpath = $this->xpath($this->request($path)->getContent());
             self::assertSame(0, $xpath->query('//*[@data-first-start]')->length, $path);
             self::assertSame(1, $xpath->query('//*[@data-list-empty-state="filtered"]')->length, $path);
-            self::assertSame(1, $xpath->query('//*[@data-list-empty-state="filtered"]//a[@href="/findings?pageSize=10"]')->length, $path);
+            self::assertSame(1, $xpath->query('//*[@data-list-empty-state="filtered"]//a[@href="/findings?pageSize=25"]')->length, $path);
             self::assertStringContainsString($locale === 'de' ? 'Keine Fälle für diese Filter' : 'No cases match these filters', $xpath->evaluate('string(//*[@data-list-empty-state="filtered"])'), $path);
         }
-        $reset = $this->xpath($this->request('/findings?pageSize=10')->getContent());
+        $reset = $this->xpath($this->request('/findings?pageSize=25')->getContent());
         self::assertSame(1, $reset->query('//*[@data-finding-id="'.$finding->getId().'"]')->length);
         self::assertSame($before, $this->snapshot());
     }

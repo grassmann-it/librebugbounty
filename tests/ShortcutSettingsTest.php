@@ -72,6 +72,8 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         yield 'explicit display collision' => [['review.fixed' => 'M', 'review.menu' => 'M']];
         yield 'duplicate display keys' => [['review.menu' => 'I', 'review.details' => 'I']];
         yield 'context collision' => [['review.fixed' => 'Alt+Shift+B', 'nav.inventory' => 'Alt+Shift+B']];
+        yield 'inventory collision' => [['inventory.next' => 'X', 'inventory.select' => 'X']];
+        yield 'inventory and navigation collision' => [['inventory.menu' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
         yield 'browser paste' => [['review.fixed' => 'Ctrl+V']];
         yield 'reserved palette' => [['nav.status' => ShortcutSettings::PALETTE_SHORTCUT]];
         yield 'reserved Mac palette' => [['review.menu' => ShortcutSettings::PALETTE_SHORTCUT_MAC]];
@@ -166,7 +168,20 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         $bindings = ShortcutSettings::validate(['review.fixed' => 'C']);
         self::assertSame('C', $bindings['review.fixed']);
         self::assertSame('', $bindings['review.copy']);
+        self::assertSame('C', $bindings['inventory.copy']);
         self::assertSame('Alt+Shift+Y', ShortcutSettings::validate(['review.copy' => 'Alt+Shift+Y'])['review.copy']);
+    }
+
+    public function testSavedReviewAndInventoryBindingsCanShareKeys(): void
+    {
+        $custom = ['review.back' => 'B', 'inventory.next' => 'ArrowLeft', 'inventory.previous' => '1'];
+        $settings = self::getContainer()->get(SettingsService::class);
+        $settings->save(['ui.shortcuts' => json_encode($custom)]);
+        $bindings = self::getContainer()->get(ShortcutSettings::class)->bindings();
+        self::assertSame($custom, array_intersect_key($bindings, $custom));
+        self::assertSame('ArrowLeft', $bindings['review.fixed']);
+        self::assertSame('B', $bindings['inventory.board']);
+        self::assertSame($bindings, ShortcutSettings::validate($bindings));
     }
 
     public function testProductDefaultsAndExistingShortcutSettingsRemainCompatible(): void

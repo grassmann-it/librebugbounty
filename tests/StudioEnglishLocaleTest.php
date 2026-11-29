@@ -35,7 +35,7 @@ final class StudioEnglishLocaleTest extends DatabaseTestCase
     {
         $pages = [
             ['/', 'Add URL', 'URL erfassen'],
-            ['/findings', 'Cases', 'Fälle'],
+            ['/findings', 'Inventory', 'Bestand'],
             ['/review?images=all', 'Manual review', 'Manuelle Prüfung'],
             ['/statistics', 'From first report to resolution.', 'Von der ersten Meldung bis zur Behebung.'],
             ['/export', 'What do you want to export for?', 'Wofür möchtest du exportieren?'],

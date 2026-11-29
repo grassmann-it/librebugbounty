@@ -149,15 +149,15 @@ final class FindingStatusProjection
             || in_array($finding->legacyStatus, [FindingStatus::DISCARDED, FindingStatus::DUPLICATE], true)) {
             $duplicate = $finding->discardReason === ManualAssessment::DUPLICATE || $finding->legacyStatus === FindingStatus::DUPLICATE;
             return $this->cell('Verworfen', 'outline', $finding->assessedAt,
-                $finding->assessment === ManualAssessment::DISCARDED ? 'Manuelle Prüfung' : null,
+                $finding->assessment === ManualAssessment::DISCARDED ? 'Manuelle Prüfung' : 'Im Archiv · historische Kennzeichnung',
                 $duplicate ? 'Duplikat' : null);
         }
 
         return match (true) {
             $finding->assessment === ManualAssessment::CONFIRMED => $this->cell(FindingReadLabels::assessment(ManualAssessment::CONFIRMED), 'err', $finding->assessedAt, 'Manuelle Prüfung'),
-            $finding->assessment === ManualAssessment::FIXED,
-            $finding->legacyReviewState === ReviewState::CONFIRMED_FIXED => $this->cell('Behoben', 'ok', $finding->assessedAt, 'Manuelle Prüfung'),
-            $finding->legacyStatus === FindingStatus::FIXED => $this->cell('Behoben', 'ok'),
+            $finding->assessment === ManualAssessment::FIXED => $this->cell('Behoben', 'ok', $finding->assessedAt, 'Manuelle Prüfung'),
+            $finding->legacyReviewState === ReviewState::CONFIRMED_FIXED,
+            $finding->legacyStatus === FindingStatus::FIXED => $this->cell('Behoben', 'ok', source: FindingReadLabels::assessment(null)),
             default => $this->cell('Offen'),
         };
     }
