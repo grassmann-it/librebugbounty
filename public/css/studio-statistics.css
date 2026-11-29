@@ -7,6 +7,11 @@
   --stat-chart-height: 240px;
   overflow: hidden;
 }
+[data-statistics] :is([data-metric="reported"], [data-stat-kpi="reported"], [data-chart-series="reported"]) { --metric-color: var(--stat-reported); }
+[data-statistics] :is([data-metric="contacted"], [data-stat-kpi="contacted"], [data-chart-series="contacted"]) { --metric-color: var(--stat-contacted); }
+[data-statistics] :is([data-metric="confirmed"], [data-stat-kpi="confirmed"], [data-chart-series="confirmed"]) { --metric-color: var(--stat-confirmed); }
+[data-statistics] :is([data-metric="fixed"], [data-stat-kpi="fixed"], [data-chart-series="fixed"]) { --metric-color: var(--stat-fixed); }
+[data-statistics] [data-stat-kpi="hosts"] { --metric-color: #9fb0c8; }
 .stat-main { position: relative; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #48525f transparent; }
 .stat-content { width: 100%; max-width: 1320px; margin: 0 auto; padding: 28px 30px 38px; }
 .stat-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
@@ -76,7 +81,9 @@ a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #2
 .stat-chart-graphic { min-width: 0; }
 .stat-chart-svg { display: block; width: 100%; height: var(--stat-chart-height); overflow: visible; outline-offset: 7px !important; touch-action: pan-y; }
 .stat-chart-grid { stroke: #344051; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 3 5; }
-.stat-series-line { stroke-width: 2.3; fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.stat-series-line { stroke: var(--metric-color); stroke-width: 2.3; fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+[data-chart-series] circle { fill: var(--metric-color); }
+[data-chart-point] { stroke: var(--c-panel); }
 [data-series-path="contacted"] { stroke-dasharray: 8 5; }
 [data-series-path="fixed"] { stroke-dasharray: 2 5; }
 [data-series-path="confirmed"] { stroke-dasharray: 8 4 2 4; }

@@ -8,7 +8,6 @@ $series = $view['series'];
 $history = $view['history'] ?? null;
 $contactHistoryUrl = '/findings?'.http_build_query(['scope' => 'all', 'event' => 'contacted'] + ($filters['tld'] === '' ? [] : ['tld' => $filters['tld']]), '', '&', PHP_QUERY_RFC3986);
 $metrics = ['reported' => 'Erfasst', 'contacted' => 'Kontaktiert', 'confirmed' => 'Bestätigt', 'fixed' => 'Behoben'];
-$metricColors = ['reported' => '#80adff', 'contacted' => '#bca4ff', 'fixed' => '#77dbb0', 'confirmed' => '#e9bf7e', 'hosts' => '#9fb0c8'];
 $mainMetrics = array_keys($metrics);
 $formatShare = static fn (float $share): string => $share > 0 && $share < 1 ? '< 1%' : $t('{number} %', ['number' => $formatNumber($share)]);
 $fullRowLabel = static fn (array $row): string => $formatDate($row['from']).($row['from'] === $row['to'] ? '' : ' – '.$formatDate($row['to']));
@@ -164,7 +163,7 @@ ob_start();
         <section class="stat-kpis" aria-labelledby="statistics-activity-section">
           <?php foreach ([...$mainMetrics, 'hosts'] as $metric): ?>
             <?php $kpi = $view['kpis'][$metric]; $tag = $kpi['url'] === null ? 'div' : 'a'; $hint = match ($metric) { 'reported' => 'Neue Fälle im Eingang', 'contacted' => 'Gespeicherte Kontaktmarkierungen', 'confirmed' => 'Erstmals bestätigt', 'fixed' => 'Erstmals als behoben eingestuft', default => 'Verschiedene Hosts neuer Fälle' }; ?>
-            <<?= $tag ?> class="stat-kpi" data-stat-kpi="<?= $escape($metric) ?>" data-count="<?= $escape($kpi['count']) ?>" style="--metric-color: <?= $escape($metricColors[$metric]) ?>"<?= $kpi['url'] === null ? '' : ' href="'.$escape($kpi['url']).'"' ?>>
+            <<?= $tag ?> class="stat-kpi" data-stat-kpi="<?= $escape($metric) ?>" data-count="<?= $escape($kpi['count']) ?>"<?= $kpi['url'] === null ? '' : ' href="'.$escape($kpi['url']).'"' ?>>
               <span class="stat-kpi-label"><?= $escape($t($metrics[$metric] ?? $kpi['label'])) ?><?= $kpi['url'] === null ? '' : '<span aria-hidden="true">↗</span>' ?></span>
               <strong class="stat-kpi-value"><?= $escape($formatNumber($kpi['count'])) ?></strong>
               <span class="stat-kpi-bottom"><span><?= $escape($t($hint)) ?></span>
@@ -176,8 +175,8 @@ ob_start();
 
         <section class="stat-card stat-chart-card" aria-labelledby="statistics-activity-title">
           <div class="stat-card-heading"><div><p class="stat-card-eyebrow"><?= $escape($t('Aktivität')) ?></p><h2 id="statistics-activity-title"><?= $escape($t('Deine Arbeit im Verlauf')) ?></h2><p><?= $escape($t(match ($period['granularity']) { 'week' => 'Wochenwerte', 'month' => $period['bucketMonths'] > 1 ? '{months}-Monatswerte' : 'Monatswerte', default => 'Tageswerte' }, ['months' => $formatNumber($period['bucketMonths'])])) ?> · <?= $escape($t('Jeder Schritt zählt an seinem eigenen Datum.')) ?></p><p class="stat-scale-explanation"><?= $escape($t('Gemeinsame Skala für alle vier Reihen.')) ?></p></div></div>
-          <div class="stat-static-legend" data-no-js><?php foreach ($metrics as $metric => $label): ?><span data-metric="<?= $escape($metric) ?>" style="--metric-color: <?= $escape($metricColors[$metric]) ?>"><i class="stat-legend-line" aria-hidden="true"></i><?= $escape($t($label)) ?></span><?php endforeach; ?></div>
-          <fieldset class="stat-series-controls" data-js-only hidden><legend class="studio-sr-only"><?= $escape($t('Diagrammlinien auswählen')) ?></legend><?php foreach ($metrics as $metric => $label): ?><label data-metric="<?= $escape($metric) ?>" style="--metric-color: <?= $escape($metricColors[$metric]) ?>"><input type="checkbox" data-series-toggle="<?= $escape($metric) ?>" checked><i class="stat-legend-line" aria-hidden="true"></i><?= $escape($t($label)) ?></label><?php endforeach; ?></fieldset>
+          <div class="stat-static-legend" data-no-js><?php foreach ($metrics as $metric => $label): ?><span data-metric="<?= $escape($metric) ?>"><i class="stat-legend-line" aria-hidden="true"></i><?= $escape($t($label)) ?></span><?php endforeach; ?></div>
+          <fieldset class="stat-series-controls" data-js-only hidden><legend class="studio-sr-only"><?= $escape($t('Diagrammlinien auswählen')) ?></legend><?php foreach ($metrics as $metric => $label): ?><label data-metric="<?= $escape($metric) ?>"><input type="checkbox" data-series-toggle="<?= $escape($metric) ?>" checked><i class="stat-legend-line" aria-hidden="true"></i><?= $escape($t($label)) ?></label><?php endforeach; ?></fieldset>
           <div class="stat-chart-plot">
             <div class="stat-chart-axis-y" aria-hidden="true" data-chart-y-axis><?php foreach ($axisTicks as $tick): ?><span><?= $escape($formatNumber($tick)) ?></span><?php endforeach; ?></div>
             <div class="stat-chart-graphic">
@@ -185,10 +184,10 @@ ob_start();
                 <g data-chart-grid><?php foreach ($axisTicks as $tick): ?><?php $tickY = $plotHeight - $plotHeight * $tick / $axisMaximum; ?><line class="stat-chart-grid" x1="0" x2="1000" y1="<?= $escape($tickY) ?>" y2="<?= $escape($tickY) ?>"/><?php endforeach; ?></g>
                 <line class="stat-crosshair" data-chart-crosshair x1="0" x2="0" y1="0" y2="<?= $plotHeight ?>" hidden/>
                 <?php foreach ($metrics as $metric => $label): ?>
-                  <g data-chart-series="<?= $escape($metric) ?>" data-count="<?= $escape($view['kpis'][$metric]['count']) ?>" style="--metric-color: <?= $escape($metricColors[$metric]) ?>">
-                    <path class="stat-series-line" data-series-path="<?= $escape($metric) ?>" d="<?= $escape($plotPath($metric)) ?>" stroke="<?= $escape($metricColors[$metric]) ?>"/>
-                    <?php if (count($series) === 1): ?><circle data-series-single="<?= $escape($metric) ?>" cx="500" cy="<?= $escape($plotHeight - $plotHeight * $series[0][$metric] / $axisMaximum) ?>" r="3" fill="<?= $escape($metricColors[$metric]) ?>" vector-effect="non-scaling-stroke"/><?php endif; ?>
-                    <circle data-chart-point="<?= $escape($metric) ?>" cx="0" cy="0" r="4" fill="<?= $escape($metricColors[$metric]) ?>" stroke="#1b212a" stroke-width="1.5" vector-effect="non-scaling-stroke" hidden/>
+                  <g data-chart-series="<?= $escape($metric) ?>" data-count="<?= $escape($view['kpis'][$metric]['count']) ?>">
+                    <path class="stat-series-line" data-series-path="<?= $escape($metric) ?>" d="<?= $escape($plotPath($metric)) ?>"/>
+                    <?php if (count($series) === 1): ?><circle data-series-single="<?= $escape($metric) ?>" cx="500" cy="<?= $escape($plotHeight - $plotHeight * $series[0][$metric] / $axisMaximum) ?>" r="3" vector-effect="non-scaling-stroke"/><?php endif; ?>
+                    <circle data-chart-point="<?= $escape($metric) ?>" cx="0" cy="0" r="4" stroke-width="1.5" vector-effect="non-scaling-stroke" hidden/>
                   </g>
                 <?php endforeach; ?>
               </svg>

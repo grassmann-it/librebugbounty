@@ -139,9 +139,8 @@ async function main() {
     assert.equal(await page.locator('[data-workspace-tabs] a[href="/statistics"]').count(), 0);
     assert.equal(await page.locator('[data-activity-chart]').count(), 1, 'All activity shares one SVG plot');
     assert.equal(await page.locator('[data-chart-crosshair]').count(), 1, 'The shared chart has one inspection crosshair');
-    // This view renders four series (including "confirmed") on 21b065d as well.
-    assert.equal(await page.locator('[data-series-toggle]').count(), 3);
-    assert.equal(await page.locator('[data-chart-series]').count(), 3);
+    assert.equal(await page.locator('[data-series-toggle]').count(), 4);
+    assert.equal(await page.locator('[data-chart-series]').count(), 4);
     assert.equal(await page.locator('[data-chart-y-axis]').count(), 1, 'All lines share one labeled Y axis');
     for (const metric of ['reported', 'contacted', 'fixed']) {
       assert.equal(await page.locator(`[data-series-toggle="${metric}"]`).isChecked(), true, `${metric} must be visible by default`);

@@ -13,7 +13,6 @@
   if (!Array.isArray(view.series) || !Array.isArray(view.calendar)) return;
 
   const labels = Object.fromEntries(Object.entries({ reported: 'Erfasst', contacted: 'Kontaktiert', confirmed: 'Bestätigt', fixed: 'Behoben' }).map(([key, label]) => [key, t(label)]));
-  const colors = { reported: '#80adff', contacted: '#bca4ff', confirmed: '#e9bf7e', fixed: '#77dbb0' };
   const segmentColors = ['#80adff', '#bca4ff', '#77dbb0', '#e9bf7e', '#78cee3', '#e698b6', '#8c9cb4', '#adbe80'];
   const palettes = {
     reported: ['#283342', '#304f78', '#416fa8', '#5b90d2', '#80adff'],
@@ -70,7 +69,7 @@
       const url = localCaseUrl(row.urls[metric]);
       const item = document.createElement(url ? 'a' : 'span');
       if (url) item.href = url;
-      item.style.setProperty('--metric-color', colors[metric]);
+      item.dataset.metric = metric;
       item.append(document.createTextNode(labels[metric] + ' '));
       const value = document.createElement('b');
       value.textContent = number.format(count(row[metric]));
