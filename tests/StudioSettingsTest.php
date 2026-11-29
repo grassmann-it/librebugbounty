@@ -48,7 +48,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame('50', $xpath->evaluate('string(//input[@name="review_preload_count"]/@max)'));
             self::assertSame(1, $xpath->query('//label[@for="settings-review-preload-count"]')->length);
             self::assertSame('settings-review-preload-count-hint', $xpath->evaluate('string(//input[@name="review_preload_count"]/@aria-describedby)'));
-            self::assertSame('10', $xpath->evaluate('string(//select[@name="inventory_page_size"]/option[@selected]/@value)'));
+            self::assertSame('25', $xpath->evaluate('string(//select[@name="inventory_page_size"]/option[@selected]/@value)'));
             self::assertSame('report', $xpath->evaluate('string(//select[@name="export_profile"]/option[@selected]/@value)'));
             self::assertSame('latest', $xpath->evaluate('string(//select[@name="export_screenshot_mode"]/option[@selected]/@value)'));
             self::assertSame(0, $xpath->query('//select[@name="inventory_page_size"]/option[@value="all"]')->length);

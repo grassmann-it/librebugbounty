@@ -72,27 +72,44 @@ final class ClaimStateProjection
      */
     public function machineEvidence(string $findingId): array
     {
-        if (!CribrumClaimService::available($this->connection)) {
+        return $this->machineEvidenceForFindings([$findingId])[$findingId] ?? [];
+    }
+
+    /** @param list<string> $ids */
+    public function machineEvidenceForFindings(array $ids): array
+    {
+        if ($ids === [] || !CribrumClaimService::available($this->connection)) {
             return [];
         }
 
-        $rows = self::currentRowsSql($this->connection, machineOnly: true);
+        $sql = self::machineEvidenceSql($this->connection);
+        $rows = $this->connection->fetchAllKeyValue(
+            "SELECT f.id, $sql FROM finding f WHERE f.id IN (SELECT value FROM json_each(:ids))",
+            ['ids' => json_encode($ids, JSON_THROW_ON_ERROR)],
+        );
+
+        return array_map(static fn (string $row): array => json_decode($row, true, flags: JSON_THROW_ON_ERROR), $rows);
+    }
+
+    /** Scalar expression for the same machine evidence on a finding aliased f. */
+    public static function machineEvidenceSql(Connection $connection): string
+    {
+        if (!CribrumClaimService::available($connection)) {
+            return "'{}'";
+        }
+
+        $rows = self::currentRowsSql($connection, machineOnly: true);
         $codes = self::claimCodesSql();
         $rank = EvidenceState::rankSql('state');
         $bucket = "CASE WHEN code = 'waf_block' THEN 'waf' ELSE 'claim' END";
 
-        $evidence = $this->connection->fetchOne(
-            "SELECT (SELECT json_group_object(bucket, json_object('state', state, 'evidence_at', evidence_at)) FROM (
+        return "(SELECT json_group_object(bucket, json_object('state', state, 'evidence_at', evidence_at)) FROM (
                 SELECT $bucket AS bucket, state, evidence_at, ROW_NUMBER() OVER (
                     PARTITION BY $bucket
                     ORDER BY $rank DESC, julianday(evidence_at) IS NULL, julianday(evidence_at), code
                 ) AS position
                 FROM ($rows) WHERE (code IN ($codes) AND $rank > 0) OR code = 'waf_block'
-            ) WHERE position = 1) FROM finding f WHERE f.id = :id",
-            ['id' => $findingId],
-        );
-
-        return $evidence === false ? [] : json_decode($evidence, true, flags: JSON_THROW_ON_ERROR);
+            ) WHERE position = 1)";
     }
 
     private static function currentRowsSql(Connection $connection, bool $machineOnly = false): string

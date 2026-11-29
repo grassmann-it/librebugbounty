@@ -121,6 +121,7 @@ final class InventoryViewService
             'view' => ['Ansicht', ['workbasket' => 'Arbeitskorb']],
             'scope' => ['Bestand', ['active' => 'Aktiver Bestand', 'discarded' => 'Archiv: Verworfen', 'duplicates' => 'Archiv: Duplikate', 'all' => 'Alle Fälle']],
             'q' => ['Suche', null], 'domain' => ['Domain', null],
+            'machine' => ['Maschine', \App\Dto\FindingReadFilter::MACHINE_STATES],
             'assessment' => ['Manuelle Bewertung', ['unknown' => FindingReadLabels::assessment(null), 'confirmed' => FindingReadLabels::assessment('confirmed'), 'fixed' => FindingReadLabels::assessment('fixed'), 'discarded' => FindingReadLabels::assessment('discarded')]],
             'observation' => ['Technische Beobachtung', array_combine([...RetestResult::values(), 'none'], array_map(static fn (string $value): string => FindingReadLabels::observation($value === 'none' ? null : $value), [...RetestResult::values(), 'none']))],
             'contact' => ['Kontakt', ['yes' => 'Kontaktiert', 'no' => 'Nicht kontaktiert']],

@@ -35,7 +35,28 @@ final class FindingStatusProjection
         ?RetestRun $retest = null,
         ?\DateTimeImmutable $draftAt = null,
     ): array {
-        $evidence = $this->claims->machineEvidence($finding->id);
+        return $this->projectEvidence($finding, $this->claims->machineEvidence($finding->id), $capture, $retest, $draftAt);
+    }
+
+    /** @param list<FindingReadView> $findings */
+    public function projectList(array $findings): array
+    {
+        $evidence = $this->claims->machineEvidenceForFindings(array_column($findings, 'id'));
+        $statuses = [];
+        foreach ($findings as $finding) {
+            $statuses[$finding->id] = $this->projectEvidence($finding, $evidence[$finding->id] ?? []);
+        }
+
+        return $statuses;
+    }
+
+    private function projectEvidence(
+        FindingReadView $finding,
+        array $evidence,
+        ?ScreenshotJob $capture = null,
+        ?RetestRun $retest = null,
+        ?\DateTimeImmutable $draftAt = null,
+    ): array {
         return [
             'Erfassung' => $this->intake($finding, $evidence['waf'] ?? null, $capture, $retest),
             'Maschine' => $this->machine($evidence['claim'] ?? null),

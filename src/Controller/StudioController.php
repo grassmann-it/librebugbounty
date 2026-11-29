@@ -46,6 +46,7 @@ final class StudioController
         private readonly \App\Service\DisclosureRecordService $disclosureRecords,
         private readonly \App\Service\FollowUpStatisticsService $followUpStatistics,
         private readonly \App\Service\ReviewQueueService $reviewQueue,
+        private readonly \App\Service\FindingStatusProjection $findingStatus,
         private readonly ?\App\Service\ReportProjectionService $reportProjections = null,
         private readonly ?\App\Service\CribrumClaimService $cribrumClaims = null,
     ) {
@@ -110,6 +111,8 @@ final class StudioController
         $viewQuery = $this->inventoryViews->normalize($view->filterQuery);
         $viewDescription = $this->inventoryViews->describe($viewQuery);
         $viewVocabulary = $this->inventoryViews->vocabulary();
+        $i18n = $this->i18n;
+        $listStatuses = $view->filter->view === 'workbasket' ? [] : $this->findingStatus->projectList($view->findings);
         $recordRecentView = !array_key_exists('page', $query) && $message === null && $error === null
             && $viewQuery !== ['scope' => 'active'];
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($this->csrf->getToken($tokenId)->getValue()).'">';

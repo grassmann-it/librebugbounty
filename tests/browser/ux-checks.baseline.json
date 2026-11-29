@@ -16,10 +16,10 @@
       "reviewHostnameOccurrences": 1
     },
     "inventory": {
-      "smallTextPercent": 84.15,
-      "inventoryRowsAboveFold": 1,
-      "inventoryRowsFullyAboveFold": 0,
-      "bottomBarHeightPx": 64
+      "smallTextPercent": 0,
+      "inventoryRowsAboveFold": 13,
+      "inventoryRowsFullyAboveFold": 12,
+      "bottomBarHeightPx": 47
     },
     "detail": {
       "smallTextPercent": 44.26,
@@ -51,10 +51,10 @@
       "reviewHostnameOccurrences": 1
     },
     "inventory": {
-      "smallTextPercent": 89.31,
-      "inventoryRowsAboveFold": 1,
-      "inventoryRowsFullyAboveFold": 0,
-      "bottomBarHeightPx": 104
+      "smallTextPercent": 0,
+      "inventoryRowsAboveFold": 4,
+      "inventoryRowsFullyAboveFold": 3,
+      "bottomBarHeightPx": 47
     },
     "detail": {
       "smallTextPercent": 49.73,

@@ -12,7 +12,7 @@
       <?php endforeach; ?>
     </nav>
     <?php if ($workspace === 'inventory'): ?>
-      <a class="lbb-btn lbb-btn--small" href="<?= $escape($exportPath) ?>" data-shortcut-action="nav.export"><?= $escape($t('Export')) ?> <kbd data-shortcut-hint="nav.export" hidden></kbd></a>
+      <a class="lbb-btn lbb-btn--small" href="<?= $escape($exportPath) ?>" data-shortcut-action="nav.export" data-export-selection><?= $escape($t('Filter exportieren')) ?> <kbd data-shortcut-hint="nav.export" hidden></kbd></a>
     <?php endif; ?>
   </div>
 <?php endif; ?>

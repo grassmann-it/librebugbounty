@@ -136,7 +136,7 @@ final class SettingsController
         if (!ctype_digit($reviewPreloadCount) || (int) $reviewPreloadCount > 50) {
             $errors['review_preload_count'] = $this->i18n->trans('Die Anzahl der Vorladungen muss eine ganze Zahl zwischen 0 und 50 sein.');
         }
-        if (!in_array($inventoryPageSize, ['10', '25', '50', '100'], true)) {
+        if (!in_array($inventoryPageSize, SettingsService::INVENTORY_PAGE_SIZES, true)) {
             $errors['inventory_page_size'] = $this->i18n->trans('Wähle 10, 25, 50 oder 100 Fälle pro Seite.');
         }
         if (!in_array($exportProfile, ['urls', 'state', 'report'], true)) {

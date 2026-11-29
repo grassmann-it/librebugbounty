@@ -34,7 +34,7 @@ $status4Glossary = [
         'tooltip' => $status4Compact ? implode(' · ', array_filter([$status4Title, $status4Details])) : null,
     ];
     ?>
-    <div class="lbb-status4-cell">
+    <div class="lbb-status4-cell" data-status-stage="<?= $escape($status4Stage) ?>">
       <dt class="<?= $status4Compact ? 'lbb-visually-hidden' : 'lbb-status4-stage' ?>" title="<?= $escape($status4Glossary[$status4Stage]) ?>"><?= $escape($status4Title) ?></dt>
       <dd>
         <?php require __DIR__.'/badge.php'; ?>

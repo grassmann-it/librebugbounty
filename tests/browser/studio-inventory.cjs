@@ -79,7 +79,7 @@ async function main() {
     assert.equal(initial.snapshot.finding.length, f._expect.total);
     await gotoList();
     assert.equal(await total(), f._expect.active);
-    assert.equal(await ids().then((value) => value.length), 10);
+    assert.equal(await ids().then((value) => value.length), Math.min(f._expect.active, 25));
     assert.equal(await page.locator('#finding-filters').getAttribute('action'), '/findings');
     assert.equal(await stat('active'), f._expect.active);
     assert.equal(await stat('discarded'), f._expect.discarded);
@@ -241,8 +241,8 @@ async function main() {
     await page.locator('.studio-detail-back').click();
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, listReturn);
     assert.deepEqual(await ids(), expectedBatch.slice(10, 20));
-    assert.match(await page.locator(`[data-finding-id="${mainId}"] [data-dimension="assessment"]`).innerText(), /bestätigt/i);
-    assert.match(await page.locator(`[data-finding-id="${mainId}"] [data-dimension="contact"]`).innerText(), /kontaktiert/i);
+    assert.match(await page.locator(`[data-finding-id="${mainId}"] [data-status-stage="Urteil"]`).innerText(), /verwundbar/i);
+    assert.match(await page.locator(`[data-finding-id="${mainId}"] [data-status-stage="Meldung"]`).innerText(), /kontaktiert/i);
     await snapshot('studio-inventory-960-return-after-writes.png');
     mark('Page two → case → note/contact/assessment writes → return retains query, page size, page and shows updated shared states');
 

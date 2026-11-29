@@ -10,6 +10,7 @@ use App\Service\FindingAssessmentEvents;
 use App\Service\ReviewDispositionService;
 use App\Service\PocObservation;
 use App\Service\CribrumFindingQuery;
+use App\Pipeline\FindingState\ClaimStateProjection;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 
@@ -166,6 +167,11 @@ final class FindingReadRepository
             'all' => [],
         };
         $parameters = [];
+        if ($filter->machine !== '') {
+            $evidence = ClaimStateProjection::machineEvidenceSql($this->connection);
+            $conditions[] = "COALESCE(json_extract($evidence, '$.claim.state'), 'open') = :machine";
+            $parameters['machine'] = $filter->machine;
+        }
         $available = $this->reportAvailable();
         if ($filter->cribrumCodes !== []) {
             $rows = CribrumFindingQuery::badgeRows('f', $available, $filter->cribrumHistory, (bool) $this->connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'finding_report_revision'"), (bool) $this->connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'finding_claim_revision'"), true, \App\Service\CribrumDiagnosticHints::available($this->connection));

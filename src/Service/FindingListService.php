@@ -11,7 +11,7 @@ use App\Repository\ScreenshotJobRepository;
 final class FindingListService
 {
     private const LIST_QUERY_FIELDS = [
-        'q', 'domain', 'assessment', 'observation', 'contact', 'scope',
+        'q', 'domain', 'assessment', 'observation', 'contact', 'scope', 'machine',
         'legacy_status', 'legacyStatus', 'legacy_bucket', 'legacyBucket',
         'status', 'bucket', 'type', 'severity', 'exact_domain', 'exactDomain',
         'page', 'pageSize', 'event', 'from', 'to', 'tld', 'sent', 'legacy_review', 'pursuit', 'closure_reason', 'contact_work', 'reminder', 'view', 'review', 'claim', 'claim_state', 'claim_projection', 'report_kind', 'cribrum', 'extra_findings', 'new_findings', 'cribrum_freshness', 'cribrum_history', 'sort',
@@ -89,6 +89,7 @@ final class FindingListService
         return array_filter([
             'scope' => $filter->scope,
             'q' => $filter->q,
+            'machine' => $filter->machine,
             'domain' => $filter->domain,
             'assessment' => $filter->assessment,
             'observation' => $filter->observation,
@@ -202,7 +203,7 @@ final class FindingListService
         }
         $page = filter_var($get('page', '1'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $pageSize = strtolower($get('pageSize', '10'));
-        if ($page === false || !in_array($pageSize, ['10', '25', '50', '100', 'all'], true)) {
+        if ($page === false || !in_array($pageSize, [...SettingsService::INVENTORY_PAGE_SIZES, 'all'], true)) {
             throw new \InvalidArgumentException('Ungültige Seite oder Seitengröße.');
         }
         if (!in_array($get('cribrum_history'), ['', '0', '1'], true)) {
@@ -245,6 +246,7 @@ final class FindingListService
             cribrumHistory: $get('cribrum_history') === '1',
             sort: $get('sort', 'default'),
             claimProjection: $get('claim_projection') === '1',
+            machine: $get('machine'),
         );
 
         return [$filter, $page, $pageSize];

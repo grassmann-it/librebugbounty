@@ -7,13 +7,15 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final class SettingsService
 {
+    public const INVENTORY_PAGE_SIZES = ['10', '25', '50', '100'];
+
     public const DEFAULTS = [
         'intake.default_payload' => 'OPENBUGBOUNTY',
         'intake.paste_submit' => '0',
         'review.scan_timeout_ms' => '45000',
         'review.decision_delay_seconds' => '0',
         'review.preload_count' => '5',
-        'inventory.page_size' => '10',
+        'inventory.page_size' => '25',
         'export.default_profile' => 'report',
         'export.screenshot_mode' => 'latest',
         'recheck.interval_days' => '14',
@@ -119,7 +121,7 @@ final class SettingsService
 
     public function getInventoryPageSize(): string
     {
-        return $this->getChoice('inventory.page_size', ['10', '25', '50', '100']);
+        return $this->getChoice('inventory.page_size', self::INVENTORY_PAGE_SIZES);
     }
 
     public function getExportProfile(): string

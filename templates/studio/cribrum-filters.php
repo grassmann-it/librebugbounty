@@ -5,8 +5,12 @@ $cribrumSortLabels = $locale === 'de' ? ['default'=>$filter->view === 'workbaske
 $cribrumFreshLabels = $locale === 'de' ? [''=>'Alle', 'current'=>'Aktuell', 'missing'=>'Auswertung fehlt', 'stale'=>'Nicht aktuell'] : [''=>'All', 'current'=>'Current', 'missing'=>'Evaluation missing', 'stale'=>'Out of date'];
 $cribrumFiltersActive = ($filter->cribrumCodes ?? []) !== [] || ($filter->extraFindings ?? '') !== '' || ($filter->newFindings ?? '') !== '' || ($filter->cribrumFreshness ?? '') !== '' || ($filter->cribrumHistory ?? false) || ($filter->sort ?? 'default') !== 'default';
 ?>
-<details class="cribrum-filter-disclosure"<?= $cribrumFiltersActive ? ' open' : '' ?> data-cribrum-filter-disclosure>
-  <summary><?= $escape($cribrumFilterCopy['title']) ?><?= $cribrumFiltersActive ? ' · '. $escape($locale === 'de' ? 'Filter aktiv' : 'Filters active') : '' ?><span><?= $escape($locale === 'de' ? 'Codes, Aktualität und Reihenfolge' : 'Codes, freshness and order') ?></span></summary>
+<details class="cribrum-filter-disclosure"<?= !isset($cribrumDisclosureCount) && $cribrumFiltersActive ? ' open' : '' ?> data-cribrum-filter-disclosure>
+  <summary><?php if (isset($cribrumDisclosureCount)): ?>
+    <?= $escape($t('Cribrum-Codes')) ?><?= $cribrumDisclosureCount ? ' ('.$escape($formatNumber($cribrumDisclosureCount)).')' : '' ?>
+  <?php else: ?>
+    <?= $escape($cribrumFilterCopy['title']) ?><?= $cribrumFiltersActive ? ' · '. $escape($locale === 'de' ? 'Filter aktiv' : 'Filters active') : '' ?><span><?= $escape($locale === 'de' ? 'Codes, Aktualität und Reihenfolge' : 'Codes, freshness and order') ?></span>
+  <?php endif; ?></summary>
 <fieldset class="cribrum-filters" data-cribrum-filters>
   <legend><?= $escape($cribrumFilterCopy['title']) ?></legend>
   <div class="cribrum-filter-grid">

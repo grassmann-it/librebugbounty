@@ -97,10 +97,10 @@ ob_start();
               <legend><?= $escape($t('Bestand')) ?></legend>
               <label for="settings-inventory-page-size"><?= $escape($t('Fälle pro Seite')) ?></label>
               <select id="settings-inventory-page-size" name="inventory_page_size" aria-describedby="settings-inventory-page-size-hint<?= isset($errors['inventory_page_size']) ? ' settings-inventory-page-size-error' : '' ?>"<?= isset($errors['inventory_page_size']) ? ' aria-invalid="true"' : '' ?>>
-                <?php if (!in_array($inventoryPageSize, ['10', '25', '50', '100'], true)): ?><option value="<?= $escape($inventoryPageSize) ?>" selected><?= $escape($t('Ungültige Auswahl')) ?></option><?php endif; ?>
-                <?php foreach (['10', '25', '50', '100'] as $value): ?><option value="<?= $escape($value) ?>"<?= $inventoryPageSize === $value ? ' selected' : '' ?>><?= $escape($value) ?></option><?php endforeach; ?>
+                <?php if (!in_array($inventoryPageSize, \App\Service\SettingsService::INVENTORY_PAGE_SIZES, true)): ?><option value="<?= $escape($inventoryPageSize) ?>" selected><?= $escape($t('Ungültige Auswahl')) ?></option><?php endif; ?>
+                <?php foreach (\App\Service\SettingsService::INVENTORY_PAGE_SIZES as $value): ?><option value="<?= $escape($value) ?>"<?= $inventoryPageSize === $value ? ' selected' : '' ?>><?= $escape($value) ?></option><?php endforeach; ?>
               </select>
-              <p class="studio-settings-field-hint" id="settings-inventory-page-size-hint"><?= $escape($t('Startwert für den Bestand. Alle Fälle kannst du weiterhin direkt auf der Seite wählen.')) ?></p>
+              <p class="studio-settings-field-hint" id="settings-inventory-page-size-hint"><?= $escape($t('Startwert für den Bestand: Standard 25, mindestens 10, höchstens 100. Alle Fälle kannst du im Bestand direkt wählen.')) ?></p>
               <?php if (isset($errors['inventory_page_size'])): ?><p class="studio-settings-field-error" id="settings-inventory-page-size-error"><?= $escape($errors['inventory_page_size']) ?></p><?php endif; ?>
               </fieldset>
 

@@ -12,7 +12,7 @@ const intakePageHeight = { min: 1, max: Number.MAX_SAFE_INTEGER, default: 1100 }
 const metricNames = ['reviewImageHeightPx', 'smallTextPercent', 'inventoryRowsAboveFold', 'inventoryRowsFullyAboveFold', 'bottomBarHeightPx', 'reviewDockHeightPx',
   'reviewPocAboveFold', 'reviewKeysAboveFold', 'reviewHostnameOccurrences', 'intakeRowsRendered', 'intakePageHeightPx'];
 const defaults = {
-  '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 3, bottomBarMaxPx: 64, reviewDockMaxPx: 150, reviewPocMin: 1, reviewKeysMin: 5, reviewHostnameMax: 1, intakePageMaxPx: intakePageHeight.default },
+  '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 12, bottomBarMaxPx: 64, reviewDockMaxPx: 150, reviewPocMin: 1, reviewKeysMin: 5, reviewHostnameMax: 1, intakePageMaxPx: intakePageHeight.default },
   '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 200, reviewPocMin: 0, reviewKeysMin: 5, reviewHostnameMax: 1 },
 };
 
@@ -150,7 +150,7 @@ function assessments(metrics, limits) {
   const rules = [
     ['reviewImageHeightPx', 'min', limits.reviewImageMinPx],
     ['smallTextPercent', 'max', limits.smallTextMaxPercent],
-    ['inventoryRowsAboveFold', 'min', limits.inventoryRowsMin],
+    ['inventoryRowsFullyAboveFold', 'min', limits.inventoryRowsMin],
     ['bottomBarHeightPx', 'max', limits.bottomBarMaxPx],
     ['reviewDockHeightPx', 'max', limits.reviewDockMaxPx],
     ['reviewPocAboveFold', 'min', limits.reviewPocMin],
@@ -215,6 +215,13 @@ async function probe(context, base, viewport, name, route, limits, baseline) {
       for (const [metric, threshold] of Object.entries(result.thresholds)) {
         if (['smallTextPercent', 'intakePageHeightPx'].includes(metric) && threshold.result !== 'within') {
           result.errors.push({ kind: 'smoke', message: `${metric} measured ${result.metrics[metric]} (limit ${threshold.limit})` });
+        }
+      }
+    }
+    if (name === 'inventory') {
+      for (const metric of ['smallTextPercent', 'inventoryRowsFullyAboveFold']) {
+        if (result.thresholds[metric]?.result !== 'within') {
+          result.errors.push({ kind: 'metric', message: `${metric} is ${result.metrics[metric]}.` });
         }
       }
     }

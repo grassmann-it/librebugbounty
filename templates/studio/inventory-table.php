@@ -1,0 +1,75 @@
+<table class="lbb-table studio-inventory-table" role="table" aria-labelledby="studio-list-results-title">
+  <colgroup>
+    <col class="inventory-col-case"><col class="inventory-col-status"><col class="inventory-col-cribrum">
+    <col class="inventory-col-next"><col class="inventory-col-date">
+  </colgroup>
+  <thead role="rowgroup">
+    <tr role="row">
+      <?php foreach (['Fall', 'Fallstatus', 'Cribrum-Erkenntnisse', 'Nächster Schritt', 'Eingang'] as $label): ?>
+        <th role="columnheader" scope="col"><?= $escape($t($label)) ?></th>
+      <?php endforeach; ?>
+    </tr>
+  </thead>
+  <tbody role="rowgroup">
+  <?php foreach ($view->findings as $finding):
+      $detailUrl = '/findings/'.rawurlencode($finding->id).'?'.http_build_query(['return_to' => $returnPath], '', '&', PHP_QUERY_RFC3986);
+      $reviewUrl = '/review?'.http_build_query(['card' => $finding->id], '', '&', PHP_QUERY_RFC3986);
+      $status4 = $listStatuses[$finding->id];
+      $status4Variant = 'compact';
+      $receivedAt = $finding->submittedAt ?? $finding->createdAt;
+      $badgeSummary = \App\Service\CribrumFindingSummary::fromReadView($finding, $locale);
+      [$nextLabel, $nextHref] = match (true) {
+          $finding->discarded, $finding->pursuit === 'closed' => ['Fall öffnen', $detailUrl],
+          $finding->reviewDeferred => ['Wiedervorlage ansehen', $detailUrl.'#review-recovery'],
+          $finding->reviewNotice => ['Neue Erkenntnisse sichten', $detailUrl.'#review-notice'],
+          $finding->checksBlocked => ['Prüfungen gesperrt', $detailUrl.'#entscheidung'],
+          $status4['Erfassung']['tone'] === 'err' => ['Diagnose ansehen', $detailUrl.'#beleg'],
+          $status4['Urteil']['label'] === 'Offen' => ['Im Review prüfen', $reviewUrl],
+          $status4['Meldung']['label'] === 'Kontakt fehlt' && !$finding->contactBlocked => ['Kontakt aufnehmen', $detailUrl.'#kontakte'],
+          $finding->reminderDueOn !== null => ['Wiedervorlage ansehen', $detailUrl.'#meldung'],
+          default => ['Fall öffnen', $detailUrl],
+      };
+  ?>
+    <tr role="row" class="studio-finding-row" data-finding-id="<?= $escape($finding->id) ?>" data-inventory-row>
+      <td role="cell" class="inventory-case">
+        <a class="studio-finding-domain" href="<?= $escape($detailUrl) ?>" title="<?= $escape($finding->title) ?>" data-inventory-open><?= $escape($finding->domain) ?></a>
+        <div class="inventory-case-caption">
+          <code title="<?= $escape($finding->id) ?>"><?= $escape(substr($finding->id, 0, 8)) ?></code>
+          <span title="<?= $escape($finding->url) ?>"><?= $escape(parse_url($finding->url, PHP_URL_PATH) ?: '/') ?></span>
+        </div>
+        <?php if ($finding->reviewDeferred): ?><span class="lbb-visually-hidden" data-review-deferred><?= $escape($t('Zurückgestellt')) ?></span><?php endif; ?>
+        <?php if ($finding->pursuit === 'closed' || $finding->checksBlocked || $finding->contactBlocked): ?>
+          <span class="lbb-visually-hidden" data-work-status><?= $escape(implode(' · ', array_filter([
+              $finding->pursuit === 'closed' ? $t('Nicht weiterverfolgen') : '',
+              $finding->checksBlocked ? $t('Prüfungen gesperrt') : '',
+              $finding->contactBlocked ? $t('Kontakt gesperrt') : '',
+          ]))) ?></span>
+        <?php endif; ?>
+      </td>
+      <td role="cell" class="inventory-status">
+        <span class="lbb-visually-hidden" data-dimension="observation"><?= $escape($t(\App\Value\FindingReadLabels::observation($finding->observationResult))) ?></span>
+        <?php require __DIR__.'/partials/status4.php'; ?>
+      </td>
+      <td role="cell" class="inventory-cribrum">
+        <?php if ($badgeSummary['badges'] !== [] || $badgeSummary['new']): ?>
+          <details class="inventory-cribrum-findings">
+            <?php $badgeLabels = implode(' · ', array_column($badgeSummary['badges'], 'label')); ?>
+            <summary title="<?= $escape($badgeLabels) ?>">
+              <span class="lbb-badge lbb-badge--outline"><?= $escape($badgeLabels !== '' ? $badgeLabels : $t('Neue Erkenntnisse')) ?></span>
+            </summary>
+            <?php $reportProjection = $finding->reportProjection; $reportSummaryCompact = true; require __DIR__.'/report-summary.php'; ?>
+          </details>
+        <?php elseif ($badgeSummary['projectionStatus'] !== 'current'): ?>
+          <span data-cribrum-freshness="<?= $escape($badgeSummary['projectionStatus']) ?>"><?= $escape($t($badgeSummary['projectionStatus'] === 'missing' ? 'Auswertung fehlt' : 'Auswertung nicht aktuell')) ?></span>
+        <?php endif; ?>
+      </td>
+      <td role="cell" class="inventory-next" data-dimension="next-step">
+        <a href="<?= $escape($nextHref) ?>"><?= $escape($t($nextLabel)) ?></a>
+      </td>
+      <td role="cell" class="inventory-date" data-dimension="date">
+        <time datetime="<?= $escape($receivedAt->format(DATE_ATOM)) ?>" title="<?= $escape($finding->submittedAt === null ? $t('Ablagezeit; Eingangszeit unbekannt') : $formatTime($receivedAt)) ?>"><?= $escape($formatDate($receivedAt)) ?></time>
+      </td>
+    </tr>
+  <?php endforeach; ?>
+  </tbody>
+</table>

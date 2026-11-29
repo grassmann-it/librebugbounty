@@ -4,6 +4,18 @@
   if (!root) return;
   const data = JSON.parse(document.getElementById('inventory-view-data').textContent);
   const t = window.LibreBugBountyI18n?.t || (key => key);
+  const picker = document.querySelector('[data-saved-view-picker]');
+  if (picker) {
+    const select = picker.querySelector('select');
+    const open = picker.querySelector('button');
+    const update = () => { open.disabled = !select.value; };
+    select.addEventListener('change', update);
+    open.addEventListener('click', () => {
+      if (select.value) window.location.assign(select.value);
+    });
+    update();
+    picker.hidden = false;
+  }
   const storageKey = 'librebugbounty.inventory.recent.v1';
   const list = root.querySelector('[data-recent-list]');
   const unavailable = root.querySelector('[data-recent-unavailable]');

@@ -133,12 +133,27 @@ final class StudioInventoryTest extends DatabaseTestCase
         $xpath = $this->xpath($html);
         self::assertSame(1, $xpath->query('//body[@data-studio-list]')->length);
         self::assertSame(0, $xpath->query('//*[@id="unsafe-title"]')->length);
-        self::assertStringContainsString($markup, $xpath->evaluate('string(//body)'));
+        self::assertSame($markup, $xpath->evaluate('string(//*[@data-finding-id="'.$manual->getId().'"]//a[@data-inventory-open]/@title)'));
         self::assertStringContainsString('inconclusive', $xpath->evaluate('string(//*[@data-finding-id="'.$manual->getId().'"])'));
         self::assertStringContainsString('fixed', $xpath->evaluate('string(//*[@data-finding-id="'.$auto->getId().'"])'));
         self::assertStringNotContainsString('private inventory fixture', $html);
         self::assertSame(0, $xpath->query('//img')->length);
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function testMachineFilterUsesTheSameA4StateInInventoryAndExport(): void
+    {
+        $case = $this->finding('unclassified');
+        $query = '/findings?machine=open&assessment=unknown';
+        $html = $this->request($query)->getContent();
+        $this->assertIds([$case->getId()], $html);
+        $xpath = $this->xpath($html);
+        self::assertSame(1, $xpath->query('//*[@data-status-stage="Maschine"]//*[normalize-space(text())="Offen"]')->length);
+        $export = $xpath->evaluate('string(//a[@data-export-selection]/@href)');
+        self::assertStringContainsString('machine=open', $export);
+        self::assertSame(200, $this->request($export)->getStatusCode());
+        $this->assertIds([], $this->request('/findings?machine=confirmed')->getContent());
+        self::assertSame(400, $this->request('/findings?machine=invalid')->getStatusCode());
     }
 
     public function testSearchCoversTitleHostnameAndFullUrlWithLiteralSqlWildcards(): void
@@ -191,6 +206,13 @@ final class StudioInventoryTest extends DatabaseTestCase
         self::assertCount(2, $this->ids($second));
         self::assertSame([], array_intersect($this->ids($html), $this->ids($second)));
         $this->assertIds($expected, $html.$second);
+        $jump = $this->xpath($html)->query('//*[@data-page-jump]/input[@name="page"]')->item(0);
+        self::assertInstanceOf(\DOMElement::class, $jump);
+        self::assertSame('2', $jump->getAttribute('max'));
+        $chip = $this->xpath($html)->query('//*[@data-active-filter-summary]/a[contains(@href, "observation=") and not(contains(@href, "assessment="))]')->item(0);
+        self::assertInstanceOf(\DOMElement::class, $chip);
+        parse_str(parse_url($chip->getAttribute('href'), PHP_URL_QUERY), $chipQuery);
+        self::assertEquals(array_diff_key($query, ['assessment' => true]), $chipQuery);
         foreach (['finding-filters', 'page-size-form'] as $formId) {
             $form = $this->xpath($html)->query('//form[@id="'.$formId.'"]')->item(0);
             self::assertInstanceOf(\DOMElement::class, $form);
@@ -224,7 +246,7 @@ final class StudioInventoryTest extends DatabaseTestCase
             $this->finding('preference-group-'.$index);
         }
         $before = $this->snapshot();
-        self::assertCount(10, $this->ids($this->request('/findings')->getContent()));
+        self::assertCount(25, $this->ids($this->request('/findings')->getContent()));
         self::assertSame($before, $this->snapshot(), 'Reading an unset preference must not persist a default');
 
         $settings = self::getContainer()->get(SettingsService::class);

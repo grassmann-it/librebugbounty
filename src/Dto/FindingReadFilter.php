@@ -9,6 +9,8 @@ use App\Value\RetestResult;
 
 final readonly class FindingReadFilter
 {
+    public const MACHINE_STATES = ['confirmed' => 'Bestätigt', 'suspected' => 'Verdacht', 'observed' => 'Beobachtet', 'open' => 'Offen'];
+
     public function __construct(
         public string $domain = '',
         public string $assessment = '',
@@ -43,7 +45,9 @@ final readonly class FindingReadFilter
         public bool $cribrumHistory = false,
         public string $sort = 'default',
         public bool $claimProjection = false,
+        public string $machine = '',
     ) {
+        self::validate('machine state', $machine, ['', ...array_keys(self::MACHINE_STATES)]);
         self::validate('additional findings', $extraFindings, ['', 'yes', 'no']);
         self::validate('new findings', $newFindings, ['', 'yes', 'no']);
         self::validate('Cribrum freshness', $cribrumFreshness, ['', 'current', 'missing', 'stale']);

@@ -3,7 +3,7 @@
 $json = static fn (mixed $value): string => json_encode($value, JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
 $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986);
 ?>
-<details class="studio-inventory-views" id="ansichten" data-inventory-views<?= $message !== null || $error !== null ? ' open' : '' ?>>
+<details class="studio-inventory-views" id="ansichten" data-inventory-views<?= $error !== null ? ' open' : '' ?>>
   <summary><?= $escape($t('Eigene Ansichten')) ?> <span data-saved-view-count><?= $escape($formatNumber(count($savedViews))) ?></span><span class="studio-view-recent-count" data-recent-count hidden></span></summary>
   <div class="studio-view-columns">
     <section aria-labelledby="saved-views-heading">
@@ -23,13 +23,13 @@ $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986)
                   <?= $csrfField('inventory_view_rename_'.$saved['id']) ?>
                   <input type="hidden" name="return_to" value="<?= $escape($viewReturn) ?>">
                   <label><?= $escape($t('Name der Ansicht')) ?><input name="name" value="<?= $escape($saved['name']) ?>" maxlength="80" required autocomplete="off"></label>
-                  <button class="studio-list-button" type="submit"><?= $escape($t('Umbenennen')) ?></button>
+                  <button class="lbb-btn lbb-btn--small" type="submit"><?= $escape($t('Umbenennen')) ?></button>
                 </form>
               <?php endif; ?>
               <form method="post" action="/inventory-views/<?= $escape($saved['id']) ?>/delete" data-view-delete>
                 <?= $csrfField('inventory_view_delete_'.$saved['id']) ?>
                 <input type="hidden" name="return_to" value="<?= $escape($viewReturn) ?>">
-                <button class="studio-list-button" type="submit"><?= $escape($t('Ansicht löschen')) ?></button>
+                <button class="lbb-btn lbb-btn--small" type="submit"><?= $escape($t('Ansicht löschen')) ?></button>
                 <span class="studio-list-hint"><?= $escape($t('Löscht nur diese Ansicht, keine Fälle.')) ?></span>
               </form>
             </details>
@@ -44,7 +44,7 @@ $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986)
           <input type="hidden" name="return_to" value="<?= $escape($viewReturn) ?>">
           <input type="hidden" name="filters" value="<?= $escape($json($viewQuery)) ?>">
           <label><?= $escape($t('Name der Ansicht')) ?><input name="name" maxlength="80" required autocomplete="off" placeholder="<?= $escape($t('Zum Beispiel: Noch nicht kontaktiert')) ?>"></label>
-          <button class="studio-list-button studio-list-button-primary" type="submit"><?= $escape($t('Ansicht speichern')) ?></button>
+          <button class="lbb-btn lbb-btn--primary" type="submit"><?= $escape($t('Ansicht speichern')) ?></button>
         </form>
         <p class="studio-list-hint"><?= $escape($t('Gespeichert werden die angewendeten Filter, ohne Seitenzahl und Zeilen pro Seite.')) ?></p>
       </details>
@@ -55,7 +55,7 @@ $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986)
       <p class="studio-list-hint" data-recent-unavailable role="status" hidden><?= $escape($t('Der lokale Verlauf ist nicht verfügbar. Gespeicherte Ansichten funktionieren weiterhin.')) ?></p>
       <p class="studio-list-hint" data-recent-empty><?= $escape($t('Noch keine zuletzt verwendeten Ansichten.')) ?></p>
       <ol class="studio-view-list" data-recent-list></ol>
-      <button class="studio-list-button" type="button" data-recent-clear hidden><?= $escape($t('Verlauf löschen')) ?></button>
+      <button class="lbb-btn lbb-btn--small" type="button" data-recent-clear hidden><?= $escape($t('Verlauf löschen')) ?></button>
     </section>
     <noscript><p class="studio-list-hint"><?= $escape($t('Zuletzt verwendete Ansichten benötigen JavaScript. Gespeicherte Ansichten funktionieren auch ohne JavaScript.')) ?></p></noscript>
   </div>
@@ -66,7 +66,7 @@ $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986)
         <input type="hidden" name="return_to" value="<?= $escape($viewReturn) ?>">
         <input type="hidden" name="filters" value="">
         <label><?= $escape($t('Name der Ansicht')) ?><input name="name" maxlength="80" required autocomplete="off"></label>
-        <button class="studio-list-button" type="submit"><?= $escape($t('Ansicht speichern')) ?></button>
+        <button class="lbb-btn lbb-btn--small" type="submit"><?= $escape($t('Ansicht speichern')) ?></button>
       </form>
     </details>
   </template>
