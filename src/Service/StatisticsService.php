@@ -7,7 +7,6 @@ namespace App\Service;
 use App\Dto\StatisticsPeriod;
 use App\Dto\FindingReadFilter;
 use App\Pipeline\FindingState\ClaimStateProjection;
-use App\Pipeline\FindingState\EvidenceState;
 use App\Repository\StatisticsRepository;
 use App\Value\HostnameTld;
 
@@ -232,10 +231,11 @@ final class StatisticsService
             $row['label'] = \App\Value\CribrumBadgeCatalog::entry($row['claim'])['label'];
             $row['stateLabel'] = \App\Value\CribrumBadgeCatalog::stateLabel($row['state']);
             $row['scope'] = 'active';
-            $selection = EvidenceState::rank($row['state']) > 0
-                ? ['cribrum' => [$row['claim']]]
-                : ['claim' => $row['claim'], 'claim_state' => $row['state']];
-            $row['url'] = $this->listUrl(['scope' => 'active'] + $selection, $filters['tld']);
+            $selection = ['scope' => 'active', 'claim' => $row['claim'], 'claim_state' => $row['state']];
+            if ($this->claimStates !== null) {
+                $selection['claim_projection'] = '1';
+            }
+            $row['url'] = $this->listUrl($selection, $filters['tld']);
         }
         unset($row);
         return [

@@ -90,7 +90,7 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
           <?php foreach ($group['rows'] as $row): $detailPath = '/findings/'.$row['id'].'?'.http_build_query(['return_to' => $returnPath], '', '&', PHP_QUERY_RFC3986); ?>
           <details class="studio-error-case" data-error-case="<?= $escape($row['id']) ?>">
             <summary><?= $escape($row['hostname']) ?> · <?= $escape($row['title']) ?></summary>
-            <header><a href="<?= $escape($detailPath) ?>" data-error-detail><?= $escape($t('Fall öffnen')) ?></a><span><?= $escape($t(\App\Value\FindingReadLabels::assessment($row['manual_assessment'], null))) ?> · <?= $escape($row['status']) ?></span></header>
+            <header><a href="<?= $escape($detailPath) ?>" data-error-detail><?= $escape($t('Fall öffnen')) ?></a><span><?= $escape($t(\App\Value\FindingReadLabels::assessment($row['manual_assessment'], null))) ?> · <?= $escape($t(\App\Value\FindingReadLabels::status($row['status']))) ?></span></header>
             <code><?= $escape(\App\Service\BrowserDiagnostics::displayUrl($row['url'])) ?></code>
             <ul>
               <?php foreach ($row['problems'] as $kind => $problem): ?>

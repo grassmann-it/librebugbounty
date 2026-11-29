@@ -5,6 +5,20 @@ namespace App\Value;
 /** Shared wording for the independent dimensions of the finding read model. */
 final class FindingReadLabels
 {
+    public static function status(string $status): string
+    {
+        return match ($status) {
+            FindingStatus::NEW => 'Neu',
+            FindingStatus::VERIFIED => 'Bestätigt',
+            FindingStatus::REPORTED => 'Gemeldet',
+            FindingStatus::FIXED => 'Behoben',
+            FindingStatus::WONTFIX => 'Wird nicht behoben',
+            FindingStatus::DUPLICATE => 'Duplikat',
+            FindingStatus::DISCARDED => 'Verworfen',
+            default => 'Unbekannter Status',
+        };
+    }
+
     public static function assessment(?string $assessment, ?string $reason = null): string
     {
         return match ($assessment) {

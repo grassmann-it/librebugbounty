@@ -343,7 +343,7 @@
         const end = x ? `translate3d(${x * distance}px, 14px, 0) rotate(${x * 3}deg)` : 'translate3d(0, -20px, 0)';
         if (x) {
           const stamp = document.createElement('span'); stamp.className = 'review-verdict-stamp';
-          stamp.textContent = x > 0 ? 'Vulnerable' : 'Not vulnerable'; stamp.dataset.verdict = direction;
+          stamp.textContent = x > 0 ? t('Bestätigt') : t('Behoben'); stamp.dataset.verdict = direction;
           snapshot.card.append(stamp);
         }
         animations.push(snapshot.card.animate([
@@ -596,7 +596,7 @@
       if (!submitting && actionForm && button && !button.disabled && typeof actionForm.requestSubmit === 'function') actionForm.requestSubmit(button);
     };
     const confirmFinding = () => submitAction(form, confirm);
-    const markNotVulnerable = () => submitAction(form, fixed);
+    const markFixed = () => submitAction(form, fixed);
     root.querySelectorAll('[data-review-poc-open]').forEach((link) => {
       on(link, 'click', (event) => {
         // Mouse opening returns keyboard review focus; Tab/Enter retains native focus.
@@ -631,7 +631,7 @@
       event.preventDefault();
       if (event.repeat || submitting || root.dataset.reviewArriving === 'true') return;
       if (action === 'confirmed') confirmFinding();
-      else if (action === 'fixed') markNotVulnerable();
+      else if (action === 'fixed') markFixed();
       else if (action === 'back') submitAction(backForm, back);
       else if (action === 'skip') submitAction(skipForm, skip);
       else if (action === 'poc' && poc) poc.click();
@@ -694,7 +694,7 @@
         clearGesture();
         if (!qualifies) return;
         if (dx > 0) confirmFinding();
-        else markNotVulnerable();
+        else markFixed();
       });
       on(gesture, 'pointercancel', (event) => {
         pointers.delete(event.pointerId);

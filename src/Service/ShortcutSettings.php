@@ -25,7 +25,7 @@ final class ShortcutSettings
 
     public const LABELS = [
         'review.fixed' => 'Als behoben bewerten',
-        'review.confirmed' => 'Als verwundbar bewerten',
+        'review.confirmed' => 'Als bestätigt bewerten',
         'review.skip' => 'Überspringen',
         'review.back' => 'Vorherigen Fall ansehen',
         'review.poc' => 'PoC öffnen',

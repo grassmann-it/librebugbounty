@@ -71,12 +71,32 @@ final class FindingStateTest extends DatabaseTestCase
             self::assertSame(1, preg_match_all('/data-cribrum-code="xss"[^>]*>\s*<a[^>]+data-certainty="confirmed"/', $body), $path);
             self::assertStringContainsString('Fehlermeldung offengelegt · beobachtet', $body, $path);
         }
-        $stats = self::getContainer()->get(StatisticsService::class)->get([]);
+        $observed = $findings->createFinding('https://a4.example.test/observed');
+        $resolved = $findings->createFinding('https://a4.example.test/resolved');
+        $otherTld = $findings->createFinding('https://a4.example.invalid/observed');
+        $archived = $findings->createFinding('https://a4.example.test/archived');
+        $archived->setManualAssessment('discarded', null, new \DateTimeImmutable('2026-11-25'));
+        $this->entityManager->flush();
+        foreach ([$observed, $otherTld, $archived] as $case) {
+            $claims->apply($case, 'xss', 'observed', false, 'manual');
+        }
+        $claims->apply($resolved, 'xss', 'resolved', false, 'manual');
+
+        $stats = self::getContainer()->get(StatisticsService::class)->get(['tld' => '.test']);
         $xss = array_values(array_filter($stats['claims'], static fn (array $row): bool => $row['claim'] === 'xss'));
-        self::assertSame(['confirmed' => 1], array_column($xss, 'count', 'state'));
-        self::assertStringContainsString('data-certainty="confirmed"', $this->request($xss[0]['url'])->getContent());
+        self::assertSame(['observed' => 1, 'confirmed' => 1, 'resolved' => 1], array_column($xss, 'count', 'state'));
         self::assertSame(['observed' => 1], array_column(array_filter($stats['claims'], static fn (array $row): bool => $row['claim'] === 'error_disclosure'), 'count', 'state'));
-        self::assertStringContainsString('data-claim="xss" data-state="confirmed" data-count="1"', $this->request('/statistics')->getContent());
+        $document = new \DOMDocument();
+        @$document->loadHTML($this->request('/statistics?tld=.test')->getContent());
+        $xpath = new \DOMXPath($document);
+        foreach (['confirmed' => $finding, 'observed' => $observed, 'resolved' => $resolved] as $state => $case) {
+            $link = $xpath->query('//a[@data-claim="xss"][@data-state="'.$state.'"][@data-count="1"]');
+            self::assertSame(1, $link->length, $state);
+            $inventory = $this->request($link->item(0)->getAttribute('href'))->getContent();
+            preg_match_all('/data-finding-id="([^"]+)"/', $inventory, $matches);
+            self::assertSame([$case->getId()], $matches[1], $state);
+            self::assertStringContainsString('name="claim_projection" value="1"', $inventory);
+        }
         self::assertNull($finding->getManualAssessment());
 
         $download = $this->request('/export/download');

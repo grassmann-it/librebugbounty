@@ -138,6 +138,7 @@ $preservedFilterNames = ['report_kind', 'review'];
                 <?php foreach (['claim' => ['Claim', $filter->claim, \App\Value\ClaimLabels::CLAIMS], 'claim_state' => ['Claim-Zustand', $filter->claimState, \App\Value\ClaimLabels::STATES]] as $name => [$label, $selected, $choices]): ?>
                   <label class="studio-export-field"><?= $escape($t($label)) ?><select name="<?= $escape($name) ?>"><option value=""><?= $escape($t('Alle')) ?></option><?php foreach ($choices as $value => $choice): ?><option value="<?= $escape($value) ?>"<?= $selected === $value ? ' selected' : '' ?>><?= $escape($t($choice)) ?></option><?php endforeach; ?></select></label>
                 <?php endforeach; ?>
+                <?php if ($filter->claimProjection && ($filter->claim !== '' || $filter->claimState !== '')): ?><input type="hidden" name="claim_projection" value="1"><?php endif; ?>
                 <label class="studio-export-field studio-export-field-wide"><?= $escape($t('Domainvergleich')) ?>
                   <select name="exact_domain"><option value="0"<?= !$filter->exactDomain ? ' selected' : '' ?>><?= $escape($t('Enthält den Domainfilter')) ?></option><option value="1"<?= $filter->exactDomain ? ' selected' : '' ?>><?= $escape($t('Entspricht dem Domainfilter exakt')) ?></option></select>
                 </label>

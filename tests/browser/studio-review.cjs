@@ -164,7 +164,7 @@ async function main() {
     assert.ok(geometry.document <= height, `${width}: bounded review workspace leaves stray document scroll (${geometry.document})`);
     assert.ok(geometry.main.bottom <= geometry.dock.top + 1, `${width}: review content overlaps the action dock`);
     assert.ok(geometry.dock.bottom <= geometry.nav.top + 1, `${width}: action dock overlaps workspace navigation`);
-    assert.ok(geometry.fixed.right <= geometry.confirm.left + 1, `${width}: primary Not vulnerable/Vulnerable buttons overlap`);
+    assert.ok(geometry.fixed.right <= geometry.confirm.left + 1, `${width}: primary decision buttons overlap`);
     for (const name of ['dock', 'nav', 'fixed', 'confirm', 'skip']) {
       const box = geometry[name];
       assert.ok(box.left >= 0 && box.right <= width + 1 && box.top >= 0 && box.bottom <= height + 1, `${width}: ${name} must stay initially visible`);
@@ -258,8 +258,8 @@ async function main() {
     assert.equal(await page.locator('.studio-workspace-nav a[href="/review"][aria-current="page"]').count(), 1);
     assert.equal(await page.locator('[data-review-fixed]').getAttribute('value'), 'fixed');
     assert.equal(await page.locator('[data-review-confirm]').getAttribute('value'), 'confirmed');
-    assert.match(await page.locator('[data-review-fixed]').innerText(), /Not vulnerable/);
-    assert.match(await page.locator('[data-review-confirm]').innerText(), /^Vulnerable/);
+    assert.equal(await page.locator('[data-review-fixed] span').innerText(), 'Behoben');
+    assert.equal(await page.locator('[data-review-confirm] span').innerText(), 'Bestätigt');
     assert.match(await page.locator('[data-review-card]').innerText(), /LOCAL-REVIEW-ONLY/);
     assert.match(await page.locator('[data-review-card]').innerText(), /POST/);
     assert.match(await page.locator('[data-review-card]').innerText(), /encoded & <fixture>/);
@@ -448,7 +448,7 @@ async function main() {
     state = await fixture();
     assert.equal(state.snapshot.finding_assessment.length, 2);
     assertJudgment(state.snapshot, f.readyError.id, 'fixed', f.readyError.observationId, f.readyError.evidenceIds[0]);
-    mark('Left arrow saves Not vulnerable/fixed once with the explicit screenshot/observation basis and advances to the exact successor');
+    mark('Left arrow saves fixed once with the explicit screenshot/observation basis and advances to the exact successor');
 
     await cancelMultiTouchOutsideStrip();
     assert.equal(await currentId(), f.readyUnchecked.id, 'Cancelled multi-touch must not decide or navigate');
@@ -458,7 +458,7 @@ async function main() {
     state = await fixture();
     assert.equal(state.snapshot.finding_assessment.length, 3);
     assertJudgment(state.snapshot, f.readyUnchecked.id, 'fixed');
-    mark('Left touch saves Not vulnerable/fixed exactly once with unknown basis and recovers after multi-touch ends outside the strip');
+    mark('Left touch saves fixed exactly once with unknown basis and recovers after multi-touch ends outside the strip');
 
     await fallback.setViewportSize({ width: 375, height: 844 });
     await gotoReview('', fallback);
@@ -474,7 +474,7 @@ async function main() {
     state = await fixture();
     assert.equal(state.snapshot.finding_assessment.length, 4);
     assertJudgment(state.snapshot, f.readyNoJsFixed.id, 'fixed', f.readyNoJsFixed.observationId, f.readyNoJsFixed.evidenceIds[0]);
-    mark('Native Not vulnerable button without JavaScript saves fixed and its chosen basis once at375px');
+    mark('Native fixed button without JavaScript saves fixed and its chosen basis once at 375px');
 
     await reveal(fallback.locator('[name="observation_id"]'));
     await fallback.locator('[name="observation_id"]').selectOption(f.readyNoJsConfirmed.observationId);
@@ -486,7 +486,7 @@ async function main() {
     state = await fixture();
     assert.equal(state.snapshot.finding_assessment.length, 5);
     assertJudgment(state.snapshot, f.readyNoJsConfirmed.id, 'confirmed', f.readyNoJsConfirmed.observationId, f.readyNoJsConfirmed.evidenceIds[0]);
-    mark('Native Vulnerable button without JavaScript saves confirmed and its chosen basis once at375px');
+    mark('Native confirm button without JavaScript saves confirmed and its chosen basis once at 375px');
 
     await gotoReview();
     assert.equal(await currentId(), f.readyTouchConfirm.id);
@@ -495,7 +495,7 @@ async function main() {
     state = await fixture();
     assert.equal(state.snapshot.finding_assessment.length, 6);
     assertJudgment(state.snapshot, f.readyTouchConfirm.id, 'confirmed');
-    mark('Right touch saves Vulnerable/confirmed exactly once with unknown basis and keeps the next case visible');
+    mark('Right touch saves confirmed exactly once with unknown basis and keeps the next case visible');
 
     await gotoReview('', fallback);
     assert.equal(await currentId(fallback), f.legacyManual.id);

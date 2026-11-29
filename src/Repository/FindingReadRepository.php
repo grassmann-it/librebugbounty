@@ -207,9 +207,11 @@ final class FindingReadRepository
             if (!\App\Service\CribrumClaimService::available($this->connection)) {
                 $conditions[] = '1 = 0';
             } else {
-                $claimSql = 'EXISTS (SELECT 1 FROM finding_claim fc WHERE fc.finding_id = f.id';
+                $claimSql = $filter->claimProjection
+                    ? 'EXISTS (SELECT 1 FROM ('.\App\Pipeline\FindingState\ClaimStateProjection::rowsSql($this->connection).') fc WHERE fc.state IS NOT NULL'
+                    : 'EXISTS (SELECT 1 FROM finding_claim fc WHERE fc.finding_id = f.id';
                 if ($filter->claim !== '') {
-                    $claimSql .= ' AND fc.claim = :claim';
+                    $claimSql .= $filter->claimProjection ? ' AND fc.code = :claim' : ' AND fc.claim = :claim';
                     $parameters['claim'] = $filter->claim;
                 }
                 if ($filter->claimState !== '') {

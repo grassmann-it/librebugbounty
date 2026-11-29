@@ -17,6 +17,7 @@ use App\Service\FindingNavigation;
 use App\Service\FindingService;
 use App\Service\ReviewQueueService;
 use App\Service\SettingsService;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
@@ -185,6 +186,11 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertTrue($interactive->getCaptureMetadata()['challengeCleared']);
     }
 
+    protected function usesGermanCopy(): bool
+    {
+        return false;
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -305,7 +311,31 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame(0, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
     }
 
-    public function testNotVulnerableStoresFixedManualJudgmentWithBasisAndAdvancesWithoutTechnicalChanges(): void
+    #[TestWith(['de', 'Behoben', 'Bestätigt', 'Nach links wischen für „Behoben“, nach rechts für „Bestätigt“.', 'Prüftasten'])]
+    #[TestWith(['en', 'Fixed', 'Confirmed', 'Swipe left for “Fixed” or right for “Confirmed”.', 'Review keys'])]
+    public function testDecisionControlsUseTheSameLocalizedLabels(string $locale, string $fixed, string $confirmed, string $swipe, string $keys): void
+    {
+        $this->image($this->finding('Localized decision'));
+        $response = $this->request('/review', locale: $locale);
+        self::assertSame(200, $response->getStatusCode());
+        $html = $response->getContent();
+        $xpath = $this->xpath($html);
+        foreach (['fixed' => $fixed, 'confirm' => $confirmed] as $control => $label) {
+            self::assertSame($label, $xpath->evaluate('string(//button[@data-review-'.$control.']/span)'));
+            self::assertSame(1, $xpath->query('//button[@data-review-'.$control.']/kbd[@aria-hidden="true"]')->length);
+            self::assertStringContainsString($label, $xpath->evaluate('string(//*[@data-review-keyboard])'));
+            self::assertStringContainsString($label, $xpath->evaluate('string(//*[@data-review-gesture])'));
+        }
+        self::assertSame($swipe, $xpath->evaluate('string(//*[@data-review-gesture][@role="group"]/@aria-label)'));
+        self::assertSame($keys, $xpath->evaluate('string(//*[@class="review-keypad"][@role="group"]/@aria-label)'));
+        $catalog = json_decode($xpath->evaluate('string(//script[@id="studio-i18n"])'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($fixed, $catalog['messages']['Behoben']);
+        self::assertSame($confirmed, $catalog['messages']['Bestätigt']);
+        self::assertStringNotContainsString('Not vulnerable', $html);
+        self::assertStringNotContainsString('>Vulnerable<', $html);
+    }
+
+    public function testFixedManualJudgmentStoresItsBasisAndAdvancesWithoutTechnicalChanges(): void
     {
         $finding = $this->finding('not-vulnerable')->setLastRetestedAt(new \DateTimeImmutable('2026-01-02 12:00:01'))
             ->setContactedAt(new \DateTimeImmutable('2026-01-03 09:00:00'));
@@ -325,7 +355,7 @@ final class StudioReviewTest extends DatabaseTestCase
         ]));
         self::assertSame(303, $response->getStatusCode());
         self::assertStringContainsString('after='.$finding->getId(), $response->headers->get('Location'));
-        self::assertStringContainsString(rawurlencode('Not vulnerable bestätigt.'), $response->headers->get('Location'));
+        self::assertStringContainsString(rawurlencode('Bewertung „Behoben“ gespeichert.'), $response->headers->get('Location'));
         $state = $this->state($finding);
         self::assertSame('fixed', $state['manual_assessment']);
         self::assertSame('fixed', $state['status']);
@@ -346,6 +376,7 @@ final class StudioReviewTest extends DatabaseTestCase
             self::assertSame($oldFinding[$field], $state[$field]);
         }
         $nextResponse = $this->request($response->headers->get('Location'));
+        self::assertStringContainsString('Bewertung „Behoben“ gespeichert.', $nextResponse->getContent());
         self::assertStringContainsString('/review/'.$next->getId().'/assessment', $nextResponse->getContent());
         self::assertNull($this->state($next)['manual_assessment']);
         self::assertSame(1, self::getContainer()->get(ReviewQueueService::class)->get([])->counts['all']);
@@ -678,9 +709,9 @@ final class StudioReviewTest extends DatabaseTestCase
         return $image;
     }
 
-    private function request(string $path, string $method = 'GET', array $parameters = []): Response
+    private function request(string $path, string $method = 'GET', array $parameters = [], string $locale = 'de'): Response
     {
-        $request = Request::create($path, $method, $parameters);
+        $request = Request::create($path, $method, $parameters, ['lbb_locale' => $locale]);
         $request->setSession($this->session);
         $response = self::$kernel->handle($request);
         self::$kernel->terminate($request, $response);

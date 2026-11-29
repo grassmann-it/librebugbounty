@@ -14,7 +14,7 @@ final class FindingListService
         'q', 'domain', 'assessment', 'observation', 'contact', 'scope',
         'legacy_status', 'legacyStatus', 'legacy_bucket', 'legacyBucket',
         'status', 'bucket', 'type', 'severity', 'exact_domain', 'exactDomain',
-        'page', 'pageSize', 'event', 'from', 'to', 'tld', 'sent', 'legacy_review', 'pursuit', 'closure_reason', 'contact_work', 'reminder', 'view', 'review', 'claim', 'claim_state', 'report_kind', 'cribrum', 'extra_findings', 'new_findings', 'cribrum_freshness', 'cribrum_history', 'sort',
+        'page', 'pageSize', 'event', 'from', 'to', 'tld', 'sent', 'legacy_review', 'pursuit', 'closure_reason', 'contact_work', 'reminder', 'view', 'review', 'claim', 'claim_state', 'claim_projection', 'report_kind', 'cribrum', 'extra_findings', 'new_findings', 'cribrum_freshness', 'cribrum_history', 'sort',
     ];
 
     public function __construct(
@@ -111,6 +111,7 @@ final class FindingListService
             'view' => $filter->view,
             'claim' => $filter->claim,
             'claim_state' => $filter->claimState,
+            'claim_projection' => $filter->claimProjection && ($filter->claim !== '' || $filter->claimState !== '') ? '1' : '',
             'report_kind' => $filter->reportKind,
             'cribrum' => $filter->cribrumCodes,
             'extra_findings' => $filter->extraFindings,
@@ -207,6 +208,9 @@ final class FindingListService
         if (!in_array($get('cribrum_history'), ['', '0', '1'], true)) {
             throw new \InvalidArgumentException('Die Cribrum-Historie muss 0 oder 1 sein.');
         }
+        if (!in_array($get('claim_projection'), ['', '0', '1'], true)) {
+            throw new \InvalidArgumentException('Ungültiger Filterwert.');
+        }
         $filter = new FindingReadFilter(
             domain: $get('domain'),
             assessment: $get('assessment'),
@@ -240,6 +244,7 @@ final class FindingListService
             cribrumFreshness: $get('cribrum_freshness'),
             cribrumHistory: $get('cribrum_history') === '1',
             sort: $get('sort', 'default'),
+            claimProjection: $get('claim_projection') === '1',
         );
 
         return [$filter, $page, $pageSize];

@@ -203,8 +203,9 @@ final class ReviewController
         }
 
         $message = match ($submitted['assessment']) {
-            'confirmed' => $this->i18n->trans('Vulnerable bestätigt.'),
-            'fixed' => $this->i18n->trans('Not vulnerable bestätigt.'),
+            'confirmed', 'fixed' => $this->i18n->trans('Bewertung „{assessment}“ gespeichert.', [
+                'assessment' => $submitted['assessment'] === 'confirmed' ? $this->i18n->trans('Bestätigt') : $this->i18n->trans('Behoben'),
+            ]),
             'discarded' => $this->i18n->trans('Fall verworfen.'),
             'acknowledge_change' => $this->i18n->trans('Klassifikationshinweis geprüft.'),
             'acknowledge_waf_block' => $this->i18n->trans('WAF-Hinweis geprüft.'),
@@ -332,7 +333,7 @@ final class ReviewController
     private function queuedSuccess(string $id, string $operation, int $version, bool $replayed = false): JsonResponse
     {
         return new JsonResponse(['ok' => true, 'id' => $id, 'operationId' => $operation, 'trailVersion' => $version,
-            'outcome' => 'saved', 'replayed' => $replayed, 'message' => $this->i18n->locale() === 'de' ? 'Bewertung gespeichert.' : 'Assessment saved.'], 200, ['Cache-Control' => 'no-store']);
+            'outcome' => 'saved', 'replayed' => $replayed, 'message' => $this->i18n->trans('Bewertung gespeichert.')], 200, ['Cache-Control' => 'no-store']);
     }
 
     private function queuedError(string $id, string $operation, string $message, int $status, string $outcome = 'failed'): JsonResponse

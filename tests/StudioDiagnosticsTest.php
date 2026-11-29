@@ -163,6 +163,14 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public function testErrorOverviewTranslatesTheStoredFixedStatus(): void
+    {
+        $id = $this->fixture['technical'];
+        $this->entityManager->getConnection()->update('finding', ['status' => 'fixed'], ['id' => $id]);
+        $xpath = $this->xpath($this->request('/errors?kind=technical'));
+        self::assertSame('Keine aufgezeichnete manuelle Bewertung · Behoben', $xpath->evaluate('string(//*[@data-error-case="'.$id.'"]/header/span)'));
+    }
+
     public function testFiltersSearchAndPaginationRetainOneCasePerRow(): void
     {
         $service = self::getContainer()->get(FindingProblemService::class);

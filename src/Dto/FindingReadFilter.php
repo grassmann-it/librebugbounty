@@ -42,6 +42,7 @@ final readonly class FindingReadFilter
         public string $cribrumFreshness = '',
         public bool $cribrumHistory = false,
         public string $sort = 'default',
+        public bool $claimProjection = false,
     ) {
         self::validate('additional findings', $extraFindings, ['', 'yes', 'no']);
         self::validate('new findings', $newFindings, ['', 'yes', 'no']);

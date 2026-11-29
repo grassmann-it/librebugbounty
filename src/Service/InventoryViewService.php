@@ -133,6 +133,7 @@ final class InventoryViewService
             'sort' => ['Sortierung', ['additional_first' => 'Zusatzbefunde zuerst', 'cribrum_changed' => 'Zuletzt neue Erkenntnisse', 'additional_count' => 'Anzahl Zusatzbefunde']],
             'claim' => ['Claim', \App\Value\ClaimLabels::CLAIMS],
             'claim_state' => ['Claim-Zustand', \App\Value\ClaimLabels::STATES],
+            'claim_projection' => ['Grundlage', ['1' => 'Belegstand aus Cribrum']],
             'review' => ['Review-Verfügbarkeit', ['open' => 'Nicht zurückgestellt', 'deferred' => 'Zurückgestellt']],
             'legacy_status' => ['Historischer Status', array_combine(FindingStatus::values(), FindingStatus::values())],
             'legacy_bucket' => ['Historische Gruppe', array_combine(['open', 'fixed', 'manual_review', 'unchecked'], ['open', 'fixed', 'manual_review', 'unchecked'])],
