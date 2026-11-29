@@ -497,7 +497,7 @@
   .review-card { flex-basis: auto; }
   .review-card-layout { display: flex; flex-direction: column; height: auto; }
   .review-evidence { flex-shrink: 0; }
-  .review-stage { flex: none; }
+  .review-stage, .review-shot { flex: none; }
   .review-stage :is(.review-image-link, .review-image-empty, .review-vnc-primary) {
     flex: none;
     block-size: clamp(180px, 40dvh, 560px);
