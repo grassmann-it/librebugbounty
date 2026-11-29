@@ -133,9 +133,9 @@ ob_start();
               <?php endforeach; ?>
             </nav>
             <div class="stat-period-navigation">
-              <?php if ($period['previousUrl'] !== null): ?><a class="stat-icon-button lbb-btn lbb-btn--small" data-period-previous href="<?= $escape($period['previousUrl']) ?>" aria-label="<?= $escape($t('Vorheriger Zeitraum')) ?>">←</a><?php else: ?><span class="stat-icon-button" aria-disabled="true" aria-label="<?= $escape($t('Kein vorheriger Zeitraum')) ?>">←</span><?php endif; ?>
+              <?php if ($period['previousUrl'] !== null): ?><a class="stat-icon-button lbb-btn" data-period-previous href="<?= $escape($period['previousUrl']) ?>" aria-label="<?= $escape($t('Vorheriger Zeitraum')) ?>">←</a><?php else: ?><button class="stat-icon-button lbb-btn" type="button" disabled aria-label="<?= $escape($t('Kein vorheriger Zeitraum')) ?>">←</button><?php endif; ?>
               <div class="stat-period-label"><span><?= $escape($t('Aktiver Zeitraum für Aktivität')) ?></span><strong><?= $escape($periodLabel) ?></strong><small><?= $period['ongoing'] ? $escape($t('Laufender Zeitraum · ')) : '' ?>Europe/Berlin</small></div>
-              <?php if ($period['nextUrl'] !== null): ?><a class="stat-icon-button lbb-btn lbb-btn--small" data-period-next href="<?= $escape($period['nextUrl']) ?>" aria-label="<?= $escape($t('Nächster Zeitraum')) ?>">→</a><?php else: ?><span class="stat-icon-button" aria-disabled="true" aria-label="<?= $escape($t('Kein nächster Zeitraum')) ?>">→</span><?php endif; ?>
+              <?php if ($period['nextUrl'] !== null): ?><a class="stat-icon-button lbb-btn" data-period-next href="<?= $escape($period['nextUrl']) ?>" aria-label="<?= $escape($t('Nächster Zeitraum')) ?>">→</a><?php else: ?><button class="stat-icon-button lbb-btn" type="button" disabled aria-label="<?= $escape($t('Kein nächster Zeitraum')) ?>">→</button><?php endif; ?>
             </div>
           </div>
           <div class="stat-filter-row">

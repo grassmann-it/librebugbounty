@@ -7,7 +7,7 @@
 .studio-export-heading > div > p:last-child { margin: 8px 0 0; color: var(--studio-muted); font-size: 13px; }
 .studio-export-mark { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; flex-shrink: 0; border: 1px solid #3d4f68; border-radius: 10px; background: #1c2838; color: #a9caff; }
 .studio-export-presets { margin-bottom: 24px; }
-.studio-export-presets > h2 { margin: 0 0 12px; color: #c6d2e2; font-size: 12px; font-weight: 600; }
+.studio-export-presets > h2 { margin: 0 0 12px; color: var(--c-muted); font-size: 12px; font-weight: 600; }
 .studio-export-profiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .studio-export-profile { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 16px; border: var(--stroke) solid var(--line-field); border-radius: var(--r-control); background: var(--c-panel); }
 button.studio-export-profile { text-align: start; cursor: pointer; }
@@ -21,8 +21,8 @@ button.studio-export-profile { text-align: start; cursor: pointer; }
 .studio-export-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .studio-export-panel-heading h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.2px; }
 .studio-export-panel-heading .studio-eyebrow { font-size: 9px; }
-.studio-export-text-link { color: #b3c7e4 !important; font-size: 11px; }
-.studio-export-text-link:hover { color: var(--studio-blue) !important; text-decoration: underline !important; text-underline-offset: 3px; }
+.studio-export-text-link { color: var(--c-accent) !important; font-size: 11px; }
+.studio-export-text-link:hover { color: var(--c-accent-hover) !important; text-decoration: underline !important; text-underline-offset: 3px; }
 .studio-export-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
 .studio-export-field { display: grid; gap: 6px; min-width: 0; color: #b9c4d2; font-size: 11px; }
 .studio-export-field-wide { grid-column: 1 / -1; }
@@ -66,7 +66,7 @@ button.studio-export-profile { text-align: start; cursor: pointer; }
 .studio-export-contents p { margin: 0; color: var(--studio-muted); font-size: 11px; line-height: 1.6; }
 .studio-export-contents p + p { margin-top: 8px; }
 .studio-export-customize { min-width: 0; margin: 24px 0 0; padding: 17px 0 0; border: 0; border-top: 1px solid #3b4654; }
-.studio-export-customize legend { padding: 0 8px 0 0; color: #e0e8f4; font-size: 12px; font-weight: 600; }
+.studio-export-customize legend { padding: 0 8px 0 0; color: var(--c-text); font-size: 12px; font-weight: 600; }
 .studio-export-customize > .studio-export-hint:first-of-type { margin-top: 0; }
 .studio-export-content-options { display: grid; gap: 14px; margin-top: 18px; }
 .studio-export-option { display: flex; align-items: flex-start; gap: 9px; padding: var(--s-3); background: var(--c-panel); color: var(--c-text); cursor: pointer; font-size: 12px; }

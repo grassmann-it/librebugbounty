@@ -19,7 +19,7 @@
 .studio-about-panel section h3 { margin-top: 0; font-size: 16px; }
 .studio-about-update-heading form { margin: 0; }
 .studio-about-updates > p { font-size: 13px; line-height: 1.55; }
-.studio-about-updates .studio-about-update-state { margin: 18px 0; padding: 13px 15px; border-radius: 6px;  }
+.studio-about-updates .studio-about-update-state { margin: var(--s-5) 0; }
 .studio-about-update-meta { color: var(--studio-muted); font-size: 11px !important; }
 .studio-about-update-instructions { margin: 12px 0; }
 .studio-about-update-instructions summary { cursor: pointer; }

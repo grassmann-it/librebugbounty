@@ -128,7 +128,17 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         $finding->setManualAssessment('confirmed', null, new \DateTimeImmutable('2026-10-01 12:00:00'));
         $this->entityManager->flush();
         $view = self::getContainer()->get(FindingDetailService::class)->get($finding->getId());
-        $cancelled = new \App\Dto\FindingDetailView($view->finding, $view->evidence, $view->runs, $view->screenshotJobs, $view->assessments, $view->screenshots, $view->assessmentState, cancelledAssessmentIds: [$this->fixture['assessment'] => 'reset']);
+        $cancelled = new \App\Dto\FindingDetailView(
+            finding: $view->finding,
+            evidence: $view->evidence,
+            runs: $view->runs,
+            currentRuns: $view->currentRuns,
+            screenshotJobs: $view->screenshotJobs,
+            assessments: $view->assessments,
+            screenshots: $view->screenshots,
+            assessmentState: $view->assessmentState,
+            cancelledAssessmentIds: [$this->fixture['assessment'] => 'reset'],
+        );
         self::assertNull(self::getContainer()->get(ScreenshotComparisonService::class)->get($cancelled, [])->basisId());
     }
 
@@ -208,6 +218,11 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         $secondPage = $this->xpath($this->request($next));
         self::assertSame(2, $secondPage->query('//*[@data-error-cause="timeout"]//*[@data-error-case]')->length);
         self::assertSame(1, $secondPage->query('//*[@data-error-cause]')->length);
+
+        $filtered = $this->xpath($this->request('/errors?kind=technical&q=Pagination&pageSize=10&page=2&cause=timeout'));
+        $missing = $filtered->evaluate('string(//a[@data-error-filter="missing"]/@href)');
+        parse_str(parse_url($missing, PHP_URL_QUERY), $query);
+        self::assertEquals(['kind' => 'missing', 'q' => 'Pagination', 'pageSize' => '10', 'page' => '1'], $query);
     }
 
     public function testOneCaseWithDifferentCausesAppearsInBothGroups(): void

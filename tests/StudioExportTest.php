@@ -272,6 +272,8 @@ final class StudioExportTest extends DatabaseTestCase
         self::assertSame(200, $preview->getStatusCode());
         self::assertStringContainsString('data-export-finding-count="2"', $preview->getContent());
         self::assertStringContainsString('name="ids"', $preview->getContent());
+        $dom->loadHTML($preview->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        self::assertSame(1, (new \DOMXPath($dom))->query('//main//a[@href="/findings?scope=all"]')->length);
 
         $response = $this->request('/export/download', 'POST', $parameters);
         self::assertSame(200, $response->getStatusCode());
