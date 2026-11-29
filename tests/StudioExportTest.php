@@ -226,7 +226,7 @@ final class StudioExportTest extends DatabaseTestCase
         self::assertStringNotContainsString('include_notes', $view->inventoryPath);
     }
 
-    public function testMalformedFiltersFailBeforeStartingDownloadAndPostIsNotAnExportAction(): void
+    public function testMalformedFiltersFailBeforeStartingDownloadAndPostRequiresASelection(): void
     {
         $this->finding('validation');
         $before = $this->snapshot();
@@ -248,6 +248,36 @@ final class StudioExportTest extends DatabaseTestCase
         }
         self::assertSame($before, $this->snapshot());
         self::assertFalse($this->entityManager->getConnection()->isTransactionActive());
+    }
+
+    public function testExplicitSelectionIncludesArchivedIdsAndKeepsTheSameIdsThroughPreviewAndDownload(): void
+    {
+        $active = $this->finding('selected-active');
+        $archived = $this->finding('selected-archived')->setStatus('discarded');
+        $this->finding('unselected');
+        $this->entityManager->flush();
+        $before = $this->snapshot();
+        $list = $this->request('/findings');
+        $dom = new \DOMDocument();
+        $dom->loadHTML($list->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $token = (new \DOMXPath($dom))->evaluate('string(//*[@data-inventory-action-form]/@data-export-token)');
+        self::assertNotSame('', $token);
+
+        $ids = [$active->getId(), $archived->getId()];
+        $parameters = ['ids' => json_encode([...$ids, $ids[0]], JSON_THROW_ON_ERROR), '_token' => $token, 'return_to' => '/findings?scope=all'];
+        self::assertSame(403, $this->request('/export/download', 'POST', ['_token' => 'invalid'] + $parameters)->getStatusCode());
+        self::assertSame(400, $this->request('/export/download', 'POST', ['ids' => '[]'] + $parameters)->getStatusCode());
+        $preview = $this->request('/export', 'POST', $parameters);
+        self::assertSame(200, $preview->getStatusCode());
+        self::assertStringContainsString('data-export-finding-count="2"', $preview->getContent());
+        self::assertStringContainsString('name="ids"', $preview->getContent());
+
+        $response = $this->request('/export/download', 'POST', $parameters);
+        self::assertSame(200, $response->getStatusCode());
+        $data = json_decode($this->body($response), true, 512, JSON_THROW_ON_ERROR);
+        self::assertEqualsCanonicalizing($ids, array_column($data['findings'], 'id'));
+        self::assertSame($ids, $data['filters']['ids']);
+        self::assertSame($before, $this->snapshot());
     }
 
     public function testInterruptedStreamingAlwaysClosesReadTransactionAndPreservesData(): void
@@ -531,9 +561,9 @@ final class StudioExportTest extends DatabaseTestCase
         }
     }
 
-    private function request(string $path, string $method = 'GET'): Response
+    private function request(string $path, string $method = 'GET', array $parameters = []): Response
     {
-        $request = Request::create($path, $method);
+        $request = Request::create($path, $method, $parameters);
         $request->setSession($this->session);
         $response = self::$kernel->handle($request);
         self::$kernel->terminate($request, $response);

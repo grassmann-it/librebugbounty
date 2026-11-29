@@ -179,6 +179,7 @@ ob_start();
         <div class="studio-list-results-heading"><h2 id="studio-list-results-title" class="lbb-visually-hidden"><?= $escape($isWorkbasket ? $t('Arbeitskorb').' · '.$t($scopeLabels[$filter->scope]) : $t($scopeLabels[$filter->scope])) ?></h2><span data-total-filtered="<?= $escape($pagination['totalFiltered']) ?>"><?= $escape($t('{count} Fälle', ['count' => $formatNumber($pagination['totalFiltered'])])) ?> <span class="studio-list-order"><?= $escape((($filter->sort ?? 'default') !== 'default' ? ' · '.($cribrumSortLabels[$filter->sort] ?? '') : $t($isWorkbasket ? ' · Früheste Termine zuerst' : ' · Neueste zuerst'))) ?></span></span></div>
         <?php if ($isWorkbasket) { require __DIR__.'/inventory-workbasket.php'; }
         elseif ($view->findings !== []) { require __DIR__.'/inventory-table.php'; } ?>
+        <?php if (!$isWorkbasket && $view->findings !== []) require __DIR__.'/inventory-actions.php'; ?>
         <?php if ($view->findings === []): ?>
           <div class="studio-list-empty" data-list-empty-state="<?= $isFirstStart ? 'first-start' : ($isArchivedOnly ? 'archived' : 'filtered') ?>"<?= $isFirstStart ? ' data-first-start' : '' ?>>
             <?php if ($isFirstStart): ?>
@@ -242,6 +243,7 @@ ob_start();
 ?>
 <script src="/js/i18n.js" defer></script>
   <script src="/js/studio-inventory-views.js" defer></script>
+  <script src="/js/studio-inventory.js" defer></script>
 <?php
 $pageEnd = ob_get_clean();
 require __DIR__.'/layout.php';

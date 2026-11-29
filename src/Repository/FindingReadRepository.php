@@ -167,6 +167,10 @@ final class FindingReadRepository
             'all' => [],
         };
         $parameters = [];
+        if ($filter->selectedIds !== null) {
+            $conditions[] = 'f.id IN (SELECT value FROM json_each(:selected_ids))';
+            $parameters['selected_ids'] = json_encode($filter->selectedIds, JSON_THROW_ON_ERROR);
+        }
         if ($filter->machine !== '') {
             $evidence = ClaimStateProjection::machineEvidenceSql($this->connection);
             $conditions[] = "COALESCE(json_extract($evidence, '$.claim.state'), 'open') = :machine";

@@ -1,11 +1,11 @@
 <table class="lbb-table studio-inventory-table" role="table" aria-labelledby="studio-list-results-title">
   <colgroup>
-    <col class="inventory-col-case"><col class="inventory-col-status"><col class="inventory-col-cribrum">
-    <col class="inventory-col-next"><col class="inventory-col-date">
+    <col class="inventory-col-selection"><col class="inventory-col-case"><col class="inventory-col-status"><col class="inventory-col-cribrum">
+    <col class="inventory-col-next"><col class="inventory-col-date"><col class="inventory-col-menu">
   </colgroup>
   <thead role="rowgroup">
     <tr role="row">
-      <?php foreach (['Fall', 'Fallstatus', 'Cribrum-Erkenntnisse', 'Nächster Schritt', 'Eingang'] as $label): ?>
+      <?php foreach (['Auswahl', 'Fall', 'Fallstatus', 'Cribrum-Erkenntnisse', 'Nächster Schritt', 'Eingang', 'Aktionen'] as $label): ?>
         <th role="columnheader" scope="col"><?= $escape($t($label)) ?></th>
       <?php endforeach; ?>
     </tr>
@@ -16,6 +16,9 @@
       $reviewUrl = '/review?'.http_build_query(['card' => $finding->id], '', '&', PHP_QUERY_RFC3986);
       $status4 = $listStatuses[$finding->id];
       $status4Variant = 'compact';
+      $pocUrl = parse_url($finding->url);
+      $canUsePoc = isset($pocUrl['host']) && in_array(strtolower($pocUrl['scheme'] ?? ''), ['http', 'https'], true);
+      $canCheck = !$finding->discarded && !$finding->checksBlocked && $finding->pursuit !== 'closed';
       $receivedAt = $finding->submittedAt ?? $finding->createdAt;
       $badgeSummary = \App\Service\CribrumFindingSummary::fromReadView($finding, $locale);
       [$nextLabel, $nextHref] = match (true) {
@@ -30,7 +33,14 @@
           default => ['Fall öffnen', $detailUrl],
       };
   ?>
-    <tr role="row" class="studio-finding-row" data-finding-id="<?= $escape($finding->id) ?>" data-inventory-row>
+    <tr role="row" class="studio-finding-row" data-finding-id="<?= $escape($finding->id) ?>" data-inventory-row tabindex="-1"
+        data-domain="<?= $escape($finding->domain) ?>" data-review="<?= $escape($reviewUrl) ?>"
+        <?= $canUsePoc ? ' data-poc="'.$escape($finding->url).'"' : '' ?>
+        <?= $canCheck ? ' data-retest-token="'.$escape($csrfToken('finding_retest_'.$finding->id)).'" data-screenshot-token="'.$escape($csrfToken('finding_screenshot_'.$finding->id)).'"' : '' ?>
+        <?= !$finding->discarded ? ' data-discard-token="'.$escape($csrfToken('finding_assessment_'.$finding->id)).'"' : '' ?>>
+      <td role="cell" class="inventory-selection">
+        <input type="checkbox" data-inventory-select hidden aria-label="<?= $escape($t('Fall {domain} auswählen', ['domain' => $finding->domain])) ?>">
+      </td>
       <td role="cell" class="inventory-case">
         <a class="studio-finding-domain" href="<?= $escape($detailUrl) ?>" title="<?= $escape($finding->title) ?>" data-inventory-open><?= $escape($finding->domain) ?></a>
         <div class="inventory-case-caption">
@@ -68,6 +78,10 @@
       </td>
       <td role="cell" class="inventory-date" data-dimension="date">
         <time datetime="<?= $escape($receivedAt->format(DATE_ATOM)) ?>" title="<?= $escape($finding->submittedAt === null ? $t('Ablagezeit; Eingangszeit unbekannt') : $formatTime($receivedAt)) ?>"><?= $escape($formatDate($receivedAt)) ?></time>
+      </td>
+      <td role="cell" class="inventory-menu">
+        <button class="lbb-btn lbb-btn--small lbb-btn--ghost" type="button" data-inventory-menu-trigger hidden aria-controls="inventory-row-menu"
+                aria-haspopup="menu" aria-expanded="false" aria-label="<?= $escape($t('Aktionen für {domain}', ['domain' => $finding->domain])) ?>">⋯</button>
       </td>
     </tr>
   <?php endforeach; ?>

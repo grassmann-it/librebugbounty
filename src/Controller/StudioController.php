@@ -18,6 +18,7 @@ use App\Repository\FindingRepository;
 use App\Entity\Finding;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -115,7 +116,9 @@ final class StudioController
         $listStatuses = $view->filter->view === 'workbasket' ? [] : $this->findingStatus->projectList($view->findings);
         $recordRecentView = !array_key_exists('page', $query) && $message === null && $error === null
             && $viewQuery !== ['scope' => 'active'];
-        $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($this->csrf->getToken($tokenId)->getValue()).'">';
+        $csrfToken = fn (string $tokenId): string => $this->csrf->getToken($tokenId)->getValue();
+        $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($csrfToken($tokenId)).'">';
+        $inventoryExportToken = $csrfToken('inventory_export');
         return StudioView::response('inventory', get_defined_vars());
     }
 
@@ -171,8 +174,15 @@ final class StudioController
     #[Route(path: '/findings/{id}', name: 'studio_finding_show', methods: ['GET'])]
     public function finding(string $id, Request $request): Response
     {
-        if (!Uuid::isValid($id) || !$this->findings->find($id) instanceof Finding) {
+        $finding = Uuid::isValid($id) ? $this->findings->find($id) : null;
+        if (!$finding instanceof Finding) {
             return $this->errorPage->render($request, Response::HTTP_NOT_FOUND, 'Fall nicht gefunden.');
+        }
+        if (($request->query->all()['inventory_note'] ?? null) === '1' && $request->getPreferredFormat() === 'json') {
+            return new JsonResponse([
+                'notes' => $finding->getPrivateNotes() ?? '',
+                'token' => $this->csrf->getToken('finding_notes_'.$id)->getValue(),
+            ], headers: ['Cache-Control' => 'no-store']);
         }
 
         return $this->renderFinding($id, $request, $request->query->all());

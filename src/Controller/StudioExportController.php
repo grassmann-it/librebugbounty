@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Dto\FindingReadFilter;
 use App\Repository\FindingReadRepository;
 use App\Service\StudioExportProfileService;
+use App\Service\FindingNavigation;
 use App\Service\StudioErrorPage;
 use App\Service\StudioView;
 use App\Service\UiTranslator;
@@ -13,6 +14,9 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Csrf\CsrfToken;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
+use Symfony\Component\Uid\Uuid;
 
 final class StudioExportController
 {
@@ -21,19 +25,28 @@ final class StudioExportController
         private readonly UiTranslator $i18n,
         private readonly StudioErrorPage $errorPage,
         private readonly FindingReadRepository $findings,
+        private readonly FindingNavigation $navigation,
+        private readonly CsrfTokenManagerInterface $csrf,
     ) {}
 
-    #[Route(path: '/export', name: 'studio_export', methods: ['GET'])]
+    #[Route(path: '/export', name: 'studio_export', methods: ['GET', 'POST'])]
     public function index(Request $request): Response
     {
+        $query = $this->exportParameters($request);
+        if ($query instanceof Response) {
+            return $query;
+        }
         try {
-            $view = $this->profiles->get($request->query->all());
+            $selectedIds = $this->selectedIds($query);
+            $view = $this->profiles->get($query, $selectedIds);
         } catch (\InvalidArgumentException $exception) {
             return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/export', 'Filter zurücksetzen');
         }
         $isFirstStart = $this->findings->count(new FindingReadFilter(scope: 'all')) === 0;
         $cribrumPreview = $this->findings->findPage($view->filter, 5);
         $languageReturnPath = $request->getRequestUri();
+        $selectionReturn = $selectedIds === null ? null : ($this->navigation->listReturnPath($query['return_to'] ?? null) ?? '/findings');
+        $selectionToken = $selectedIds === null ? null : $this->csrf->getToken('inventory_export')->getValue();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $locale = $this->i18n->locale();
         $t = fn (string $key, array $parameters = []): string => $this->i18n->trans($key, $parameters);
@@ -44,11 +57,15 @@ final class StudioExportController
         return StudioView::response('export', get_defined_vars());
     }
 
-    #[Route(path: '/export/download', name: 'studio_export_download', methods: ['GET'])]
+    #[Route(path: '/export/download', name: 'studio_export_download', methods: ['GET', 'POST'])]
     public function download(Request $request): Response
     {
+        $query = $this->exportParameters($request);
+        if ($query instanceof Response) {
+            return $query;
+        }
         try {
-            $options = $this->profiles->parse($request->query->all());
+            $options = $this->profiles->parse($query, $this->selectedIds($query));
         } catch (\InvalidArgumentException $exception) {
             return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/export', 'Filter zurücksetzen');
         }
@@ -88,5 +105,42 @@ final class StudioExportController
                 'X-Content-Type-Options' => 'nosniff',
             ],
         );
+    }
+
+    /** @return array<string, mixed>|Response */
+    private function exportParameters(Request $request): array|Response
+    {
+        if (!$request->isMethod('POST')) {
+            $query = $request->query->all();
+            unset($query['ids']);
+            return $query;
+        }
+        $query = $request->request->all();
+        if (!array_key_exists('ids', $query)) {
+            return new Response(null, Response::HTTP_METHOD_NOT_ALLOWED, ['Allow' => 'GET, HEAD']);
+        }
+        $token = $query['_token'] ?? null;
+        if (!is_string($token) || !$this->csrf->isTokenValid(new CsrfToken('inventory_export', $token))) {
+            return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.', '/findings');
+        }
+        return $query;
+    }
+
+    /** @return list<string>|null */
+    private function selectedIds(array $query): ?array
+    {
+        if (!array_key_exists('ids', $query)) {
+            return null;
+        }
+        $ids = is_string($query['ids']) ? json_decode($query['ids'], true) : null;
+        if (!is_array($ids) || !array_is_list($ids) || $ids === []) {
+            throw new \InvalidArgumentException('Wähle gültige Fälle für den Export.');
+        }
+        foreach ($ids as $id) {
+            if (!is_string($id) || !Uuid::isValid($id, Uuid::FORMAT_RFC_4122)) {
+                throw new \InvalidArgumentException('Wähle gültige Fälle für den Export.');
+            }
+        }
+        return array_values(array_unique(array_map(strtolower(...), $ids)));
     }
 }

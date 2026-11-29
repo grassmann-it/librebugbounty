@@ -9,6 +9,7 @@
 .studio-export-presets > h2 { margin: 0 0 12px; color: #c6d2e2; font-size: 12px; font-weight: 600; }
 .studio-export-profiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .studio-export-profile { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 16px; border: 1px solid #3b4655; border-radius: 7px; background: #1b2027; }
+button.studio-export-profile { text-align: start; cursor: pointer; }
 .studio-export-profile:hover { border-color: #687d98; background: #222c38; }
 .studio-export-profile[aria-current] { border-color: #7aaeff; background: #223146; box-shadow: inset 0 0 0 1px #7aaeff24; }
 .studio-export-profile-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #e0eaf7; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }

@@ -43,7 +43,7 @@ final class StudioExportProfileService
     }
 
     /** @param array<string, mixed> $query */
-    public function get(array $query): StudioExportView
+    public function get(array $query, ?array $ids = null): StudioExportView
     {
         // Preferences initialize the editor only. The download parser keeps its
         // established defaults, and the editor's download path pins its choices.
@@ -53,7 +53,7 @@ final class StudioExportProfileService
         if (is_string($query['profile']) && trim($query['profile']) === 'report' && !array_key_exists('screenshots', $query)) {
             $query['screenshots'] = $this->settings->getExportScreenshotMode();
         }
-        $options = $this->parse($query);
+        $options = $this->parse($query, $ids);
         [$selection, $images] = $this->connection->transactional(function () use ($options): array {
             return [
                 $this->summarize($options->filter),
@@ -87,9 +87,9 @@ final class StudioExportProfileService
     }
 
     /** @param array<string, mixed> $query */
-    public function parse(array $query): StudioExportOptions
+    public function parse(array $query, ?array $ids = null): StudioExportOptions
     {
-        [$filter] = $this->list->parse($query);
+        $filter = $ids === null ? $this->list->parse($query)[0] : new FindingReadFilter(scope: 'all', selectedIds: $ids);
         foreach (['profile', 'include_request_data', 'include_assessment', 'include_contact', 'include_notes', 'screenshots', 'include_http_observations'] as $field) {
             if (array_key_exists($field, $query) && !is_string($query[$field])) {
                 throw new \InvalidArgumentException('Exportangaben müssen einzelne Textwerte sein.');
@@ -146,7 +146,8 @@ final class StudioExportProfileService
                 'schemaVersion' => $legacyState ? StudioExportService::SCHEMA_VERSION : self::CUSTOM_STATE_SCHEMA_VERSION,
             ] + ($legacyState ? [] : ['exportProfile' => 'state']) + [
                 'generatedAt' => (new \DateTimeImmutable())->format(DATE_ATOM),
-                'filters' => $this->list->filterQuery($options->filter),
+                'filters' => $this->list->filterQuery($options->filter)
+                    + ($options->filter->selectedIds === null ? [] : ['ids' => $options->filter->selectedIds]),
                 'includePrivateNotes' => $options->includePrivateNotes,
             ] + ($legacyState ? [] : ['options' => [
                     'includeRequestData' => $options->includeRequestData,

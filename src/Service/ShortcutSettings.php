@@ -18,6 +18,13 @@ final class ShortcutSettings
         'review.menu' => 'M',
         'review.details' => 'I',
         'review.controls' => 'H',
+        'inventory.next' => 'J',
+        'inventory.previous' => 'K',
+        'inventory.select' => 'X',
+        'inventory.poc' => 'O',
+        'inventory.copy' => 'C',
+        'inventory.menu' => '.',
+        'inventory.search' => '/',
         'nav.intake' => 'Alt+Shift+1',
         'nav.review' => 'Alt+Shift+2',
         'nav.inventory' => '',
@@ -38,6 +45,13 @@ final class ShortcutSettings
         'review.menu' => 'Mehr',
         'review.details' => 'Angaben & Optionen ein-/ausblenden',
         'review.controls' => 'Bedienelemente ein-/ausblenden',
+        'inventory.next' => 'Bestand: Nächste Zeile',
+        'inventory.previous' => 'Bestand: Vorherige Zeile',
+        'inventory.select' => 'Bestand: Fall auswählen',
+        'inventory.poc' => 'Bestand: PoC im Browser öffnen',
+        'inventory.copy' => 'Bestand: PoC-URL kopieren',
+        'inventory.menu' => 'Bestand: Fallmenü öffnen',
+        'inventory.search' => 'Bestand: Suche fokussieren',
         'nav.intake' => 'Erfassen',
         'nav.review' => 'Prüfen',
         'nav.inventory' => 'Bestand',
@@ -50,6 +64,8 @@ final class ShortcutSettings
     private const ADDED_DEFAULTS = [
         'review.menu', 'review.details', 'review.controls', 'review.copy',
         'nav.intake', 'nav.review', 'nav.ai', 'nav.status',
+        'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.poc', 'inventory.copy',
+        'inventory.menu', 'inventory.search',
     ];
 
     public function __construct(private readonly SettingsService $settings)
@@ -109,7 +125,7 @@ final class ShortcutSettings
         $parts = explode('+', $value);
         $key = array_pop($parts);
         if (strlen($key) === 1) $key = strtoupper($key);
-        if (!preg_match('/^(?:[A-Z0-9]|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Space)$/D', $key)) {
+        if (!preg_match('~^(?:[A-Z0-9./]|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Space)$~D', $key)) {
             throw new \InvalidArgumentException('Verwende Buchstaben, Ziffern, Pfeiltasten, Enter oder Space mit optionalen Modifikatortasten.');
         }
         if (count($parts) !== count(array_unique($parts)) || array_diff($parts, ['Ctrl', 'Alt', 'Shift', 'Meta']) !== []) {

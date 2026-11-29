@@ -13,7 +13,7 @@
     // Shift changes digit characters (1 -> ! on many layouts). Bind the digit
     // key consistently when modifiers are held, including while recording it.
     if (event.shiftKey && /^Digit[0-9]$/.test(event.code)) key = event.code.slice(5);
-    if (!/^(?:[A-Z0-9]|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Space)$/.test(key)) return '';
+    if (!/^(?:[A-Z0-9.\/]|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Space)$/.test(key)) return '';
     return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Meta', key].filter(Boolean).join('+');
   };
   const refresh = (scope = document) => {

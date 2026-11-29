@@ -46,6 +46,7 @@ final readonly class FindingReadFilter
         public string $sort = 'default',
         public bool $claimProjection = false,
         public string $machine = '',
+        public ?array $selectedIds = null,
     ) {
         self::validate('machine state', $machine, ['', ...array_keys(self::MACHINE_STATES)]);
         self::validate('additional findings', $extraFindings, ['', 'yes', 'no']);

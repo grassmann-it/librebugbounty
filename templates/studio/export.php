@@ -12,7 +12,8 @@ $scopeLabels = ['active' => 'Aktiver Bestand', 'all' => 'Alle Fälle einschließ
 $eventLabels = ['reported' => 'Gemeldet (Ingest)', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals manuell bestätigt', 'fixed' => 'Erstmals manuell behoben'];
 $hasAdditionalFilters = $filter->claim !== '' || $filter->claimState !== '' || $filter->exactDomain || $filter->event !== '' || $filter->from !== '' || $filter->to !== '' || $filter->tld !== '' || $filter->type !== '' || $filter->severity !== '' || $filter->legacyStatus !== '' || $filter->legacyBucket !== '' || $filter->legacyReview !== '';
 $hasLegacyFilters = $filter->legacyStatus !== '' || $filter->legacyBucket !== '' || $filter->legacyReview !== '';
-$returnPath = $view->inventoryPath;
+$returnPath = $selectionReturn ?? $view->inventoryPath;
+$encodedSelection = $selectedIds === null ? null : json_encode($selectedIds, JSON_THROW_ON_ERROR);
 $profile = $view->profile;
 $profileOptions = [
     'urls' => ['title' => 'URL-Liste', 'description' => 'URLs und Befundtypen kompakt zur weiteren Übernahme.', 'format' => 'JSON'],
@@ -34,6 +35,7 @@ $screenshotHints = [
 ];
 $downloadFormat = strtoupper($view->downloadFormat);
 $inventoryFilters = array_filter([
+    'machine' => ['Maschine', $filter->machine, \App\Dto\FindingReadFilter::MACHINE_STATES],
     'view' => ['Ansicht', $filter->view, ['workbasket' => 'Arbeitskorb']],
     'reminder' => ['Wiedervorlage', $filter->reminder, ['today' => 'Heute', 'overdue' => 'Überfällig', 'open' => 'Alle offenen Wiedervorlagen']],
     'pursuit' => ['Nachverfolgung', $filter->pursuit, ['active' => 'Wird weiterverfolgt', 'closed' => 'Nicht weiterverfolgen']],
@@ -52,7 +54,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<a class="studio-header-link" href="<?= $escape($view->inventoryPath) ?>"><?= $escape($t('Bestand')) ?> <span aria-hidden="true">↗</span></a>
+<a class="studio-header-link" href="<?= $escape($returnPath) ?>"><?= $escape($t('Bestand')) ?> <span aria-hidden="true">↗</span></a>
 <?php
 $pageTools = ob_get_clean();
 ob_start();
@@ -73,20 +75,37 @@ ob_start();
 
         <section class="studio-export-presets" aria-labelledby="export-presets-title">
           <h2 id="export-presets-title"><?= $escape($t('Wofür möchtest du exportieren?')) ?></h2>
+          <?php if ($encodedSelection !== null): ?>
+            <form method="post" action="/export" class="studio-export-profiles" aria-label="<?= $escape($t('Exportvorlage')) ?>">
+              <input type="hidden" name="ids" value="<?= $escape($encodedSelection) ?>">
+              <input type="hidden" name="_token" value="<?= $escape($selectionToken) ?>">
+              <input type="hidden" name="return_to" value="<?= $escape($returnPath) ?>">
+              <?php foreach ($profileOptions as $value => $option): ?>
+                <button class="studio-export-profile" name="profile" value="<?= $escape($value) ?>" type="submit" <?= $profile === $value ? ' aria-current="page"' : '' ?>><span class="studio-export-profile-title"><?= $escape($t($option['title'])) ?><span class="studio-export-profile-format"><?= $escape($option['format']) ?></span></span><span class="studio-export-profile-description"><?= $escape($t($option['description'])) ?></span></button>
+              <?php endforeach; ?>
+            </form>
+          <?php else: ?>
           <nav class="studio-export-profiles" aria-label="<?= $escape($t('Exportvorlage')) ?>">
             <?php foreach ($profileOptions as $value => $option): ?>
               <a class="studio-export-profile" href="<?= $escape($profileUrl($value)) ?>" data-export-profile="<?= $escape($value) ?>"<?= $profile === $value ? ' aria-current="page"' : '' ?>><span class="studio-export-profile-title"><?= $escape($t($option['title'])) ?><span class="studio-export-profile-format"><?= $escape($option['format']) ?></span></span><span class="studio-export-profile-description"><?= $escape($t($option['description'])) ?></span></a>
             <?php endforeach; ?>
           </nav>
+          <?php endif; ?>
           <p class="studio-export-hint"><?= $escape($t('Vorlagen übernehmen die angewendeten Fallfilter und setzen die Inhaltsoptionen neu. Private Fallnotizen sind dabei ausgeschaltet.')) ?></p>
         </section>
 
-        <form class="studio-export-layout" id="export-filters" method="get" action="/export">
+        <form class="studio-export-layout" id="export-filters" method="<?= $encodedSelection !== null ? 'post' : 'get' ?>" action="/export">
           <input type="hidden" name="profile" value="<?= $escape($profile) ?>">
+          <section class="studio-export-panel studio-export-selection" aria-labelledby="export-selection-title">
+            <div class="studio-export-panel-heading"><h2 id="export-selection-title"><?= $escape($t('Auswahl')) ?></h2><a class="studio-export-text-link" href="<?= $escape($encodedSelection === null ? '/export' : $returnPath) ?>"><?= $escape($t($encodedSelection === null ? 'Zurücksetzen' : 'Zurück zum Bestand')) ?></a></div>
+            <?php if ($encodedSelection !== null): ?>
+              <input type="hidden" name="ids" value="<?= $escape($encodedSelection) ?>">
+              <input type="hidden" name="_token" value="<?= $escape($selectionToken) ?>">
+              <input type="hidden" name="return_to" value="<?= $escape($returnPath) ?>">
+              <p><?= $escape($t('{count} im Bestand ausgewählt', ['count' => $formatNumber(count($selectedIds))])) ?></p>
+            <?php else: ?>
           <?php foreach ($inventoryFilters as $name => [$label, $value]): ?><input type="hidden" name="<?= $escape($name) ?>" value="<?= $escape($value) ?>"><?php endforeach; ?>
           <?php foreach ($preservedFilterNames as $name): if (!isset($view->filterQuery[$name])) continue; ?><input type="hidden" name="<?= $escape($name) ?>" value="<?= $escape($view->filterQuery[$name]) ?>"><?php endforeach; ?>
-          <section class="studio-export-panel studio-export-selection" aria-labelledby="export-selection-title">
-            <div class="studio-export-panel-heading"><h2 id="export-selection-title"><?= $escape($t('Auswahl')) ?></h2><a class="studio-export-text-link" href="/export"><?= $escape($t('Zurücksetzen')) ?></a></div>
             <label class="studio-export-field studio-export-scope"><?= $escape($t('Bereich')) ?>
               <select name="scope" id="export-scope">
                 <?php foreach ($scopeLabels as $value => $label): ?><option value="<?= $escape($value) ?>"<?= $filter->scope === $value ? ' selected' : '' ?>><?= $escape($t($label)) ?></option><?php endforeach; ?>
@@ -159,12 +178,13 @@ ob_start();
               <p class="studio-export-hint"><?= $escape($t('Datumsfilter benötigen ein Ereignis. Historischer Status, historische Gruppe und frühere Review-Markierung sind Diagnosewerte mit unklarer Herkunft.')) ?></p>
             </details>
 
+            <?php endif; ?>
             <div class="studio-export-apply"><button class="studio-export-button" type="submit" data-export-preview><?= $escape($t('Vorschau aktualisieren')) ?></button><span><?= $escape($t('Für die gesamte Auswahl, über alle Listenseiten.')) ?></span></div>
           </section>
 
           <section class="studio-export-panel studio-export-preview" aria-labelledby="export-preview-title">
             <div class="studio-export-panel-heading"><div><p class="studio-eyebrow"><?= $escape($t('Exportvorschau')) ?></p><h2 id="export-preview-title"><?= $escape($t($profileOptions[$profile]['title'])) ?></h2></div><span class="studio-export-format" data-export-format="<?= $escape($view->downloadFormat) ?>"><?= $escape($downloadFormat) ?></span></div>
-            <p class="studio-export-current-scope" data-export-scope="<?= $escape($filter->scope) ?>"><?= $escape($t($scopeLabels[$filter->scope])) ?></p>
+            <p class="studio-export-current-scope" data-export-scope="<?= $escape($filter->scope) ?>"><?= $escape($t($encodedSelection === null ? $scopeLabels[$filter->scope] : 'Ausgewählte Fälle')) ?></p>
             <dl class="studio-export-counts">
               <div><dt><?= $escape($t('Fälle')) ?></dt><dd data-export-finding-count="<?= $escape($view->findingCount) ?>"><?= $escape($formatNumber($view->findingCount)) ?></dd></div>
               <div><dt><?= $escape($t('Domains')) ?></dt><dd data-export-domain-count="<?= $escape($view->domainCount) ?>"><?= $escape($formatNumber($view->domainCount)) ?></dd></div>
@@ -178,7 +198,7 @@ ob_start();
             <?php endif; ?>
             <p class="studio-export-hint"><?= $escape($t('Zähler für die angewendete Auswahl.')) ?><?= $profile === 'report' ? ' '.$escape($t('Die Vorschau prüft Bildpfad, Lesbarkeit und Größe; Hash und tatsächliches Bildformat werden beim Download geprüft.')) : '' ?> <?= $escape($t('Aktualisiere die Vorschau nach Änderungen an Filtern oder Inhalten.')) ?></p>
             <p class="studio-export-preview-state" data-export-preview-state role="status" aria-live="polite" data-current="<?= $escape($locale === 'de' ? 'Vorschau ist aktuell.' : 'Preview is current.') ?>" data-stale="<?= $escape($locale === 'de' ? 'Auswahl oder Inhalte geändert. Vorschau aktualisieren, bevor du herunterlädst.' : 'Selection or contents changed. Refresh the preview before downloading.') ?>"><?= $escape($locale === 'de' ? 'Vorschau für die zuletzt angewendete Auswahl. Nach Änderungen bitte aktualisieren; ein direkter Download verwendet die jetzigen Formularwerte.' : 'Preview for the last applied selection. Refresh after changes; a direct download uses the current form values.') ?></p>
-            <?php if ($view->findingCount === 0 && !$isFirstStart): ?><p class="studio-export-empty" role="status"><?= $escape($t('Keine Fälle für diese Auswahl. Passe den Bereich oder die Filter an.')) ?></p><?php endif; ?>
+            <?php if ($view->findingCount === 0 && !$isFirstStart): ?><p class="studio-export-empty" role="status"><?= $escape($t($encodedSelection === null ? 'Keine Fälle für diese Auswahl. Passe den Bereich oder die Filter an.' : 'Keine ausgewählten Fälle verfügbar.')) ?></p><?php endif; ?>
             <?php if ($hasLegacyFilters): ?><p class="studio-export-empty"><?= $escape($t('Diagnosefilter aktiv. Die Herkunft der historischen Werte bleibt unklar.')) ?></p><?php endif; ?>
             <?php if (($cribrumPreview ?? []) !== []): ?>
               <div data-cribrum-export-preview>
@@ -191,7 +211,7 @@ ob_start();
                 <?php endforeach; ?>
               </div>
             <?php endif; ?>
-            <a class="studio-export-text-link studio-export-inventory-link" href="<?= $escape($view->inventoryPath) ?>"><?= $escape($t('Auswahl im Bestand ansehen')) ?> <span aria-hidden="true">↗</span></a>
+            <a class="studio-export-text-link studio-export-inventory-link" href="<?= $escape($returnPath) ?>"><?= $escape($t($encodedSelection === null ? 'Auswahl im Bestand ansehen' : 'Zurück zum Bestand')) ?> <span aria-hidden="true">↗</span></a>
 
             <?php if ($profile === 'urls'): ?>
               <div class="studio-export-contents"><h3><?= $escape($t('Das ist enthalten')) ?></h3><p><?= $escape($t('Eine kompakte JSON-Liste mit URL und gespeichertem Befundtyp je Fall.')) ?> <?= $escape($t('Vorhandene Claims enthalten Zustand, Quelle und Belegbezug.')) ?></p></div>
