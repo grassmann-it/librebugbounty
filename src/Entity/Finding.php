@@ -14,6 +14,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'finding')]
 #[ORM\UniqueConstraint(name: 'uniq_finding_domain_url', columns: ['domain_id', 'url'])]
 #[ORM\Index(name: 'idx_finding_list_order', columns: ['submitted_at', 'created_at'])]
+#[ORM\Index(name: 'idx_finding_intake_submitted_at', columns: ['submitted_at'])]
 #[ORM\Index(name: 'idx_finding_next_due', columns: ['next_due_at'])]
 #[ORM\HasLifecycleCallbacks]
 class Finding extends AbstractTimestampedEntity

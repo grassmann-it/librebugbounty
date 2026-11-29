@@ -392,13 +392,17 @@ final class IntakeActivityService
         $zone = new \DateTimeZone(date_default_timezone_get());
         $earliest = min($start, $currentStart, $previousStart);
         $from = gmdate('Y-m-d', $earliest - 2 * 86400);
-        $until = gmdate('Y-m-d', $end + 2 * 86400);
+        $until = gmdate('Y-m-d', $end + 3 * 86400);
         $count = $current = $previous = 0;
-        foreach ($this->connection->iterateAssociative(
-            'SELECT COALESCE(submitted_at, created_at) AS occurred_at, COUNT(*) AS amount FROM finding '
-            .'WHERE SUBSTR(COALESCE(submitted_at, created_at), 1, 10) >= ? AND SUBSTR(COALESCE(submitted_at, created_at), 1, 10) <= ? '
-            .'GROUP BY COALESCE(submitted_at, created_at)', [$from, $until],
-        ) as $row) {
+        // Each branch is an indexed range. Only legacy rows use created_at.
+        $sql = <<<'SQL'
+            SELECT submitted_at AS occurred_at, COUNT(*) AS amount FROM finding
+            WHERE submitted_at >= ? AND submitted_at < ? GROUP BY submitted_at
+            UNION ALL
+            SELECT created_at, COUNT(*) FROM finding
+            WHERE submitted_at IS NULL AND created_at >= ? AND created_at < ? GROUP BY created_at
+            SQL;
+        foreach ($this->connection->iterateAssociative($sql, [$from, $until, $from, $until]) as $row) {
             try { $time = (new \DateTimeImmutable($row['occurred_at'], $zone))->getTimestamp(); }
             catch (\Exception) { continue; }
             $amount = (int) $row['amount'];
@@ -411,10 +415,8 @@ final class IntakeActivityService
 
     private function history(string $scope, ?array $session): array
     {
-        // Global history follows the inventory's persisted-date ordering;
-        // ordinary Doctrine timestamps share one storage format/source zone.
         $rows = $scope === 'all'
-            ? $this->connection->fetchAllAssociative('SELECT id, COALESCE(submitted_at, created_at) AS recorded_at FROM finding ORDER BY COALESCE(submitted_at, created_at) DESC, rowid DESC LIMIT 50')
+            ? $this->globalHistoryRows()
             : $this->sessionHistoryRows($session);
         $result = [];
         foreach ($rows as $row) {
@@ -433,6 +435,24 @@ final class IntakeActivityService
             ];
         }
         return $result;
+    }
+
+    private function globalHistoryRows(): array
+    {
+        // Merge the top rows from the two date indexes before hydrating any
+        // findings. The rowid tie-break is retained across both branches.
+        return $this->connection->fetchAllAssociative(<<<'SQL'
+            WITH submitted AS (
+                SELECT id, submitted_at AS recorded_at, rowid AS capture_order FROM finding
+                WHERE submitted_at IS NOT NULL ORDER BY submitted_at DESC, rowid DESC LIMIT 50
+            ), legacy AS (
+                SELECT id, created_at AS recorded_at, rowid AS capture_order FROM finding
+                WHERE submitted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 50
+            )
+            SELECT id, recorded_at FROM (
+                SELECT * FROM submitted UNION ALL SELECT * FROM legacy
+            ) ORDER BY recorded_at DESC, capture_order DESC LIMIT 50
+            SQL);
     }
 
     private function sessionHistoryRows(?array $session): array

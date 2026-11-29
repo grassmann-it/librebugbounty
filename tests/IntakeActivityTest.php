@@ -395,11 +395,17 @@ final class IntakeActivityTest extends DatabaseTestCase
         $this->intake->createFinding('https://migration.example.test/old');
         $db = $this->entityManager->getConnection();
         $before = $db->fetchAllAssociative('SELECT rowid,* FROM finding');
+        $db->executeStatement('DROP INDEX idx_finding_intake_submitted_at');
         foreach (['intake_session_entry', 'intake_session', 'intake_browser'] as $table) { $db->executeStatement('DROP TABLE '.$table); }
         require_once dirname(__DIR__).'/migrations/Version20261018000000.php';
         $migration = new \DoctrineMigrations\Version20261018000000($db, new NullLogger());
         require_once dirname(__DIR__).'/migrations/Version20261129120000.php';
-        foreach ([$migration, new \DoctrineMigrations\Version20261129120000($db, new NullLogger())] as $step) {
+        require_once dirname(__DIR__).'/migrations/Version20261129160700.php';
+        foreach ([
+            $migration,
+            new \DoctrineMigrations\Version20261129120000($db, new NullLogger()),
+            new \DoctrineMigrations\Version20261129160700($db, new NullLogger()),
+        ] as $step) {
             $step->up(new Schema());
             $db->transactional(function () use ($step, $db): void {
                 foreach ($step->getSql() as $sql) { $db->executeStatement($sql->getStatement(), $sql->getParameters(), $sql->getTypes()); }
