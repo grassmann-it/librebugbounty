@@ -158,6 +158,23 @@ final class StudioInventoryTest extends DatabaseTestCase
         self::assertSame(400, $this->request('/findings?machine=invalid')->getStatusCode());
     }
 
+    public function testInventoryDensitySeparatesStatusColumnsAndKeepsTheCurrentFilter(): void
+    {
+        $finding = $this->finding('density');
+        $before = $this->snapshot();
+        $path = '/findings?q=density';
+        $standard = $this->xpath($this->request($path)->getContent());
+        self::assertSame(4, $standard->query('//main[@data-density="standard"]//td[contains(@class, "inventory-case")]//*[@data-status-stage]')->length);
+        self::assertSame(0, $standard->query('//td[@data-status-stage]')->length);
+
+        $compactPath = $standard->evaluate('string(//nav[contains(@class, "studio-list-density")]/a[contains(@href, "density=compact")]/@href)');
+        $compact = $this->request($compactPath)->getContent();
+        $this->assertIds([$finding->getId()], $compact);
+        self::assertSame(4, $this->xpath($compact)->query('//main[@data-density="compact"]//td[@data-status-stage]')->length);
+        self::assertSame(4, $this->xpath($this->request($path)->getContent())->query('//td[@data-status-stage]')->length);
+        self::assertSame($before, $this->snapshot());
+    }
+
     public function testSearchCoversTitleHostnameAndFullUrlWithLiteralSqlWildcards(): void
     {
         $title = $this->finding('TitleToken');

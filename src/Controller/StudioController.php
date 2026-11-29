@@ -132,6 +132,12 @@ final class StudioController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
         $query = $request->query->all();
+        $session = $request->getSession();
+        $density = $query['density'] ?? null;
+        if ($view->filter->view !== 'workbasket' && in_array($density, ['standard', 'compact'], true)) {
+            $session->set('studio_inventory_density', $density);
+        }
+        $compactInventory = $session->get('studio_inventory_density') === 'compact';
         $message = is_string($query['message'] ?? null) ? $query['message'] : null;
         $error = is_string($query['error'] ?? null) ? $query['error'] : null;
         $languageReturnPath = $request->getRequestUri();

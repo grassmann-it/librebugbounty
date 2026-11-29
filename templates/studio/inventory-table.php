@@ -1,6 +1,11 @@
+<?php
+$inventoryStatusColumns = array_fill_keys(['Erfassung', 'Maschine', 'Urteil', 'Meldung'], true);
+?>
 <table class="lbb-table studio-inventory-table" role="table" aria-labelledby="studio-list-results-title">
   <colgroup>
-    <col class="inventory-col-selection"><col class="inventory-col-case"><col class="inventory-col-status"><col class="inventory-col-cribrum">
+    <col class="inventory-col-selection"><col>
+    <?php if ($compactInventory): ?><col class="inventory-col-capture"><col class="inventory-col-status" span="<?= count($inventoryStatusColumns) - 1 ?>"><?php endif; ?>
+    <col class="inventory-col-cribrum">
     <col class="inventory-col-next"><col class="inventory-col-date"><col class="inventory-col-menu">
   </colgroup>
   <thead role="rowgroup">
@@ -8,17 +13,17 @@
       <th role="columnheader" scope="col">
         <input type="checkbox" data-inventory-select-page hidden aria-label="<?= $escape($t('Alle Fälle auf dieser Seite auswählen')) ?>">
       </th>
-      <?php foreach (['Fall', 'Fallstatus', 'Cribrum-Erkenntnisse', 'Nächster Schritt', 'Eingang', 'Aktionen'] as $label): ?>
+      <?php foreach (['Fall', ...($compactInventory ? array_keys($inventoryStatusColumns) : []), 'Cribrum-Erkenntnisse', 'Nächster Schritt', 'Eingang'] as $label): ?>
         <th role="columnheader" scope="col"><?= $escape($t($label)) ?></th>
       <?php endforeach; ?>
+      <th role="columnheader" scope="col"><span class="lbb-visually-hidden"><?= $escape($t('Aktionen')) ?></span></th>
     </tr>
   </thead>
   <tbody role="rowgroup">
   <?php foreach ($view->findings as $finding):
       $detailUrl = '/findings/'.rawurlencode($finding->id).'?'.http_build_query(['return_to' => $returnPath], '', '&', PHP_QUERY_RFC3986);
       $reviewUrl = '/review?'.http_build_query(['card' => $finding->id], '', '&', PHP_QUERY_RFC3986);
-      $status4 = $listStatuses[$finding->id];
-      $status4Variant = 'compact';
+      $caseStatuses = $listStatuses[$finding->id];
       $pocUrl = parse_url($finding->url);
       $canUsePoc = isset($pocUrl['host']) && in_array(strtolower($pocUrl['scheme'] ?? ''), ['http', 'https'], true);
       $canCheck = !$finding->discarded && !$finding->checksBlocked && $finding->pursuit !== 'closed';
@@ -29,9 +34,9 @@
           $finding->reviewDeferred => ['Wiedervorlage ansehen', $detailUrl.'#review-recovery'],
           $finding->reviewNotice => ['Neue Erkenntnisse sichten', $detailUrl.'#review-notice'],
           $finding->checksBlocked => ['Prüfungen gesperrt', $detailUrl.'#nachverfolgung'],
-          $status4['Erfassung']['tone'] === 'err' => ['Diagnose ansehen', $detailUrl.'#beleg'],
-          $status4['Urteil']['label'] === 'Offen' => ['Im Review prüfen', $reviewUrl],
-          $status4['Meldung']['label'] === 'Kontakt fehlt' && !$finding->contactBlocked => ['Kontakt aufnehmen', $detailUrl.'#kontakte'],
+          $caseStatuses['Erfassung']['tone'] === 'err' => ['Diagnose ansehen', $detailUrl.'#beleg'],
+          $caseStatuses['Urteil']['label'] === 'Offen' => ['Im Review prüfen', $reviewUrl],
+          $caseStatuses['Meldung']['label'] === 'Kontakt fehlt' && !$finding->contactBlocked => ['Kontakt aufnehmen', $detailUrl.'#kontakte'],
           $finding->reminderDueOn !== null => ['Wiedervorlage ansehen', $detailUrl.'#meldung'],
           default => ['Fall öffnen', $detailUrl],
       };
@@ -45,10 +50,12 @@
         <input type="checkbox" data-inventory-select hidden aria-label="<?= $escape($t('Fall {domain} auswählen', ['domain' => $finding->domain])) ?>">
       </td>
       <td role="cell" class="inventory-case">
-        <a class="studio-finding-domain" href="<?= $escape($detailUrl) ?>" title="<?= $escape($finding->title) ?>" data-inventory-open><?= $escape($finding->domain) ?></a>
-        <div class="inventory-case-caption">
-          <code title="<?= $escape($finding->id) ?>"><?= $escape(substr($finding->id, 0, 8)) ?></code>
-          <span title="<?= $escape($finding->url) ?>"><?= $escape(parse_url($finding->url, PHP_URL_PATH) ?: '/') ?></span>
+        <div class="inventory-case-identity">
+          <a class="studio-finding-domain" href="<?= $escape($detailUrl) ?>" title="<?= $escape($finding->title) ?>" data-inventory-open><span title="<?= $escape($finding->domain) ?>"><?= $escape($finding->domain) ?></span></a>
+          <div class="inventory-case-caption">
+            <code title="<?= $escape($finding->id) ?>"><?= $escape(substr($finding->id, 0, 8)) ?></code>
+            <span title="<?= $escape($finding->url) ?>"><?= $escape(parse_url($finding->url, PHP_URL_PATH) ?: '/') ?></span>
+          </div>
         </div>
         <?php if ($finding->reviewDeferred): ?><span class="lbb-visually-hidden" data-review-deferred><?= $escape($t('Zurückgestellt')) ?></span><?php endif; ?>
         <?php if ($finding->pursuit === 'closed' || $finding->checksBlocked || $finding->contactBlocked): ?>
@@ -58,11 +65,20 @@
               $finding->contactBlocked ? $t('Kontakt gesperrt') : '',
           ]))) ?></span>
         <?php endif; ?>
-      </td>
-      <td role="cell" class="inventory-status">
         <span class="lbb-visually-hidden" data-dimension="observation"><?= $escape($t(\App\Value\FindingReadLabels::observation($finding->observationResult))) ?></span>
-        <?php require __DIR__.'/partials/status4.php'; ?>
+        <?php
+        $status4 = $compactInventory ? array_diff_key($caseStatuses, $inventoryStatusColumns) : $caseStatuses;
+        $status4Variant = 'compact';
+        if ($status4 !== []) require __DIR__.'/partials/status4.php';
+        ?>
       </td>
+      <?php
+      if ($compactInventory) {
+          $status4 = array_intersect_key($caseStatuses, $inventoryStatusColumns);
+          $status4Variant = 'columns';
+          require __DIR__.'/partials/status4.php';
+      }
+      ?>
       <td role="cell" class="inventory-cribrum">
         <?php if ($badgeSummary['badges'] !== [] || $badgeSummary['new']): ?>
           <details class="inventory-cribrum-findings">
@@ -77,7 +93,14 @@
         <?php endif; ?>
       </td>
       <td role="cell" class="inventory-next" data-dimension="next-step">
-        <a href="<?= $escape($nextHref) ?>"><?= $escape($t($nextLabel)) ?></a>
+        <?php if ($nextLabel === 'Im Review prüfen'): ?>
+          <a href="<?= $escape($nextHref) ?>" data-inventory-next-review aria-label="<?= $escape($t($nextLabel)) ?>">
+            <span class="inventory-next-full"><?= $escape($t($nextLabel)) ?></span>
+            <span class="inventory-next-short" aria-hidden="true"><?= $escape($t('Prüfen')) ?></span>
+          </a>
+        <?php else: ?>
+          <a href="<?= $escape($nextHref) ?>"><?= $escape($t($nextLabel)) ?></a>
+        <?php endif; ?>
       </td>
       <td role="cell" class="inventory-date" data-dimension="date">
         <time datetime="<?= $escape($receivedAt->format(DATE_ATOM)) ?>" title="<?= $escape($finding->submittedAt === null ? $t('Ablagezeit; Eingangszeit unbekannt') : $formatTime($receivedAt)) ?>"><?= $escape($formatDate($receivedAt)) ?></time>

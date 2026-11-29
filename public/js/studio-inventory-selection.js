@@ -6,7 +6,7 @@
 
   const root = bulk.closest('main');
   const rows = [...root.querySelectorAll('[data-inventory-row]')];
-  const selectPage = root.querySelector('[data-inventory-select-page]');
+  const pageSelectors = root.querySelectorAll('[data-inventory-select-page]');
   const dialog = root.querySelector('[data-inventory-bulk-dialog]');
   const title = dialog.querySelector('[data-inventory-bulk-title]');
   const close = dialog.querySelector('[data-inventory-bulk-close]');
@@ -59,7 +59,7 @@
       row.toggleAttribute('data-inventory-selected', checked);
       if (checked) visibleSelected++;
     }
-    if (selectPage) {
+    for (const selectPage of pageSelectors) {
       selectPage.checked = visibleSelected === rows.length && rows.length !== 0;
       selectPage.indeterminate = visibleSelected > 0 && visibleSelected < rows.length;
     }
@@ -104,8 +104,9 @@
     });
   }
   root.addEventListener('inventory-select-range', event => range(event.target, !checkbox(event.target).checked));
-  if (selectPage) {
+  for (const selectPage of pageSelectors) {
     selectPage.hidden = false;
+    selectPage.closest('[data-inventory-page-selection]')?.removeAttribute('hidden');
     selectPage.addEventListener('change', () => {
       for (const row of rows) select(row, selectPage.checked);
       changed();

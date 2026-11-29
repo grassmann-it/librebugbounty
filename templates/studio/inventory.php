@@ -51,7 +51,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" class="studio-list-main" id="findings">
+    <main tabindex="-1" class="studio-list-main" id="findings"<?= !$isWorkbasket ? ' data-density="'.($compactInventory ? 'compact' : 'standard').'"' : '' ?>>
       <div class="studio-list-heading">
         <h1><?= $escape($t($isWorkbasket ? 'Arbeitskorb' : 'Bestand')) ?></h1>
         <?php if ($message !== null && $message !== ''): ?><p class="studio-list-feedback" data-tone="success" role="status"><?= $escape($message) ?></p><?php endif; ?>
@@ -66,8 +66,7 @@ ob_start();
         </nav>
       <?php endif; ?>
 
-      <section class="studio-list-tools" aria-label="<?= $escape($t('Suche und Filter')) ?>">
-        <div class="studio-list-segment">
+      <div class="studio-list-segment">
         <nav class="lbb-segment studio-list-scopes" aria-label="<?= $escape($t('Bestand und Archiv')) ?>">
           <?php foreach ($scopeLabels as $scope => $label): ?>
             <a href="<?= $escape($scopeUrl($scope)) ?>" data-scope="<?= $escape($scope) ?>"<?= $filter->scope === $scope ? ' aria-current="page"' : '' ?>>
@@ -91,7 +90,11 @@ ob_start();
           <?php endif; ?>
           <?php require __DIR__.'/inventory-views.php'; ?>
         </div>
-        </div>
+      </div>
+
+      <div class="studio-list-layout<?= $isWorkbasket ? '' : ' studio-list-layout--inventory' ?>">
+      <section class="studio-list-tools" aria-label="<?= $escape($t('Suche und Filter')) ?>">
+        <h2 class="studio-list-filter-title" aria-hidden="true"><?= $escape($t('Suche und Filter')) ?></h2>
         <form method="get" action="<?= $escape($path) ?>" id="finding-filters" class="studio-list-filters">
           <input type="hidden" name="scope" value="<?= $escape($filter->scope) ?>">
           <?php if ($isWorkbasket): ?><input type="hidden" name="view" value="workbasket"><?php endif; ?>
@@ -99,13 +102,13 @@ ob_start();
           <div class="lbb-filterbar studio-list-primary-filters">
             <label class="studio-list-search" for="studio-list-search">
               <span class="lbb-visually-hidden"><?= $escape($t('Domain, Titel oder vollständige URL suchen')) ?></span>
-              <input id="studio-list-search" type="search" name="q" value="<?= $escape($filter->q) ?>" placeholder="<?= $escape($t('Domain, Titel oder URL suchen')) ?>" autocomplete="off">
+              <input id="studio-list-search" type="search" name="q" value="<?= $escape($filter->q) ?>" placeholder="<?= $escape($t('Domain, Titel oder URL')) ?>" autocomplete="off">
             </label>
             <?php foreach ($primaryFilters as $name => $label): ?>
               <label>
-                <span class="lbb-visually-hidden"><?= $escape($t($label)) ?></span>
+                <span class="studio-list-filter-label"><?= $escape($t($label)) ?></span>
                 <select name="<?= $escape($name) ?>">
-                  <option value=""><?= $escape($t($label)) ?> · <?= $escape($t('Alle')) ?></option>
+                  <option value=""><?= $escape($t('Alle')) ?></option>
                   <?php foreach ($viewVocabulary[$name]['values'] as $value => $choice): ?>
                     <option value="<?= $escape($value) ?>"<?= ($view->filterQuery[$name] ?? '') === $value ? ' selected' : '' ?>><?= $escape($choice) ?></option>
                   <?php endforeach; ?>
@@ -157,6 +160,7 @@ ob_start();
         </form>
       </section>
 
+      <div class="studio-list-content">
       <?php if ($filter->legacyStatus !== '' || $filter->legacyBucket !== '' || $filter->legacyReview !== ''): ?>
         <?php $legacyDetails = ($filter->legacyStatus !== '' ? $t('Historischer Status {value}. ', ['value' => $filter->legacyStatus]) : '').($filter->legacyBucket !== '' ? $t('Historische Gruppe {value}. ', ['value' => $filter->legacyBucket]) : '').($filter->legacyReview !== '' ? $t('Frühere Review-Markierung {value}. ', ['value' => $filter->legacyReview]) : ''); ?>
         <p class="studio-list-feedback" data-tone="warning" data-history-filter><?= $escape($t('Diagnosefilter aktiv: {details}Die historische Herkunft dieser Werte bleibt unklar.', ['details' => $legacyDetails])) ?></p>
@@ -185,7 +189,21 @@ ob_start();
       <?php endif; ?>
 
       <section class="studio-list-results<?= $isWorkbasket ? ' studio-list-workbasket' : '' ?>" aria-labelledby="studio-list-results-title">
-        <div class="studio-list-results-heading"><h2 id="studio-list-results-title" class="lbb-visually-hidden"><?= $escape($isWorkbasket ? $t('Arbeitskorb').' · '.$t($scopeLabels[$filter->scope]) : $t($scopeLabels[$filter->scope])) ?></h2><span data-total-filtered="<?= $escape($pagination['totalFiltered']) ?>"><?= $escape($t('{count} Fälle', ['count' => $formatNumber($pagination['totalFiltered'])])) ?> <span class="studio-list-order"><?= $escape((($filter->sort ?? 'default') !== 'default' ? ' · '.($cribrumSortLabels[$filter->sort] ?? '') : $t($isWorkbasket ? ' · Früheste Termine zuerst' : ' · Neueste zuerst'))) ?></span></span></div>
+        <div class="studio-list-results-heading">
+          <h2 id="studio-list-results-title" class="lbb-visually-hidden"><?= $escape($isWorkbasket ? $t('Arbeitskorb').' · '.$t($scopeLabels[$filter->scope]) : $t($scopeLabels[$filter->scope])) ?></h2>
+          <span data-total-filtered="<?= $escape($pagination['totalFiltered']) ?>"><?= $escape($t('{count} Fälle', ['count' => $formatNumber($pagination['totalFiltered'])])) ?> <span class="studio-list-order"><?= $escape((($filter->sort ?? 'default') !== 'default' ? ' · '.($cribrumSortLabels[$filter->sort] ?? '') : $t($isWorkbasket ? ' · Früheste Termine zuerst' : ' · Neueste zuerst'))) ?></span></span>
+          <?php if (!$isWorkbasket && $view->findings !== []): ?>
+            <label class="inventory-page-selection" data-inventory-page-selection hidden>
+              <input type="checkbox" data-inventory-select-page>
+              <?= $escape($t('Alle Fälle auf dieser Seite auswählen')) ?>
+            </label>
+            <nav class="lbb-segment studio-list-density" aria-label="<?= $escape($t('Dichte')) ?>">
+              <?php foreach (['standard' => 'Standard', 'compact' => 'Kompakt'] as $density => $label): ?>
+                <a href="<?= $escape($returnPath.(str_contains($returnPath, '?') ? '&' : '?').'density='.$density) ?>"<?= $compactInventory === ($density === 'compact') ? ' aria-current="page"' : '' ?>><?= $escape($t($label)) ?></a>
+              <?php endforeach; ?>
+            </nav>
+          <?php endif; ?>
+        </div>
         <?php if ($isWorkbasket) { require __DIR__.'/inventory-workbasket.php'; }
         elseif ($view->findings !== []) { require __DIR__.'/inventory-table.php'; } ?>
         <?php if (!$isWorkbasket && $view->findings !== []) require __DIR__.'/inventory-actions.php'; ?>
@@ -246,6 +264,8 @@ ob_start();
         <div class="studio-list-stats"><?php foreach ($view->stats as $key => $stat): ?><a data-stat="<?= $escape($key) ?>" data-count="<?= $escape($stat['count']) ?>" href="<?= $escape($stat['url']) ?>"><strong><?= $escape($formatNumber($stat['count'])) ?></strong><span><?= $escape($t($stat['label'])) ?></span></a><?php endforeach; ?></div>
         <p class="studio-list-hint"><?= $escape($t('Screenshot-Aufträge im aktiven Bestand: {queued} vorgemerkt · {running} laufen · {failed} fehlgeschlagen.', ['queued' => $formatNumber($view->screenshotStats['queued']), 'running' => $formatNumber($view->screenshotStats['running']), 'failed' => $formatNumber($view->screenshotStats['failed'])])) ?></p>
       </details>
+      </div>
+      </div>
     </main>
 <?php
 $pageContent = ob_get_clean();
