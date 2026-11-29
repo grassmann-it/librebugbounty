@@ -67,7 +67,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         $xpath = $this->xpath($this->request('/findings/'.$finding->getId())->getContent());
         $tabs = array_map(static fn (\DOMAttr $tab): string => $tab->value, iterator_to_array($xpath->query('//nav/a/@data-case-tab')));
         $panels = array_map(static fn (\DOMAttr $panel): string => $panel->value, iterator_to_array($xpath->query('//main//*/@data-case-panel')));
-        self::assertSame(['overview', 'evidence', 'review', 'analysis', 'contacts', 'disclosure', 'technical'], $tabs);
+        self::assertSame(['overview', 'evidence', 'review', 'contacts', 'disclosure', 'technical'], $tabs);
         self::assertSame($tabs, $panels);
         foreach ([
             'beleg' => 'evidence', 'vergleich' => 'evidence', 'entscheidung' => 'review',
