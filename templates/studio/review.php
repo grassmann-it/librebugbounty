@@ -127,11 +127,6 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<button type="button" class="review-focus-toggle review-button lbb-btn lbb-btn--small" data-review-focus-toggle data-shortcut-action="review.focus" aria-pressed="false" aria-controls="review-main" hidden><span data-review-focus-label><?= $escape($t('Fokusmodus')) ?></span><kbd data-shortcut-hint="review.focus" hidden>F</kbd></button>
-<?php
-$pageTools = ob_get_clean();
-ob_start();
-?>
     <main class="review-workspace" id="review-main" tabindex="-1">
       <div class="review-content">
         <div class="review-overview" data-review-overview>
@@ -165,6 +160,10 @@ ob_start();
 
             </div>
           </details>
+          <div class="review-density-controls">
+            <button type="button" class="lbb-btn lbb-btn--small" data-review-density-toggle data-shortcut-action="review.focus" aria-pressed="false" hidden><?= $escape($t('Kompakt')) ?> <kbd data-shortcut-hint="review.focus" hidden>F</kbd></button>
+            <button type="button" class="lbb-btn lbb-btn--small review-chrome-toggle" data-review-chrome-toggle data-shortcut-action="review.controls" aria-pressed="false" hidden><span data-review-chrome-label><?= $escape($t('Bedienelemente ausblenden')) ?></span><kbd data-shortcut-hint="review.controls" hidden>H</kbd></button>
+          </div>
         </div>
         <?php if ($message !== null && $message !== ''): ?>
           <div class="review-feedback" data-tone="success" role="status"><span><?= $escape($message) ?></span><?php if ($lastReviewedLink !== null): ?><a href="<?= $escape($lastReviewedLink) ?>" data-review-return-link><?= $escape($t('Letzten Fall öffnen')) ?> <span aria-hidden="true">↗</span></a><?php endif; ?></div>
@@ -194,6 +193,7 @@ ob_start();
                 <div class="review-stage">
                 <?php if (!$hasReadableImage): ?>
                   <div class="review-vnc-primary">
+                    <p class="review-image-placeholder"><?= $escape($t($detail->screenshots === [] ? 'Kein Bildbeleg gespeichert' : 'Bilddatei nicht verfügbar')) ?></p>
                     <?php $returnPath = $view->currentPath; require __DIR__.'/review-novnc-panel.php'; ?>
                   </div>
                 <?php else: ?>
@@ -374,11 +374,6 @@ ob_start();
     <?php endif; ?>
 <?php
 $pageContent = ob_get_clean();
-ob_start();
-?>
-    <button type="button" class="review-chrome-toggle review-button lbb-btn lbb-btn--small" data-review-chrome-toggle data-shortcut-action="review.controls" aria-pressed="false" hidden><span data-review-chrome-label><?= $escape($t('Bedienelemente ausblenden')) ?></span><kbd data-shortcut-hint="review.controls" hidden>H</kbd></button>
-<?php
-$afterNavigation = ob_get_clean();
 ob_start();
 ?>
     <div class="review-network-status" role="status" tabindex="-1" data-review-network hidden><span data-review-network-message></span> <a href="<?= $escape('/review?'.http_build_query(['trail' => $reviewTrailId, 'kind' => $view->kind, 'images' => $view->images], '', '&', PHP_QUERY_RFC3986)) ?>" data-review-recover hidden><?= $escape($t('Aktualisieren')) ?> ↻</a></div>

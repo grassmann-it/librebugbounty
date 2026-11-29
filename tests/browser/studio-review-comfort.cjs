@@ -91,10 +91,10 @@ async function main() {
     await navigate(state, () => state.page.keyboard.press(value));
   };
   const reset = async (state) => {
-    const inspector = state.page.locator('[data-review-inspector]');
-    if (await inspector.getAttribute('open') === null) await inspector.locator(':scope > summary').click();
-    await inspector.locator('.review-reset > summary').click();
-    const form = inspector.locator('[data-review-reset-form]');
+    const menu = state.page.locator('[data-review-menu]');
+    await menu.locator(':scope > summary').click();
+    await menu.locator('.review-reset > summary').click();
+    const form = menu.locator('[data-review-reset-form]');
     await form.locator('[name="confirm_reset"]').check();
     await navigate(state, () => form.locator('button').click());
   };
@@ -155,7 +155,8 @@ async function main() {
     });
     assert.ok(boxes.docWidth <= width && boxes.docHeight <= height + 1, `${width}: bounded workspace must not overflow the viewport`);
     assert.ok(boxes.image.width > 100 && boxes.image.height > 50, `${width}: screenshot must remain usable`);
-    assert.ok(boxes.image.y >= 0 && boxes.image.bottom <= boxes.dock.y + 1, `${width}: the full screenshot must initially fit above the decision dock`);
+    assert.ok(boxes.image.y >= 0 && (boxes.image.right <= boxes.dock.x + 1 || boxes.image.bottom <= boxes.dock.y + 1),
+      `${width}: image evidence and decision block must not overlap`);
     assert.ok(boxes.image.x >= 0 && boxes.image.right <= width + 1, `${width}: the screenshot must fit horizontally`);
     assert.ok(boxes.fit === 'contain' || Math.abs(boxes.image.width / boxes.image.height - boxes.ratio) < 0.02, `${width}: full image must retain its aspect ratio without cropping`);
     for (const clip of boxes.clipping) assert.ok(boxes.image.y >= clip.y - 1 && boxes.image.bottom <= clip.bottom + 1, `${width}: screenshot is clipped by its scroll container`);
@@ -164,10 +165,11 @@ async function main() {
       assert.ok(r.x >= 0 && r.right <= width + 1 && r.y >= 0 && r.bottom <= height + 1, `${width}: ${name} must be initially visible`);
     }
     const center = (r) => r.x + r.width / 2;
-    assert.ok(boxes.up.bottom <= boxes.down.y + 1, `${width}: Up must sit above Down`);
-    assert.ok(Math.abs(center(boxes.up) - center(boxes.down)) < 4, `${width}: Up must occupy the middle column`);
-    assert.ok(boxes.skip.bottom <= boxes.right.y + 1 && Math.abs(center(boxes.skip) - center(boxes.right)) < 4, `${width}: Skip belongs above right-hand Vulnerable`);
-    assert.ok(boxes.left.right <= boxes.down.x + 1 && boxes.down.right <= boxes.right.x + 1, `${width}: Left / Down / Right must form the bottom row`);
+    assert.ok(boxes.down.right <= boxes.up.x + 1, `${width}: Back sits to the left of PoC`);
+    assert.ok(boxes.up.bottom <= boxes.skip.y + 1 && Math.abs(center(boxes.up) - center(boxes.skip)) < 4,
+      `${width}: PoC and Skip share the middle column`);
+    assert.ok(boxes.left.right <= boxes.skip.x + 1 && boxes.skip.right <= boxes.right.x + 1,
+      `${width}: Fixed, Skip and Vulnerable form the bottom row`);
     assert.ok(boxes.dock.bottom <= boxes.nav.y + 1, `${width}: decision dock must not overlap navigation`);
     await screenshot(`review-comfort-${width}x${height}.png`, state.page);
     mark(`${width}×${height}: full screenshot and five-key decision layout fit initially without scrolling or clipping`);

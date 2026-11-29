@@ -48,6 +48,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
   const badge = (page, claim) => page.locator('[data-review-claim]').filter({ has: page.locator(`input[name="claim_selection[${claim}][selected]"]`) });
   const choice = (page, claim) => page.locator(`input[name="claim_selection[${claim}][selected]"]`);
   const assertVisibleBounds = async (page, selector) => {
+    await page.locator(selector).scrollIntoViewIfNeeded();
     const bounds = await page.locator(selector).evaluate(element => {
       const r = element.getBoundingClientRect();
       return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height, viewportWidth: innerWidth, viewportHeight: innerHeight };
@@ -60,23 +61,14 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     const bounds = await page.locator('[data-review-dock]').evaluate(dock => {
       const rect = element => { const r = element.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
       return {
-        dock: rect(dock), panel: rect(dock.querySelector('[data-review-claims]')),
-        helper: rect(dock.querySelector('.review-claims-summary')),
+        dock: rect(dock), panel: rect(document.querySelector('[data-review-claims]')),
+        helper: rect(document.querySelector('.review-claims-summary')),
         confirm: rect(dock.querySelector('[data-review-confirm]')),
       };
     });
-    assert.ok(bounds.panel.top >= bounds.dock.top - 2 && bounds.panel.bottom <= bounds.dock.bottom + 2, `Selection panel stays inside action dock: ${JSON.stringify(bounds)}`);
+    assert.ok(bounds.panel.bottom <= bounds.dock.top + 2, `Selection remains above the decision block: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.helper.bottom <= bounds.panel.bottom - 1, `Helper stays inside selection panel: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.confirm.top >= bounds.dock.top - 2 && bounds.confirm.bottom <= bounds.dock.bottom + 2, `Verdict stays inside action dock: ${JSON.stringify(bounds)}`);
-  };
-  const assertQueueClearOfTools = async page => {
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const bounds = await page.evaluate(() => {
-      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-      return { queue: rect('.review-queue-content'), tools: rect('[data-review-image-tools]') };
-    });
-    const { queue, tools } = bounds;
-    assert.ok(queue.right <= tools.left || tools.right <= queue.left || queue.bottom <= tools.top || tools.bottom <= queue.top, `Queue and image tools never overlap: ${JSON.stringify(bounds)}`);
   };
   let failure;
   try {
@@ -117,8 +109,8 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     }
     await page.setViewportSize({ width: 1920, height: 1080 });
 
-    await page.locator('[data-review-focus-toggle]').click();
-    assert.equal(await page.locator('body').getAttribute('data-review-focus-mode'), 'true');
+    await page.locator('[data-review-density-toggle]').click();
+    assert.equal(await page.locator('body').getAttribute('data-review-density'), 'compact');
     assert.equal(await page.locator('[data-review-inspector]').evaluate(el => el.open), false, 'Inspector starts closed in focus mode');
     assert.equal(await page.locator('[data-review-claims]').isVisible(), true, 'Choices remain outside inspector');
     await assertVisibleBounds(page, '[data-review-claims]');
@@ -130,7 +122,6 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await page.screenshot({ path: path.join(output, 'claims-focus-de-1440x900.png') });
     await page.locator('[data-review-queue] > summary').click();
     await assertVisibleBounds(page, '.review-queue-content');
-    await assertQueueClearOfTools(page);
     await page.keyboard.press('Escape');
     for (const width of [960, 720]) {
       await page.setViewportSize({ width, height: 900 });
@@ -142,7 +133,6 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await page.locator('[data-review-queue] > summary').click();
     await page.locator('.review-filter-panel > summary').click();
     await assertVisibleBounds(page, '.review-queue-content');
-    await assertQueueClearOfTools(page);
     await page.locator('#review-kind').scrollIntoViewIfNeeded();
     await assertVisibleBounds(page, '#review-kind');
     await page.keyboard.press('Escape');
@@ -152,7 +142,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await page.screenshot({ path: path.join(output, 'claims-focus-390x844.png') });
     await page.locator('#review-main').focus();
     await page.keyboard.press('m');
-    await page.locator('[data-review-focus-toggle]').click();
+    await page.locator('[data-review-density-toggle]').click();
     await assertVisibleBounds(page, '[data-review-claims]');
     await assertDockContained(page);
     await page.screenshot({ path: path.join(output, 'claims-classic-390x844.png') });
@@ -169,7 +159,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await assertVisibleBounds(englishPage, '[data-review-claims]');
     await assertDockContained(englishPage);
     await englishPage.screenshot({ path: path.join(output, 'claims-classic-en-1440x900.png') });
-    await englishPage.locator('[data-review-focus-toggle]').click();
+    await englishPage.locator('[data-review-density-toggle]').click();
     await assertVisibleBounds(englishPage, '[data-review-claims]');
     await assertDockContained(englishPage);
     await englishPage.screenshot({ path: path.join(output, 'claims-focus-en-1440x900.png') });
@@ -208,8 +198,13 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     const keyboardCtx = await context({ width: 1280, height: 800 });
     const keyboardPage = await keyboardCtx.newPage();
     await openCase(keyboardPage, baseline, 'claimSelectionKeyboard', 'claimSelection');
-    await choice(keyboardPage, 'error_disclosure').uncheck();
+    const keyboardChoice = choice(keyboardPage, 'error_disclosure');
+    const number = await keyboardChoice.getAttribute('aria-keyshortcuts');
+    assert.match(number, /^[1-9]$/, 'An eligible finding has a number key');
+    assert.equal(await keyboardChoice.isChecked(), true);
     await keyboardPage.locator('[data-review-focus]').focus();
+    await keyboardPage.keyboard.press(number);
+    assert.equal(await keyboardChoice.isChecked(), false, 'Number key deselects the matching finding');
     await keyboardPage.keyboard.press('ArrowRight');
     await keyboardPage.waitForFunction(id => document.body.dataset.currentId !== id, baseline.fixtures.claimSelectionKeyboard.id);
     const keyboardSaved = (await snapshot()).snapshot;

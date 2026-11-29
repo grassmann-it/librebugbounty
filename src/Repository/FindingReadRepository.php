@@ -52,7 +52,7 @@ final class FindingReadRepository
             $where .= ($where === '' ? ' WHERE ' : ' AND ').'f.id = :id';
             $parameters['id'] = $id;
         }
-        [$workColumns, $workJoins] = $this->workbasketProjection($filter);
+        [$workColumns, $workJoins] = $this->workStateProjection($filter->view === 'workbasket' || $id !== null);
         $hasReviewDisposition = ReviewDispositionService::available($this->connection);
         $deferredColumns = $hasReviewDisposition
             ? "CASE WHEN rd.state = 'deferred' THEN 1 ELSE 0 END AS review_deferred, CASE WHEN rd.state = 'deferred' THEN rd.due_at ELSE NULL END AS review_deferred_until, "
@@ -357,7 +357,7 @@ final class FindingReadRepository
     }
 
     /** One row per finding; activity history must never multiply rows or counts. */
-    private function workbasketProjection(FindingReadFilter $filter): array
+    private function workStateProjection(bool $includeWorkState): array
     {
         $columns = [
             'reminder_due_on' => 'NULL', 'reminder_next_step' => 'NULL',
@@ -365,7 +365,7 @@ final class FindingReadRepository
             'last_disclosure_activity' => 'NULL', 'last_disclosure_activity_on' => 'NULL',
         ];
         $joins = '';
-        if ($filter->view === 'workbasket') {
+        if ($includeWorkState) {
             if (\App\Service\DisclosureRecordService::available($this->connection)) {
                 $joins .= ' LEFT JOIN disclosure_reminder wr ON wr.finding_id = f.id AND wr.completed_at IS NULL'
                     .' LEFT JOIN disclosure_activity wa ON wa.rowid = (SELECT latest_activity.rowid FROM disclosure_activity latest_activity WHERE latest_activity.finding_id = f.id ORDER BY latest_activity.occurred_on DESC, latest_activity.rowid DESC LIMIT 1)';

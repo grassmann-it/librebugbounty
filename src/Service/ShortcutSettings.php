@@ -34,7 +34,7 @@ final class ShortcutSettings
         'review.back' => 'Vorherigen Fall ansehen',
         'review.poc' => 'PoC öffnen',
         'review.copy' => 'PoC kopieren',
-        'review.focus' => 'Fokusmodus',
+        'review.focus' => 'Kompakt',
         'review.menu' => 'Mehr',
         'review.details' => 'Angaben & Optionen ein-/ausblenden',
         'review.controls' => 'Bedienelemente ein-/ausblenden',

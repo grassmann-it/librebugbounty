@@ -10,5 +10,5 @@
 .review-recovery-prompt summary { cursor: pointer; }
 .review-recovery-prompt summary > span { float: right; margin-left: 1rem; font-size: 11px; }
 .review-recovery-prompt p { margin: .65rem 0; font-size: 12px; line-height: 1.5; }
-[data-review-focus-mode="true"] .review-recovery-prompt { z-index: 9; top: 80px; max-height: calc(100dvh - 250px); overflow: auto; }
+[data-review-density="compact"] .review-recovery-prompt { z-index: 9; top: 80px; max-height: calc(100dvh - 250px); overflow: auto; }
 @media (max-width: 720px) { .studio-review-recovery { scroll-margin-top: 150px; } }

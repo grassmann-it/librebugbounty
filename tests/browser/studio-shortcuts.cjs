@@ -29,7 +29,7 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
   const save = (target = page) => Promise.all([target.waitForNavigation(), target.locator('.studio-settings-form button[type=submit]').click()]);
   const idleFocus = () => page.locator('#review-main').focus();
   const nativeControls = async key => {
-    const mode = await page.locator('[data-studio-review]').getAttribute('data-review-focus-mode');
+    const mode = await page.locator('[data-studio-review]').getAttribute('data-review-density');
     await page.evaluate(() => {
       const controls = document.createElement('div');
       controls.id = 'native-shortcut-controls';
@@ -49,7 +49,7 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
     await page.locator('#native-shortcut-controls summary').focus();
     await page.keyboard.press(key);
     assert.equal(await page.locator('#native-shortcut-controls details').getAttribute('open'), '', key + ' keeps native summary activation');
-    assert.equal(await page.locator('[data-studio-review]').getAttribute('data-review-focus-mode'), mode, 'Native activation does not toggle Review focus mode');
+    assert.equal(await page.locator('[data-studio-review]').getAttribute('data-review-density'), mode, 'Native activation does not toggle Review focus mode');
     await page.locator('#native-shortcut-controls').evaluate(node => node.remove());
     await idleFocus();
   };
@@ -94,9 +94,9 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       assert.equal(await page.locator('[data-review-confirm] kbd').textContent(), 'D');
       await idleFocus();
       await page.keyboard.press('f');
-      assert.notEqual(await page.locator('[data-studio-review]').getAttribute('data-review-focus-mode'), 'true', 'Replaced focus key is inactive');
+      assert.notEqual(await page.locator('[data-studio-review]').getAttribute('data-review-density'), 'compact', 'Replaced focus key is inactive');
       await page.keyboard.press('Alt+Shift+F');
-      assert.equal(await page.locator('[data-studio-review]').getAttribute('data-review-focus-mode'), 'true');
+      assert.equal(await page.locator('[data-studio-review]').getAttribute('data-review-density'), 'compact');
       await page.keyboard.press('Alt+Shift+F');
       const reviewedId = await page.locator('[data-studio-review]').getAttribute('data-current-id');
       const before = assessments.length;
@@ -146,13 +146,13 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       assert.equal(fixture.snapshot.finding.find(row => row.id === reviewedId).manual_assessment, 'fixed');
       // AJAX review replacement must retain the configured hint and dispatcher.
       assert.equal(await page.locator('[data-review-fixed] kbd').textContent(), 'X');
-      assert.equal(await page.locator('[data-review-focus-toggle] kbd').textContent(), 'Space');
+      assert.equal(await page.locator('[data-review-density-toggle] kbd').textContent(), 'Space');
       await idleFocus();
       await page.keyboard.press('A');
       assert.equal(assessments.length, before + 1, 'AJAX replacement adopts bindings saved in another tab');
       await nativeControls('Space');
       await page.keyboard.press('Space');
-      assert.equal(await page.locator('[data-studio-review]').getAttribute('data-review-focus-mode'), 'true');
+      assert.equal(await page.locator('[data-studio-review]').getAttribute('data-review-density'), 'compact');
       await page.keyboard.press('Space');
       await page.locator('[data-shortcut-help]').click();
       await page.locator('[data-shortcut-dialog][open]').waitFor();

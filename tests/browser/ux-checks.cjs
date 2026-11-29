@@ -7,10 +7,17 @@ const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'var/ux-checks');
 const baselinePath = path.join(__dirname, 'ux-checks.baseline.json');
 const viewports = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
-const metricNames = ['reviewImageHeightPx', 'smallTextPercent', 'inventoryRowsAboveFold', 'inventoryRowsFullyAboveFold', 'bottomBarHeightPx', 'reviewDockHeightPx'];
+const metricNames = ['reviewImageHeightPx', 'smallTextPercent', 'inventoryRowsAboveFold', 'inventoryRowsFullyAboveFold', 'bottomBarHeightPx', 'reviewDockHeightPx',
+  'reviewPocAboveFold', 'reviewKeysAboveFold', 'reviewHostnameOccurrences'];
 const defaults = {
-  '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 3, bottomBarMaxPx: 64, reviewDockMaxPx: 150 },
-  '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 200 },
+  '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 3, bottomBarMaxPx: 64, reviewDockMaxPx: 150, reviewPocMin: 1, reviewKeysMin: 5, reviewHostnameMax: 1 },
+  '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 140, reviewPocMin: 0, reviewKeysMin: 5, reviewHostnameMax: 1 },
+};
+
+// Config overrides remain useful for different demo fixtures and viewports.
+const ranges = {
+  reviewDockMaxPx: [0, Number.MAX_SAFE_INTEGER], reviewPocMin: [0, 1],
+  reviewKeysMin: [0, 5], reviewHostnameMax: [1, Number.MAX_SAFE_INTEGER],
 };
 
 async function readBaseline() {
@@ -28,8 +35,10 @@ async function readThresholds() {
   for (const [viewport, limits] of Object.entries(overrides)) {
     if (!Object.hasOwn(defaults, viewport)) throw new Error(`Unknown threshold viewport ${viewport}`);
     for (const [key, value] of Object.entries(limits)) {
-      if (!Object.hasOwn(defaults[viewport], key) || !Number.isFinite(value) || value < 0) {
-        throw new Error(`Invalid threshold ${viewport}.${key}`);
+      if (!Object.hasOwn(defaults[viewport], key)) throw new Error(`Unknown threshold ${viewport}.${key}`);
+      const [min, max] = ranges[key] ?? [0, Number.MAX_VALUE];
+      if (!Number.isFinite(value) || value < min || value > max) {
+        throw new Error(`Invalid threshold ${viewport}.${key} (expected ${min}–${max})`);
       }
     }
   }
@@ -70,8 +79,33 @@ function measure(route) {
   if (route === 'review') {
     const selector = '[data-review-shot]:not([hidden]) [data-review-image]';
     const image = document.querySelector(selector);
+    const bar = document.querySelector('[data-bottom-nav], .studio-workspace-nav');
+    const dock = document.querySelector('[data-review-action-dock]');
+    const bottom = bar && visible(bar) ? bar.getBoundingClientRect().top : innerHeight;
+    const aboveFold = (element) => {
+      if (!element || !visible(element)) return false;
+      const rect = element.getBoundingClientRect();
+      let top = 0;
+      let limit = bottom;
+      if (!dock?.contains(element) && innerWidth < 1000 && dock) limit = Math.min(limit, dock.getBoundingClientRect().top);
+      for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        if (getComputedStyle(ancestor).overflowY === 'visible') continue;
+        const box = ancestor.getBoundingClientRect();
+        top = Math.max(top, box.top + ancestor.clientTop);
+        limit = Math.min(limit, box.top + ancestor.clientTop + ancestor.clientHeight);
+      }
+      return rect.top >= top - 1 && rect.bottom <= limit + 1 && rect.left >= -1 && rect.right <= innerWidth + 1;
+    };
     metrics.reviewImageHeightPx = image?.naturalHeight ? height(selector) : null;
-    metrics.reviewDockHeightPx = height('[data-review-action-dock], .review-action-dock');
+    metrics.reviewDockHeightPx = height('[data-review-action-dock]');
+    metrics.reviewPocAboveFold = Number(aboveFold(document.getElementById('review-url')));
+    metrics.reviewKeysAboveFold = ['fixed', 'confirm', 'skip', 'back', 'poc'].filter(action => {
+      const control = dock?.querySelector(`[data-review-${action}], [data-shortcut-action="review.${action}"]`);
+      return aboveFold(control);
+    }).length;
+    const hostname = document.getElementById('review-case-host')?.textContent.trim();
+    metrics.reviewHostnameOccurrences = hostname ? [...textOwners].filter(owner =>
+      [...owner.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.nodeValue.trim() === hostname)).length : null;
   }
   if (route === 'inventory') {
     const rows = [...document.querySelectorAll('.studio-finding-row[data-finding-id], [data-inventory-row]')];
@@ -110,6 +144,9 @@ function assessments(metrics, limits) {
     ['inventoryRowsAboveFold', 'min', limits.inventoryRowsMin],
     ['bottomBarHeightPx', 'max', limits.bottomBarMaxPx],
     ['reviewDockHeightPx', 'max', limits.reviewDockMaxPx],
+    ['reviewPocAboveFold', 'min', limits.reviewPocMin],
+    ['reviewKeysAboveFold', 'min', limits.reviewKeysMin],
+    ['reviewHostnameOccurrences', 'max', limits.reviewHostnameMax],
   ];
   return Object.fromEntries(rules.filter(([key]) => Object.hasOwn(metrics, key)).map(([key, direction, limit]) => {
     const value = metrics[key];
@@ -152,6 +189,13 @@ async function probe(context, base, viewport, name, route, limits, baseline) {
     result.baselineDelta = Object.fromEntries(metricNames.filter((key) =>
       Number.isFinite(result.metrics[key]) && Number.isFinite(baseline?.[key]))
       .map((key) => [key, Math.round(100 * (result.metrics[key] - baseline[key])) / 100]));
+    if (name === 'review') {
+      for (const [metric, verdict] of Object.entries(result.thresholds)) {
+        if (verdict.result !== 'within') {
+          result.errors.push({ kind: 'threshold', metric, ...verdict, measured: result.metrics[metric] });
+        }
+      }
+    }
     result.screenshot = `${viewport}-${name}.png`;
     await page.screenshot({ path: path.join(output, result.screenshot), animations: 'disabled' });
   } catch (error) {

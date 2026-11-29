@@ -5,16 +5,15 @@
   // Local evidence only. Panning/zooming never invokes an assessment action.
   window.LibreReviewViewer = { mount(root, signal) {
     const tools = root.querySelector('[data-review-viewer-tools]');
-    if (!tools) return { select() {}, setActive() {} };
+    if (!tools) return { select() {} };
     const output = root.querySelector('[data-review-zoom-value]');
     const warning = root.querySelector('[data-review-image-warning]');
     let image, viewport, scale = 1, fit = 1, x = 0, y = 0, fitMode = true;
     let observer, imageEvents, restore;
-    let active = false;
     const pointers = new Map();
     let previous = null;
     const on = (node, type, fn, options = {}) => node?.addEventListener(type, fn, { ...options, signal });
-    const usable = () => active && image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+    const usable = () => image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
     const moving = () => root.dataset.reviewSubmitting === 'true' || root.dataset.reviewArriving === 'true';
     const geometry = () => {
       if (!usable()) return;
@@ -67,12 +66,11 @@
       pointers.clear(); previous = null;
       image = root.querySelector('[data-review-shot]:not([hidden]) [data-review-image]');
       viewport = image?.closest('[data-review-image-link]');
-      tools.hidden = !active || !viewport;
+      tools.hidden = !viewport;
       warning.hidden = true;
       if (image) image.loading = 'eager';
-      if (!active || !viewport) return;
-      // Restore native image/link semantics when leaving focus mode or changing
-      // evidence. Repeated toggles must not leave transforms or listeners behind.
+      if (!viewport) return;
+      // Restore image/link semantics when changing evidence or swapping cards.
       const attributes = [[viewport, 'role'], [viewport, 'aria-label'], [image, 'style'], [image, 'draggable']]
         .map(([node, name]) => [node, name, node.getAttribute(name)]);
       const selectedViewport = viewport;
@@ -150,6 +148,6 @@
     }));
     signal.addEventListener('abort', () => { observer?.disconnect(); imageEvents?.abort(); restore?.(); }, { once: true });
     select();
-    return { select, setActive(value) { if (active !== value) { active = value; select(); } } };
+    return { select };
   } };
 })();

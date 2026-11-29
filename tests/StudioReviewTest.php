@@ -386,7 +386,6 @@ final class StudioReviewTest extends DatabaseTestCase
         foreach (['fixed' => $fixed, 'confirm' => $confirmed] as $control => $label) {
             self::assertSame($label, $xpath->evaluate('string(//button[@data-review-'.$control.']/span)'));
             self::assertSame(1, $xpath->query('//button[@data-review-'.$control.']/kbd[@aria-hidden="true"]')->length);
-            self::assertStringContainsString($label, $xpath->evaluate('string(//*[@data-review-keyboard])'));
             self::assertStringContainsString($label, $xpath->evaluate('string(//*[@data-review-gesture])'));
         }
         self::assertSame($swipe, $xpath->evaluate('string(//*[@data-review-gesture][@role="group"]/@aria-label)'));

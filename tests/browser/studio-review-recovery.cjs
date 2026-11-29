@@ -28,7 +28,7 @@ async function main() {
     assert.equal(fixture.isolated, true);
     const response = await page.goto(base + '/review?images=ready');
     assert.equal(response.status(), 200);
-    await page.locator('[data-review-focus-toggle]').waitFor({ state: 'visible' });
+    await page.locator('[data-review-density-toggle]').waitFor({ state: 'visible' });
     const id = await page.locator('[data-studio-review]').getAttribute('data-current-id');
     assert.ok(id);
     const menu = page.locator('[data-review-menu]');

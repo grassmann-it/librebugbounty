@@ -130,12 +130,12 @@ async function main() {
     await strip.scrollIntoViewIfNeeded();
     const box = await strip.boundingBox();
     const viewport = page.viewportSize();
-    assert.ok(box && viewport && box.x + box.width + 25 < viewport.width, 'Desktop fixture must have room to end outside the strip');
+    assert.ok(box && viewport && box.x >= 25, 'Desktop fixture must have room to end outside the strip');
     const y = box.y + box.height / 2;
     const x = box.x + box.width / 2;
     const cdp = await context.newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 11, x: x - 10, y }, { id: 12, x: x + 10, y }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ id: 11, x: viewport.width - 30, y }, { id: 12, x: viewport.width - 10, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ id: 11, x: 10, y }, { id: 12, x: 30, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await cdp.detach();
   };
@@ -162,7 +162,7 @@ async function main() {
         fixed: rect('[data-review-fixed]'), confirm: rect('[data-review-confirm]'), skip: rect('[data-review-skip]') };
     });
     assert.ok(geometry.document <= height, `${width}: bounded review workspace leaves stray document scroll (${geometry.document})`);
-    assert.ok(geometry.main.bottom <= geometry.dock.top + 1, `${width}: review content overlaps the action dock`);
+    assert.ok(geometry.dock.bottom <= geometry.main.bottom + 1, `${width}: the decision block stays inside Review`);
     assert.ok(geometry.dock.bottom <= geometry.nav.top + 1, `${width}: action dock overlaps workspace navigation`);
     assert.ok(geometry.fixed.right <= geometry.confirm.left + 1, `${width}: primary decision buttons overlap`);
     for (const name of ['dock', 'nav', 'fixed', 'confirm', 'skip']) {
@@ -262,6 +262,8 @@ async function main() {
     assert.equal(await page.locator('[data-review-confirm] span').innerText(), 'Verwundbar');
     assert.match(await page.locator('[data-review-card]').innerText(), /LOCAL-REVIEW-ONLY/);
     assert.match(await page.locator('[data-review-card]').innerText(), /POST/);
+    await reveal(page.locator('[name="evidence_id"]'));
+    await page.locator('.review-detail-group').first().locator('summary').click();
     assert.match(await page.locator('[data-review-card]').innerText(), /encoded & <fixture>/);
     assert.match(await page.locator('[data-review-card]').innerText(), /window\.__reviewFixtureExecuted = true/);
     assert.ok((await page.locator('[data-review-card]').innerText()).includes(f.main.url), 'Stored PoC URL must remain exact text');
@@ -327,6 +329,7 @@ async function main() {
 
     await gotoReview('?kind=unchecked&after=' + f.queued.id);
     assert.equal(await currentId(), f.legacyManual.id);
+    await reveal(page.locator('.review-manual-state'));
     assert.match(await page.locator('[data-review-card]').innerText(), /historisch/i);
     assert.match(await page.locator('[data-review-card]').innerText(), /unbekannt/);
     await gotoReview('?images=missing');
@@ -396,8 +399,11 @@ async function main() {
     assert.equal(await fallback.locator('[data-review-confirm]').count(), 1);
     assert.equal(await fallback.locator('[data-review-skip]').count(), 1);
     assert.ok(await fallback.locator('[data-review-shot-link]').count() >= 2);
-    await fallback.locator('[data-review-inspector] > summary').click();
-    assert.equal(await fallback.locator('[data-review-inspector]').getAttribute('open'), null, 'Native inspector can collapse without JavaScript');
+    const nativeInspector = fallback.locator('[data-review-inspector]');
+    await nativeInspector.locator(':scope > summary').click();
+    assert.equal(await nativeInspector.evaluate(node => node.open), true);
+    await nativeInspector.locator(':scope > summary').click();
+    assert.equal(await nativeInspector.evaluate(node => node.open), false, 'Native inspector can collapse without JavaScript');
     await navigate(() => fallback.locator(`[data-review-shot-link][href*="evidence=${f.main.olderEvidenceId}"]`).click(), fallback);
     assert.match(await selectedShot(fallback).innerText(), /Aufnahme.*unbekannt/i);
     await assertNoOverflow(640, fallback);
@@ -499,7 +505,7 @@ async function main() {
 
     await gotoReview('', fallback);
     assert.equal(await currentId(fallback), f.legacyManual.id);
-    const discard = fallback.locator('[data-review-form] button[value="discarded"]');
+    const discard = fallback.locator('[data-review-menu] button[form="review-assessment-form"][value="discarded"]');
     assert.equal(await discard.count(), 1);
     await reveal(discard);
     await navigate(() => discard.click(), fallback);

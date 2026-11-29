@@ -8,12 +8,21 @@
   // Visual transitions outlive the outgoing card's listeners, not the next action.
   let finishTransition;
   const cancelTransition = () => finishTransition?.();
-  const preferences = { active: false, hidden: false, pinned: false };
+  const preferences = { compact: false, hidden: false };
+  const savePreferences = () => {
+    try { sessionStorage.setItem('lbb.review.density', JSON.stringify(preferences)); } catch (_) {}
+  };
   try {
-    const stored = JSON.parse(sessionStorage.getItem('lbb.review.focus') || '{}');
-    Object.keys(preferences).forEach((key) => { if (typeof stored?.[key] === 'boolean') preferences[key] = stored[key]; });
+    const legacy = sessionStorage.getItem('lbb.review.focus');
+    const current = sessionStorage.getItem('lbb.review.density');
+    const stored = JSON.parse(current ?? legacy ?? '{}');
+    preferences.compact = (current === null ? stored?.active : stored?.compact) === true;
+    preferences.hidden = stored?.hidden === true;
+    if (legacy !== null) {
+      sessionStorage.setItem('lbb.review.density', JSON.stringify(preferences));
+      sessionStorage.removeItem('lbb.review.focus');
+    }
   } catch (_) {}
-  const savePreferences = () => { try { sessionStorage.setItem('lbb.review.focus', JSON.stringify(preferences)); } catch (_) {} };
   const layout = { inspector: false, queue: false };
   try {
     const stored = JSON.parse(sessionStorage.getItem('lbb.review.layout') || '{}');
@@ -42,7 +51,7 @@
     const back = root.querySelector('[data-review-back]');
     const poc = root.querySelector('[data-review-poc-open][data-shortcut-action="review.poc"]');
     const submitStatus = root.querySelector('[data-review-submit-status]');
-    const focusCard = () => ((preferences.active && preferences.hidden ? null : root.querySelector('[data-review-focus]')) || root.querySelector('#review-main'))?.focus({ preventScroll: true });
+    const focusCard = () => ((preferences.compact && preferences.hidden ? null : root.querySelector('[data-review-focus]')) || root.querySelector('#review-main'))?.focus({ preventScroll: true });
     let submitting = false;
 
     // A tab keeps its own trail across reloads without creating a navigation entry.
@@ -55,28 +64,36 @@
     }
     const inspector = root.querySelector('[data-review-inspector]');
     const chromeToggle = root.querySelector('[data-review-chrome-toggle]');
-    const modeToggle = root.querySelector('[data-review-focus-toggle]');
+    const modeToggle = root.querySelector('[data-review-density-toggle]');
     const queuePanel = root.querySelector('[data-review-queue]');
     const menu = root.querySelector('[data-review-menu]');
     const viewer = window.LibreReviewViewer.mount(root, signal);
-    viewer.setActive(true);
 
     const applyPreferences = () => {
-      root.dataset.reviewChromeHidden = String(preferences.active && preferences.hidden);
-      chromeToggle.hidden = !preferences.active;
+      root.dataset.reviewChromeHidden = String(preferences.compact && preferences.hidden);
+      chromeToggle.hidden = !preferences.compact;
       chromeToggle.setAttribute('aria-pressed', String(preferences.hidden));
-      chromeToggle.querySelector('[data-review-chrome-label]').textContent = preferences.hidden ? t('Bedienelemente anzeigen') : t('Bedienelemente ausblenden');
+      const label = preferences.hidden ? t('Bedienelemente anzeigen') : t('Bedienelemente ausblenden');
+      chromeToggle.querySelector('[data-review-chrome-label]').textContent = label;
+      chromeToggle.title = label;
+      chromeToggle.setAttribute('aria-label', label);
+    };
+    const revealControls = () => {
+      if (!preferences.compact || !preferences.hidden) return;
+      preferences.hidden = false;
+      applyPreferences();
+      savePreferences();
     };
     const applyMode = () => {
-      root.dataset.reviewFocusMode = String(preferences.active);
+      root.dataset.reviewDensity = preferences.compact ? 'compact' : 'normal';
       modeToggle.hidden = false;
-      modeToggle.setAttribute('aria-pressed', String(preferences.active));
-      modeToggle.querySelector('[data-review-focus-label]').textContent = preferences.active ? t('Fokusmodus verlassen') : t('Fokusmodus');
+      modeToggle.setAttribute('aria-pressed', String(preferences.compact));
       applyPreferences();
     };
     const toggleMode = () => {
       cancelTransition();
-      preferences.active = !preferences.active;
+      closeMenu();
+      preferences.compact = !preferences.compact;
       applyMode(); savePreferences(); focusCard();
     };
     on(modeToggle, 'click', toggleMode);
@@ -98,6 +115,7 @@
       if (!menu) return;
       if (menu.open) closeMenu(true);
       else {
+        revealControls();
         menuReturnFocus = document.activeElement;
         menu.open = true;
         menuSummary.focus({ preventScroll: true });
@@ -107,7 +125,7 @@
     const toggleInspector = () => {
       if (!inspector) return;
       closeMenu();
-      preferences.hidden = false; applyPreferences(); savePreferences();
+      revealControls();
       inspector.open = !inspector.open;
       if (inspector.open) inspector.querySelector('summary').focus();
       else focusCard();
@@ -130,8 +148,8 @@
     });
     root.querySelectorAll('[data-review-open-details]').forEach((button) => on(button, 'click', (event) => {
       event.preventDefault();
-      if (menu) menu.open = false;
-      preferences.hidden = false; applyPreferences(); savePreferences();
+      closeMenu();
+      revealControls();
       if (inspector) {
         inspector.open = true;
         const target = button.hasAttribute('data-review-open-evidence')
@@ -147,12 +165,13 @@
         event.preventDefault(); closeMenu(true);
         return;
       }
+      if (preferences.compact && preferences.hidden) {
+        event.preventDefault(); revealControls(); focusCard();
+        return;
+      }
       const panels = [inspector, queuePanel];
       const panel = panels.find(panel => panel?.open && panel.contains(document.activeElement)) || panels.find(panel => panel?.open);
       if (panel) { event.preventDefault(); panel.open = false; focusCard(); }
-      else if (preferences.active && preferences.hidden) {
-        event.preventDefault(); preferences.hidden = false; applyPreferences(); savePreferences(); focusCard();
-      }
     });
     applyMode();
     const claimPanel = root.querySelector('[data-review-claims]');
@@ -164,9 +183,14 @@
       if (claimCounter) claimCounter.textContent = `${boxes.filter(box => box.checked).length}/${boxes.length}`;
     };
     on(claimPanel, 'change', updateClaimSummary);
-    on(modeToggle, 'click', () => window.requestAnimationFrame(updateClaimSummary));
-    on(window, 'resize', updateClaimSummary);
     updateClaimSummary();
+    const dock = root.querySelector('[data-review-dock]');
+    const workspace = root.querySelector('#review-main');
+    if (dock && workspace) {
+      const dockSize = new ResizeObserver(() => workspace.style.setProperty('--review-dock-height', `${dock.offsetHeight}px`));
+      dockSize.observe(dock);
+      signal.addEventListener('abort', () => dockSize.disconnect(), { once: true });
+    }
     const network = root.querySelector('[data-review-network]');
     const networkMessage = root.querySelector('[data-review-network-message]');
     const recover = root.querySelector('[data-review-recover]');
@@ -230,7 +254,7 @@
         const end = x ? `translate3d(${x * distance}px, 14px, 0) rotate(${x * 3}deg)` : 'translate3d(0, -20px, 0)';
         if (x) {
           const stamp = document.createElement('span'); stamp.className = 'review-verdict-stamp';
-          stamp.textContent = x > 0 ? t('Bestätigt') : t('Behoben'); stamp.dataset.verdict = direction;
+          stamp.textContent = x > 0 ? t('Verwundbar') : t('Behoben'); stamp.dataset.verdict = direction;
           snapshot.card.append(stamp);
         }
         animations.push(snapshot.card.animate([
@@ -269,8 +293,8 @@
     };
     const advance = async (page, url, direction) => {
       const nextShell = window.LibreReviewPreload?.importShell(page) || document.importNode(page.querySelector('[data-review-shell]'), true);
-      const ready = preferences.active && !reducedMotion.matches && !document.hidden && await prepareImage(nextShell);
-      const snapshot = ready && preferences.active && !reducedMotion.matches && !document.hidden && Element.prototype.animate ? snapshotImage() : null;
+      const ready = preferences.compact && !reducedMotion.matches && !document.hidden && await prepareImage(nextShell);
+      const snapshot = ready && preferences.compact && !reducedMotion.matches && !document.hidden && Element.prototype.animate ? snapshotImage() : null;
       try {
         if (snapshot) {
           // Lock before mounting the new form, including the preparation frames.
@@ -405,7 +429,7 @@
       });
     });
     on(root, 'click', (event) => {
-      if ((submitting || root.dataset.reviewArriving === 'true') && event.target instanceof Element && event.target.closest('a, button, summary') && !event.target.closest('[data-review-recover], [data-review-focus-toggle], [data-review-chrome-toggle], [data-review-open-details], [data-review-menu] > summary, [data-review-inspector] > summary')) event.preventDefault();
+      if ((submitting || root.dataset.reviewArriving === 'true') && event.target instanceof Element && event.target.closest('a, button, summary') && !event.target.closest('[data-review-recover], [data-review-density-toggle], [data-review-chrome-toggle], [data-review-open-details], [data-review-menu] > summary, [data-review-inspector] > summary')) event.preventDefault();
     });
     on(window, 'pageshow', (event) => {
       if (!event.persisted) return;
@@ -530,7 +554,7 @@
       if (document.querySelector('dialog[open]')) return;
       if (event.target instanceof Element && event.target.closest('[data-review-novnc]')) return;
       const nativeActivation = ['Enter', ' '].includes(event.key) && interactive(event.target);
-      const displayAction = ['focus', 'menu', 'details', 'copy', ...(preferences.active ? ['controls'] : [])].find(action => matchesShortcut(event, action));
+      const displayAction = ['focus', 'menu', 'details', 'copy', ...(preferences.compact ? ['controls'] : [])].find(action => matchesShortcut(event, action));
       if (displayAction && !event.defaultPrevented && !event.isComposing && !editable(event.target) && !nativeActivation && !hasSelection()) {
         event.preventDefault();
         if (!event.repeat) ({ focus: toggleMode, menu: toggleMenu, details: toggleInspector, controls: toggleChrome, copy: copyPoc })[displayAction]();

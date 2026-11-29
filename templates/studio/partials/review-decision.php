@@ -3,6 +3,10 @@
         <div class="review-dock-inner" data-review-dock-inner>
           <div class="review-dock-decisions">
             <div class="review-dock-switch">
+              <div class="review-delay">
+                <p class="review-delay-status" role="status" aria-live="polite" data-review-delay-status></p>
+                <progress class="review-delay-progress" data-review-delay-progress max="1" value="0" hidden></progress>
+              </div>
             </div>
             <div class="review-dock-notices">
               <?php if (in_array('classification_changed', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button lbb-btn lbb-btn--small" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_change"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Klassifikationshinweis erledigen')) ?></button><?php endif; ?>
@@ -58,7 +62,6 @@
               <button class="review-button lbb-btn lbb-btn--small review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
             </div>
           </div>
-          <p class="review-delay-status" role="status" aria-live="polite" data-review-delay-status></p><progress class="review-delay-progress" data-review-delay-progress max="1" value="0" hidden></progress>
           <p class="review-submit-status" role="status" aria-live="polite" data-review-submit-status></p>
         </div>
       </section>

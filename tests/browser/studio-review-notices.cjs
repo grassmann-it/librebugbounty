@@ -103,7 +103,7 @@ async function main() {
     });
     assert.ok(geometry.width <= width, `${width}: notice review horizontally overflows (${geometry.width})`);
     assert.ok(geometry.height <= height, `${width}: notice review leaves document scroll (${geometry.height})`);
-    assert.ok(geometry.main.bottom <= geometry.dock.top + 1, `${width}: notice workspace overlaps dock`);
+    assert.ok(geometry.dock.bottom <= geometry.main.bottom + 1, `${width}: the decision block stays inside Review`);
     assert.ok(geometry.dock.bottom <= geometry.nav.top + 1, `${width}: notice dock overlaps navigation`);
     assert.ok(geometry.fixed.right <= geometry.confirm.left + 1, `${width}: judgment buttons overlap`);
     for (const name of ['dock', 'nav', 'fixed', 'confirm', 'keep', 'skip']) {
@@ -131,11 +131,12 @@ async function main() {
     assert.equal(await currentId(), f.main.id);
     assert.equal(await page.locator('[data-review-notice]').count(), 1);
     assert.equal(await page.locator('[data-review-keep]').getAttribute('value'), 'keep');
-    assert.equal(Number(await page.locator('[data-review-count="changed"]').innerText()), f._expect.changed);
+    assert.equal(Number(await page.locator('[data-review-count="changed"]').textContent()), f._expect.changed);
     assert.equal(Number(await page.locator('[data-studio-review]').getAttribute('data-total')), f._expect.readyChanged);
     assert.equal(await page.locator('#review-kind').inputValue(), 'changed');
     assert.deepEqual(await triggerIds(), [f.main.observationId]);
     assert.equal(await page.locator('[data-result]').getAttribute('data-result'), 'still_vulnerable');
+    await page.locator('[data-review-open-details]:visible').first().click();
     assert.match(await page.locator('[data-review-notice]').innerText(), /Widerspruch/);
     assert.equal(await page.locator('[name="observation_id"]').inputValue(), '');
     assert.equal(await page.locator('[name="evidence_id"]').inputValue(), '');
@@ -152,7 +153,8 @@ async function main() {
     assert.deepEqual(await collect('?kind=unchecked&images=all'), []);
     await gotoReview('?kind=changed&images=missing');
     assert.equal(await page.locator('[data-review-notice]').count(), 1);
-    assert.match(await page.locator('[data-review-card]').innerText(), /Bilddatei nicht verfügbar/);
+    assert.match(await page.locator('.review-image-placeholder').innerText(), /Bilddatei nicht verfügbar/);
+    assert.equal(await page.locator('.review-vnc-primary [data-review-novnc]').count(), 1);
     await saveScreenshot('notice-missing-image.png');
     assert.deepEqual((await fixture()).snapshot, initial.snapshot, 'Filters, skips and image/detail reads must never persist changes');
     mark('Exact changed/all/image filter sets and counts merge notices once, retain unreviewed supply and exclude matching, pending, already-known and archived cases');

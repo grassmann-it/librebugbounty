@@ -104,8 +104,13 @@ try:
                   : undefined,
               );
               const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
-              await context.route('**/*', route => new URL(route.request().url()).origin === base
-                ? route.continue() : route.abort());
+              await context.route('**/*', route => {
+                const url = new URL(route.request().url());
+                // This walk checks the normal assessment redirect. Queued
+                // navigation and persistence have an isolated suite of their own.
+                return url.origin === base && url.pathname !== '/review/preview'
+                  ? route.continue() : route.abort();
+              });
               await context.addCookies([{ name: "lbb_locale", value: "en", url: base }]);
               const page = await context.newPage();
               const before = await (await page.request.get(base + "/__studio_review_fixture")).json();

@@ -73,8 +73,8 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
           const response = await page.goto(reviewUrl);
           assert.equal(response.status(), 200);
           assert.equal(await page.locator('body').getAttribute('data-current-id'), fixture.fixtures.waf.id);
-          assert.equal(await page.locator('.review-has-notice.review-has-claims').count(), 1);
-          if ((await page.locator('body').getAttribute('data-review-focus-mode') === 'true') !== focus) await page.keyboard.press('f');
+          assert.equal(await page.locator('.review-case-column [data-review-claims]').count(), 1);
+          if ((await page.locator('body').getAttribute('data-review-density') === 'compact') !== focus) await page.keyboard.press('f');
           await page.waitForFunction(() => document.querySelector('[data-review-delay-status]').textContent.match(/\d/));
           assert.equal(await page.locator('[data-review-confirm]').isDisabled(), true);
           assert.equal(await page.locator('[data-review-keep]').isEnabled(), true);
@@ -82,7 +82,6 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
           const keep = await visibleInsideDock('[data-review-keep]');
           const delay = await visibleInsideDock('[data-review-delay-status]');
           await visibleInsideDock('[data-review-delay-progress]');
-          await visibleInsideDock('[data-review-claims]');
           await visibleInsideDock('[data-review-confirm]');
           await page.locator('[data-review-keep]').click({ trial: true });
           await page.locator('[data-review-keep]').focus();
@@ -95,18 +94,18 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
       }
     }
     // The real fixture above offers Keep. Stress the same notice row with both
-    // additional production labels; this checks wrapping, not notice eligibility.
+    // additional production labels; this checks access in the scrollable action row.
     const multipleActions = [];
     for (const [width, height] of [[960, 844], [390, 844], [844, 390]]) {
       for (const focus of [false, true]) {
         await page.setViewportSize({ width, height });
         await page.goto(reviewUrl);
-        if ((await page.locator('body').getAttribute('data-review-focus-mode') === 'true') !== focus) await page.keyboard.press('f');
+        if ((await page.locator('body').getAttribute('data-review-density') === 'compact') !== focus) await page.keyboard.press('f');
         await page.evaluate(() => {
           const keep = document.querySelector('[data-review-keep]');
           for (const [value, text] of [['acknowledge_change', 'Geprüft · Klassifikationshinweis erledigen'], ['acknowledge_waf_block', 'Geprüft · WAF-Hinweis erledigen']]) {
             const action = keep.cloneNode(false);
-            action.className = 'review-button';
+            action.classList.remove('review-button-keep');
             action.removeAttribute('data-review-keep');
             action.value = value;
             action.textContent = text;
@@ -115,8 +114,12 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
           }
         });
         await visibleInsideDock('[data-review-dock]');
-        for (const value of ['keep', 'acknowledge_change', 'acknowledge_waf_block']) await visibleInsideDock(`button[name="assessment"][value="${value}"]`);
-        await visibleInsideDock('[data-review-claims]');
+        for (const value of ['keep', 'acknowledge_change', 'acknowledge_waf_block']) {
+          const selector = `button[name="assessment"][value="${value}"]`;
+          await page.locator(selector).scrollIntoViewIfNeeded();
+          await visibleInsideDock(selector);
+        }
+        if (width === 390) assert.ok((await page.locator('[data-review-dock]').boundingBox()).height <= 140);
         await visibleInsideDock('[data-review-confirm]');
         assert.equal(await page.evaluate(() => document.querySelector('.review-dock-notices').getBoundingClientRect().bottom <= document.querySelector('.review-keypad').getBoundingClientRect().top), true, 'Notice actions do not overlap decision keys');
         multipleActions.push({ width, height, focus });

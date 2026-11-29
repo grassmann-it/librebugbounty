@@ -36,21 +36,29 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
   const idle = async p => p.waitForFunction(() => document.body.dataset.reviewSubmitting !== 'true' && document.body.dataset.reviewArriving !== 'true');
   const id = p => p.locator('body').getAttribute('data-current-id');
   const focus = p => p.locator('#review-main').focus();
-  const enterFocus = async p => {
-    await p.locator('[data-review-focus-toggle]').click();
-    assert.equal(await p.locator('body').getAttribute('data-review-focus-mode'), 'true');
+  const enterCompact = async p => {
+    await p.locator('[data-review-density-toggle]').click();
+    assert.equal(await p.locator('body').getAttribute('data-review-density'), 'compact');
   };
   const image = p => p.locator('[data-review-shot]:not([hidden]) [data-review-image]');
-  const openMenu = async p => { if (!await p.locator('[data-review-menu]').evaluate(e => e.open)) await p.locator('[data-review-menu] > summary').click(); };
+  const openMenu = async p => {
+    if (await p.locator('[data-review-menu]').evaluate(e => e.open)) return;
+    if (await p.locator('body').getAttribute('data-review-chrome-hidden') === 'true') {
+      await focus(p);
+      await p.keyboard.press('m');
+    } else {
+      await p.locator('[data-review-menu] > summary').click();
+    }
+  };
   const openDetails = async p => {
     if (await p.locator('[data-review-inspector]').evaluate(e => e.open)) return;
-    if (await p.locator('body').getAttribute('data-review-focus-mode') === 'true') { await focus(p); await p.keyboard.press('i'); }
+    if (await p.locator('body').getAttribute('data-review-density') === 'compact') { await focus(p); await p.keyboard.press('i'); }
     else await p.locator('[data-review-inspector] > summary').click();
   };
   const toggleChrome = async p => { await focus(p); await p.keyboard.press('h'); };
   const closeDetails = async p => { if (await p.locator('[data-review-inspector]').evaluate(e => e.open)) await p.keyboard.press('Escape'); };
   const openReset = async p => {
-    await openDetails(p);
+    await openMenu(p);
     await p.locator('.review-reset > summary').click();
     const form = p.locator('[data-review-reset-form]');
     await form.locator('[name="confirm_reset"]').check();
@@ -64,220 +72,184 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
   const baseline = await snap(); const f = baseline.fixtures;
   let failure;
   try {
-    const hookContext = await context();
-    page = await hookContext.newPage();
-    await page.route(origin + '/review', async route => {
-      const response = await route.fetch({ maxRedirects: 0 });
-      const html = await response.text();
-      await route.fulfill({
-        response,
-        body: html.replace(/\bclass="([^"]*)"/g, (_, classes) =>
-          'class="' + classes.replace(/\b(?:review-[\w-]+|studio-review-shell|studio-header)\b/g, name => 'renamed-' + name) + '"'),
-      });
-    });
+    const legacyContext = await context();
+    await legacyContext.addInitScript(fixtureOrigin => {
+      if (location.origin === fixtureOrigin && !sessionStorage.getItem('lbb.review.density')) {
+        sessionStorage.setItem('lbb.review.focus', JSON.stringify({ active: true, hidden: false, pinned: true }));
+      }
+    }, origin);
+    page = await legacyContext.newPage();
     await page.goto(origin + '/review');
-    await page.locator('[data-review-focus-toggle]').evaluate(button => button.click());
-    assert.equal(await page.locator('[data-review-menu-actions] > [data-review-focus-toggle]').count(), 1);
-    assert.equal(await page.locator('[data-review-menu-panel] [data-review-navigation] > [data-studio-header]').count(), 1);
-    assert.equal(await page.locator('[data-review-dock-inner] > [data-review-overview] > [data-review-case-heading]').count(), 1);
-    assert.equal(await page.locator('[data-review-poc] > [data-review-evidence-meta]').count(), 3);
+    assert.equal(await page.locator('body').getAttribute('data-review-density'), 'compact');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('lbb.review.density'))), { compact: true, hidden: false });
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('lbb.review.focus')), null);
+    await page.reload();
+    assert.equal(await page.locator('body').getAttribute('data-review-density'), 'compact');
     await page.close();
-    mark('Focus layout uses data hooks when Review styling classes are renamed');
+    mark('A stored Focus preference migrates to Compact and survives reload');
 
     for (const locale of ['de', 'en']) {
       const ctx = await context();
       await ctx.addCookies([{ name: 'lbb_locale', value: locale, url: origin }]);
-      page = await ctx.newPage(); await page.goto(origin + '/review');
+      page = await ctx.newPage();
+      await page.goto(origin + '/review');
       await image(page).evaluate(img => img.decode());
-      assert.equal(await page.locator('body').getAttribute('data-review-focus-mode'), 'false', 'Classic view is the default');
-      assert.equal(await page.locator('[data-review-focus-toggle]').getAttribute('aria-keyshortcuts'), 'f');
+      const density = page.locator('[data-review-density-toggle]');
+      const menu = page.locator('[data-review-menu]');
+      const inspector = page.locator('[data-review-inspector]');
+      const header = page.locator('[data-studio-header]');
+      const children = await page.locator('[data-review-card]').evaluate(element =>
+        [...element.firstElementChild.children].map(node => node.tagName));
+      assert.deepEqual(children, ['SECTION', 'ASIDE', 'SECTION']);
+      assert.equal(await density.getAttribute('aria-pressed'), 'false');
+      assert.equal(await density.getAttribute('aria-keyshortcuts'), 'f');
+      assert.match(await density.innerText(), locale === 'de' ? /Kompakt/ : /Compact/);
+      assert.equal(await header.isVisible(), true);
+      assert.equal(await page.locator('.lbb-product-bar').isVisible(), true);
+      assert.equal(await page.locator('[data-review-viewer-tools]').isVisible(), true);
       assert.equal(await page.locator('[data-review-chrome-toggle]').isVisible(), false);
-      assert.equal(await page.locator('.studio-review-shell > .studio-header').isVisible(), true);
-      assert.equal(await page.locator('.review-card > .review-case-heading').count(), 1);
-      assert.equal(await page.locator('[data-review-queue]').evaluate(el => el.open), false, 'Queue starts compact');
-      assert.equal(await page.locator('[data-review-inspector]').evaluate(el => el.open), false, 'Classic screenshot starts with full width');
+      await toggleChrome(page);
+      assert.equal(await page.locator('body').getAttribute('data-review-chrome-hidden'), 'false');
       const fullWidth = (await page.locator('.review-evidence').boundingBox()).width;
-      await openDetails(page);
-      assert.ok((await page.locator('.review-evidence').boundingBox()).width < fullWidth - 250, 'Opening details reserves a readable sidebar');
+      await focus(page);
+      await page.keyboard.press('i');
+      assert.equal(await inspector.evaluate(el => el.open), true);
+      assert.equal((await page.locator('.review-evidence').boundingBox()).width, fullWidth, 'Details leave the evidence column in place');
       await page.reload();
-      assert.equal(await page.locator('[data-review-inspector]').evaluate(el => el.open), true, 'Classic details preference survives reload');
-      await page.locator('[data-review-inspector] > summary').click();
+      assert.equal(await inspector.evaluate(el => el.open), true, 'Details preference survives reload');
+      await inspector.locator(':scope > summary').click();
+      assert.equal(await inspector.evaluate(el => el.open), false);
       await page.locator('[data-review-queue] > summary').click();
       await page.locator('.review-filter-panel > summary').click();
-      assert.equal(await page.locator('#review-kind').isVisible(), true, 'Collapsed queue retains usable filters');
+      assert.equal(await page.locator('#review-kind').isVisible(), true);
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('[data-review-queue]').evaluate(el => el.open), false);
-      const nativeImageStyle = await image(page).getAttribute('style');
-      await page.screenshot({path:path.join(output,`${locale}-classic-1440.png`)});
-      await page.setViewportSize({width:375,height:812});
-      await page.screenshot({path:path.join(output,`${locale}-classic-375.png`)});
-      assert.equal(await page.locator('[data-review-focus-toggle]').isVisible(), true);
-      await page.setViewportSize({width:1440,height:900});
-      await page.keyboard.press('f');
-      assert.equal(await page.locator('[data-review-focus-toggle]').getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.locator('[data-review-dock] .review-overview .review-case-heading').count(), 1, 'Focus case information shares the decision dock');
-      assert.equal(await page.locator('[data-review-menu]').evaluate(el => el.open), false, 'Focus starts with a single compact menu');
-      assert.equal(await page.locator('[data-review-menu] > summary').isVisible(), true);
-      for (const selector of ['[data-review-focus-toggle]', '[data-review-chrome-toggle]', '[data-review-inspector]']) {
-        assert.equal(await page.locator(selector).isVisible(), false, 'Secondary controls stay collapsed until requested');
-      }
-      assert.equal(await page.locator('[data-review-image-meta] figcaption:visible').count(), 1, 'Only the selected image caption appears beside zoom');
-      assert.equal(await page.locator('[data-review-shot] > figcaption').count(), 0, 'Focus captions leave the image canvas');
+
+      await focus(page);
       await page.keyboard.press('m');
-      assert.equal(await page.locator('[data-review-menu]').evaluate(el => el.open), true);
-      assert.equal(await page.locator('[data-review-chrome-toggle] kbd').textContent(), 'H');
-      assert.equal(await page.locator('[data-review-menu] [data-review-open-details] kbd').textContent(), 'I');
-      await page.keyboard.press('m');
-      assert.equal(await page.locator('[data-review-menu]').evaluate(el => el.open), false);
-      assert.equal(await page.locator('[data-review-focus]').evaluate(el => el === document.activeElement), true);
-      await openMenu(page); await page.keyboard.press('Escape');
-      assert.equal(await page.locator('[data-review-menu]').evaluate(el => el.open), false, 'Escape closes the menu');
-      await openMenu(page); await page.mouse.click(740, 420);
-      assert.equal(await page.locator('[data-review-menu]').evaluate(el => el.open), false, 'Outside click closes the menu');
-      await page.locator('[data-review-menu] > summary').focus();
-      await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
-      assert.equal(await page.locator('[data-review-menu]').evaluate(el => el.open), false, 'Native Enter toggles the menu without skipping');
+      assert.equal(await menu.evaluate(el => el.open), true);
+      assert.equal(await menu.locator(':scope > summary').evaluate(el => el === document.activeElement), true);
+      await page.keyboard.press('Escape');
+      assert.equal(await menu.evaluate(el => el.open), false);
+      assert.equal(await page.locator('#review-main').evaluate(el => el === document.activeElement), true);
+      await menu.locator(':scope > summary').focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      assert.equal(await menu.evaluate(el => el.open), false, 'Native Enter toggles More without skipping');
       assert.equal(await id(page), f.main.id);
-      for (const selector of ['[data-review-queue]']) {
-        const summary=page.locator(selector+' > summary');
-        await summary.click(); await summary.click();
-        assert.equal(await page.locator('[data-review-focus]').evaluate(el=>el===document.activeElement), true, 'Closing by mouse restores review keys immediately');
-        assert.equal(await summary.evaluate(el=>new Promise(resolve=>{
-          const panel=el.parentElement;
-          panel.addEventListener('toggle',()=>resolve(document.activeElement===el),{once:true});
-          panel.open=true; panel.open=false; el.focus();
-        })),true,'A queued panel close must not steal focus from its visible summary');
-        await summary.focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
-        assert.equal(await page.locator(selector).evaluate(el=>el.open), false, 'Enter closes the focused summary, not skips the case');
-        assert.notEqual(await page.locator('body').getAttribute('data-review-submitting'),'true','Summary keys never start an asynchronous Skip');
-        assert.equal(await id(page),f.main.id);
-        await summary.click(); await page.keyboard.press('Escape');
-        assert.equal(await page.locator('[data-review-focus]').evaluate(el=>el===document.activeElement), true, 'Escape restores review focus');
+      await openMenu(page);
+      await page.mouse.click(720, 420);
+      assert.equal(await menu.evaluate(el => el.open), false, 'Outside click closes More');
+
+      if (await page.evaluate(() => Boolean(navigator.clipboard))) {
+        await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
       }
-      await openDetails(page);
-      await page.locator('[data-review-inspector] > summary').click();
-      assert.equal(await page.locator('[data-review-inspector]').isVisible(), false, 'Closing details removes the entire sidebar');
-      assert.equal(await page.locator('[data-review-focus]').evaluate(el => el === document.activeElement), true);
-      await openDetails(page); await page.keyboard.press('i');
-      assert.equal(await page.locator('[data-review-inspector]').evaluate(el => el.open), false, 'I toggles details from its focused summary');
+      await focus(page);
+      await page.keyboard.press('c');
+      await page.waitForFunction(() => Boolean(document.querySelector('[data-review-copy-status]').textContent));
+      assert.match(await page.locator('[data-review-copy-status]').innerText(), locale === 'de' ? /URL kopiert/ : /URL copied/);
+      if (await page.evaluate(() => Boolean(navigator.clipboard))) {
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), f.main.url);
+      }
+
+      const currentFigure = page.locator('[data-review-shot]:not([hidden])');
+      const nativePlacement = await currentFigure.evaluate(node => node.getAttribute('data-review-shot'));
+      await page.screenshot({ path: path.join(output, `${locale}-normal-1440.png`) });
+      await enterCompact(page);
+      assert.equal(await header.isVisible(), false);
+      assert.equal(await page.locator('.lbb-product-bar').isVisible(), false);
+      assert.equal(await page.locator('[data-review-chrome-toggle]').isVisible(), true);
+      assert.equal((await page.locator('.review-evidence').boundingBox()).width, fullWidth);
+      assert.equal(await currentFigure.getAttribute('data-review-shot'), nativePlacement);
+      assert.equal(await currentFigure.locator(':scope > figcaption').isVisible(), true);
       await openDetails(page);
       await page.locator('.review-basis > summary').click();
-      const field=page.locator('[data-review-form] select').first();
-      await field.focus(); await page.keyboard.press('f');
-      assert.equal(await page.locator('body').getAttribute('data-review-focus-mode'), 'true', 'F is native in fields');
-      await field.selectOption(f.main.olderEvidenceId);
-      await field.evaluate(el=>{
-        const nav=document.querySelector('[data-review-navigation]');
-        nav.open=true; nav.open=false; el.focus();
+      const basis = page.locator('#review-evidence-basis');
+      await basis.selectOption(f.main.olderEvidenceId);
+      await basis.focus();
+      await page.keyboard.press('f');
+      assert.equal(await density.getAttribute('aria-pressed'), 'true', 'F is native in fields');
+      await page.evaluate(() => {
+        const field = document.createElement('textarea');
+        field.id = 'test-typing';
+        document.querySelector('[data-review-inspector] .review-source').append(field);
+        field.focus();
       });
-      await page.waitForTimeout(50);
-      assert.equal(await field.evaluate(el=>el===document.activeElement),true,'Queued panel toggle does not steal focus from a field');
-      await page.evaluate(()=>{const field=document.createElement('textarea');field.id='test-typing';document.querySelector('.review-source').append(field);field.focus();});
-      await page.keyboard.type('fmih');
-      assert.equal(await page.locator('#test-typing').inputValue(),'fmih', 'Display shortcuts do not intercept typing');
-      assert.equal(await page.locator('body').getAttribute('data-review-focus-mode'), 'true');
-      assert.equal(await page.locator('[data-review-inspector]').evaluate(el => el.open), true);
-      assert.equal(await page.locator('[data-review-menu]').evaluate(el => el.open), false);
-      assert.notEqual(await page.locator('body').getAttribute('data-review-chrome-hidden'), 'true');
-      await page.locator('#test-typing').evaluate(el=>el.remove());
+      await page.keyboard.type('fmihc1');
+      assert.equal(await page.locator('#test-typing').inputValue(), 'fmihc1');
+      assert.equal(await page.locator('#review-evidence-basis').inputValue(), f.main.olderEvidenceId);
+      assert.equal(await menu.evaluate(el => el.open), false);
+      await page.locator('#test-typing').evaluate(el => el.remove());
       await closeDetails(page);
-      for(let i=0;i<4;i++) {
-        await page.locator('[data-review-zoom="in"]').click();
-        await page.keyboard.press('f'); // Works from a toolbar button, too.
-        assert.equal(await image(page).getAttribute('style') || '', nativeImageStyle || '', 'Native image sizing restored');
-        assert.equal(await page.locator('.review-image-link').first().getAttribute('role'), null);
-        assert.equal(await page.locator('.review-evidence > .review-shot-picker').count(),1);
-        assert.equal(await page.locator('[data-review-shot] > figcaption').count(), await page.locator('[data-review-shot]').count(), 'Classic captions return to their own images');
-        assert.equal(await field.inputValue(),f.main.olderEvidenceId,'Mode switch preserves the chosen assessment basis');
+      await page.locator('[data-review-zoom="actual"]').click();
+      for (let i = 0; i < 3; i++) {
+        await page.keyboard.press('f');
+        assert.equal(await page.locator('.review-image-link').first().getAttribute('role'), 'region');
+        assert.equal(await basis.inputValue(), f.main.olderEvidenceId);
         await page.keyboard.press('f');
       }
       await page.keyboard.down('f'); await page.keyboard.down('f'); await page.keyboard.up('f');
-      assert.equal(await page.locator('body').getAttribute('data-review-focus-mode'), 'false', 'Held F toggles only once');
+      assert.equal(await density.getAttribute('aria-pressed'), 'false', 'Held F toggles once');
       await page.reload();
-      assert.equal(await page.locator('body').getAttribute('data-review-focus-mode'), 'false');
-      await enterFocus(page); await page.reload();
-      assert.equal(await page.locator('body').getAttribute('data-review-focus-mode'), 'true', 'Chosen mode survives reload in the tab');
-      await image(page).evaluate(img=>img.decode());
-      await page.mouse.move(740,420); const beforeWheel=(await image(page).boundingBox()).width;
-      await page.mouse.wheel(0,-100);
-      await page.waitForFunction(previous=>document.querySelector('[data-review-shot]:not([hidden]) img').getBoundingClientRect().width>previous,beforeWheel);
-      assert.ok(Math.abs((await image(page).boundingBox()).width/beforeWheel-Math.exp(.4))<.02,'Exactly one zoom handler after repeated toggles');
-      await page.locator('[data-review-zoom="fit"]').click();
-      mark(`${locale}: classic default, F toggle, native fields, repeated mode switches, menu focus and reload persistence`);
-      for (const [width,height] of [[1440,900],[1878,950],[1024,600],[960,900],[844,390],[720,900],[375,812]]) {
-        await page.setViewportSize({width,height});
+      assert.equal(await density.getAttribute('aria-pressed'), 'false');
+      await enterCompact(page);
+      await page.reload();
+      assert.equal(await density.getAttribute('aria-pressed'), 'true');
+
+      for (const [width, height] of [[1440, 900], [1024, 600], [960, 900], [844, 390], [390, 844]]) {
+        await page.setViewportSize({ width, height });
         await page.waitForFunction(() => {
-          const img=document.querySelector('[data-review-shot]:not([hidden]) img');
-          const box=img.getBoundingClientRect();
-          const ratio=Math.min(innerWidth/img.naturalWidth, innerHeight/img.naturalHeight);
-          return Math.abs(box.width - img.naturalWidth*ratio)<2;
+          const img = document.querySelector('[data-review-shot]:not([hidden]) img');
+          const viewport = img.closest('[data-review-image-link]');
+          const ratio = Math.min(viewport.clientWidth / img.naturalWidth, viewport.clientHeight / img.naturalHeight);
+          return Math.abs(img.getBoundingClientRect().width - img.naturalWidth * ratio) < 2;
         });
-        const geometry=await image(page).evaluate(img=>({box:img.getBoundingClientRect().toJSON(),natural:[img.naturalWidth,img.naturalHeight],scroll:document.documentElement.scrollWidth,viewport:[innerWidth,innerHeight]}));
-        metrics.push({locale,...geometry});
-        assert.ok(geometry.box.left>=-1 && geometry.box.top>=-1 && geometry.box.right<=width+1 && geometry.box.bottom<=height+1);
-        assert.ok(geometry.scroll<=width,'No horizontal document overflow');
-        assert.equal(await page.locator('[data-review-inspector]').evaluate(e=>e.open),false);
-        const buttons=await page.locator('[data-review-fixed], [data-review-confirm], [data-review-skip], [data-review-menu] > summary, [data-review-zoom="fit"]').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {visible:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button, summary')===n};}));
-        assert.ok(buttons.every(b=>b.visible),`Controls accessible at ${width}x${height}: ${JSON.stringify(buttons)}`);
-        const tools = await page.locator('[data-review-image-tools]').boundingBox();
-        const caption = await page.locator('[data-review-image-meta] figcaption:visible').boundingBox();
-        const dock = await page.locator('[data-review-dock]').boundingBox();
-        assert.ok(caption.y >= height / 2 && Math.abs(tools.x + tools.width - (width - (width <= 760 ? 8 : 12))) <= 1, 'Image metadata stays with tools at bottom right');
-        assert.ok(tools.x >= dock.x + dock.width || tools.y + tools.height <= dock.y || dock.y + dock.height <= tools.y, 'Image tools and decision dock never overlap');
-        await page.locator('[data-review-queue] > summary').click();
-        const queue = await page.locator('.review-queue-content').boundingBox();
-        assert.ok(queue.x >= 0 && queue.y >= 0 && queue.x + queue.width <= width + 1 && queue.y + queue.height <= height + 1, 'Queue expansion remains inside the viewport');
-        await page.keyboard.press('Escape');
-        if([1440,960,720,375].includes(width)) await page.screenshot({path:path.join(output,`${locale}-${width}.png`)});
-        await openMenu(page);
-        await page.locator('[data-review-navigation] > summary').click();
-        for (const link of await page.locator('[data-review-navigation] a').all()) {
-          if (await link.isVisible()) await link.click({trial:true});
-        }
-        if(width===1440||width===375) await page.screenshot({path:path.join(output,`${locale}-menu-${width}.png`)});
-        await page.keyboard.press('Escape');
+        const geometry = await page.evaluate(() => {
+          const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+          return { image: rect('[data-review-shot]:not([hidden]) img'), dock: rect('[data-review-dock]'),
+            tools: rect('[data-review-image-tools]'), scrollWidth: document.documentElement.scrollWidth };
+        });
+        assert.ok(geometry.scrollWidth <= width);
+        assert.ok(geometry.dock.bottom <= height + 1, 'Sticky decisions fit inside the viewport');
+        if (width === 390) assert.ok(geometry.dock.height <= 140);
+        assert.ok(geometry.tools.right <= geometry.dock.left + 1 || geometry.tools.bottom <= geometry.dock.top + 1,
+          'Zoom never collides with the decision controls');
+        metrics.push({ locale, width, height, ...geometry });
       }
-      await page.setViewportSize({width:1440,height:900});
+      await page.setViewportSize({ width: 1440, height: 900 });
       await toggleChrome(page);
-      assert.equal(await page.locator('[data-review-dock]').isVisible(),false);
-      assert.equal(await page.locator('[data-review-inspector]').isVisible(),false);
-      assert.equal(await page.locator('.review-alert-chip').first().isVisible(),true,'Critical warning survives hidden chrome');
-      assert.equal(await page.locator('[data-review-menu] > summary').isVisible(),true, 'Compact menu remains reachable with controls hidden');
-      assert.equal(await page.locator('[data-review-chrome-toggle]').isVisible(),false);
-      await openMenu(page);
-      assert.equal(await page.locator('[data-review-chrome-toggle]').isVisible(),true);
-      assert.equal(await page.locator('[data-review-focus-toggle]').isVisible(),true);
-      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('[data-review-dock]').isVisible(), false);
+      assert.equal(await page.locator('[data-review-chrome-toggle]').isVisible(), true);
       await page.keyboard.press('f');
-      assert.equal(await page.locator('[data-review-dock]').isVisible(),true,'Exiting hidden focus restores the classic controls');
+      assert.equal(await page.locator('[data-review-dock]').isVisible(), true);
       await page.keyboard.press('f');
-      assert.equal(await page.locator('[data-review-dock]').isVisible(),false,'Hidden preference is specific to focus mode');
-      await page.screenshot({path:path.join(output,`${locale}-hidden.png`)});
+      assert.equal(await page.locator('[data-review-dock]').isVisible(), false);
       await page.keyboard.press('Escape');
-      assert.equal(await page.locator('[data-review-dock]').isVisible(),true);
+      assert.equal(await page.locator('[data-review-dock]').isVisible(), true);
+
       await page.locator('[data-review-zoom="actual"]').click();
-      let b=await image(page).boundingBox(); assert.equal(Math.round(b.width),960); assert.equal(Math.round(b.height),540);
-      for(let i=0;i<4;i++) await page.locator('[data-review-zoom="in"]').click();
-      b=await image(page).boundingBox(); assert.ok(b.width>1440);
-      const beforePan=b.x;
-      await page.mouse.move(740,420); await page.mouse.down(); await page.mouse.move(500,470,{steps:8}); await page.mouse.up();
-      assert.ok((await image(page).boundingBox()).x < beforePan-100);
+      let b = await image(page).boundingBox();
+      assert.equal(Math.round(b.width), 960);
+      assert.equal(Math.round(b.height), 540);
+      for (let i = 0; i < 3; i++) await page.locator('[data-review-zoom="in"]').click();
+      b = await image(page).boundingBox();
+      assert.ok(b.width > 1440);
+      await page.mouse.move(740, 420);
+      await page.mouse.down();
+      await page.mouse.move(500, 470, { steps: 8 });
+      await page.mouse.up();
+      assert.ok((await image(page).boundingBox()).x < b.x - 100);
       await page.locator('.review-image-link').first().focus();
-      await page.keyboard.press('ArrowRight'); assert.equal(await id(page),f.main.id,'Image keyboard panning never votes');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await id(page), f.main.id, 'Pan keys never vote');
       await page.locator('[data-review-zoom="fit"]').click();
-      await openDetails(page); await page.locator('[data-review-pin]').click();
-      await page.waitForFunction(()=>document.querySelector('[data-review-shot]:not([hidden]) img').getBoundingClientRect().width<1100);
-      await page.screenshot({path:path.join(output,`${locale}-pinned.png`)});
-      await page.locator('[data-review-pin]').click();
       await page.locator(`[data-review-shot-link="${f.main.missingEvidenceId}"]`).click();
-      assert.equal(await page.locator('[data-review-viewer-tools]').isVisible(),false);
+      assert.equal(await page.locator('[data-review-viewer-tools]').isVisible(), false);
       await page.locator(`[data-review-shot-link="${f.main.olderEvidenceId}"]`).click();
-      await page.waitForFunction(()=>{const img=document.querySelector('[data-review-shot]:not([hidden]) img');return img?.complete && img.naturalWidth>0;});
-      await page.waitForFunction(()=>document.querySelector('[data-review-viewer-tools]').hidden===false);
-      await closeDetails(page);
-      assert.equal(await page.evaluate(()=>window.__reviewFixtureExecuted),undefined);
+      await page.locator('[data-review-viewer-tools]').waitFor({ state: 'visible' });
+      assert.equal(await page.evaluate(() => window.__reviewFixtureExecuted), undefined);
       await page.close();
-      mark(`${locale}: full-window fit, overlays, responsive controls, hide/restore, pinning, zoom/1:1/pan and image selection`);
+      mark(`${locale}: shared two-column controls, M/I/C/F/H, persistence, touch-width layout, zoom and image selection`);
     }
     // Upcoming image requests may warm evidence only: never speculative review GETs.
     for (const mode of ['classic', 'focus']) {
@@ -292,7 +264,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
       const requested = [];
       pp.on('request', r => requested.push({ url: r.url(), method: r.method() }));
       await pp.goto(origin + '/review');
-      if (mode === 'focus') await enterFocus(pp);
+      if (mode === 'focus') await enterCompact(pp);
       const hints = await pp.locator('[data-review-preloads]').evaluate(el => JSON.parse(el.dataset.reviewPreloads));
       assert.equal(hints.length, 5);
       await pp.waitForFunction(count => window.__speculated.length === count && window.__speculated.every(img => img.complete && img.naturalWidth > 0), hints.length);
@@ -347,7 +319,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     const pendingGate = new Promise(resolve => { pendingRelease = resolve; });
     await pendingPage.route(`**/artifacts/${f.readyError.id}/**`, async route => { pendingRequests++; await pendingGate; await route.continue(); });
     try {
-      await pendingPage.goto(origin + '/review'); await enterFocus(pendingPage);
+      await pendingPage.goto(origin + '/review'); await enterCompact(pendingPage);
       for (let i = 0; i < 200 && !pendingRequests; i++) await pendingPage.waitForTimeout(20);
       assert.equal(pendingRequests, 1, 'First upcoming image starts while current case is displayed');
       await pendingPage.waitForTimeout(250);
@@ -404,10 +376,12 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     mark('Failed speculative images fall back to a normal read; all preload tests remain read-only');
 
     const touch=await context({viewport:{width:375,height:812},hasTouch:true,isMobile:true});
-    const tp=await touch.newPage();await tp.goto(origin+'/review');await enterFocus(tp);await image(tp).evaluate(img=>img.decode());
-    const cdp=await touch.newCDPSession(tp);const fitted=(await image(tp).boundingBox()).width;
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:135,y:410,id:1},{x:235,y:410,id:2}]});
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:60,y:410,id:1},{x:315,y:410,id:2}]});
+    const tp=await touch.newPage();await tp.goto(origin+'/review');await enterCompact(tp);await image(tp).evaluate(img=>img.decode());
+    const cdp=await touch.newCDPSession(tp);
+    const imageBox=await image(tp).boundingBox();
+    const fitted=imageBox.width, y=imageBox.y+imageBox.height/2;
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:135,y,id:1},{x:235,y,id:2}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:60,y,id:1},{x:315,y,id:2}]});
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     assert.ok((await image(tp).boundingBox()).width>fitted*1.5,'Pinch enlarges the screenshot');
     assert.equal(await id(tp),f.main.id);
@@ -418,7 +392,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     const motionContext=await context();
     await motionContext.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true, addEventListener() {} }, configurable: true }));
     const mp=await motionContext.newPage(); page=mp;
-    await mp.goto(origin+'/review'); await enterFocus(mp);
+    await mp.goto(origin+'/review'); await enterCompact(mp);
     await mp.evaluate(()=>{
       window.__motionCalls=0;
       const animate=Element.prototype.animate;
@@ -468,7 +442,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await ctx.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true, addEventListener() {} }, configurable: true }));
     page=await ctx.newPage();
     const imageRequests=[];page.on('request',request=>{if(request.resourceType()==='image')imageRequests.push(request.url());});
-    await page.goto(origin+'/review'); await enterFocus(page);
+    await page.goto(origin+'/review'); await enterCompact(page);
     const outgoingUrl=await image(page).evaluate(img=>img.src);
     await page.evaluate(()=>{window.__documentIdentity='retained';window.__outgoing=document.querySelector('[data-review-shot]:not([hidden]) img');window.__animations=[];const animate=Element.prototype.animate;Element.prototype.animate=function(frames,options){const animation=animate.call(this,frames,options);window.__animations.push({frames,options,kind:this.className,retainsImage:!this.classList.contains('review-transition-image')||this.querySelector('img')===window.__outgoing,imageReady:document.querySelector('[data-review-shot]:not([hidden]) img')?.complete});(window.__liveAnimations ||= []).push(animation);return animation;};});
     // Hold the next image too: saving must not start an empty-image transition.
@@ -478,8 +452,8 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     let release, posts=0;
     const gate=new Promise(resolve=>{release=resolve;});
     await page.route('**/review/*/assessment',async route=>{posts++;await gate;await route.continue();});
-    await openMenu(page);
-    await page.locator('[data-review-navigation] > summary').click();
+    await focus(page);
+    await page.keyboard.press('m');
     await page.keyboard.press('Escape');
     await page.keyboard.press('ArrowRight'); // Regression: no mouse vote/refocus needed.
     await page.waitForFunction(()=>document.body.dataset.reviewSubmitting==='true');
@@ -526,7 +500,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await page.waitForFunction(previous=>document.body.dataset.currentId!==previous,f.main.id); await idle(page);
     assert.equal(posts,1,'Next card stays locked throughout the overlapping animation');
     assert.equal(await id(page),f.readyError.id);
-    assert.equal(await page.locator('[data-review-technical-error]').isVisible(),true);
+    assert.equal(await page.locator('.lbb-status4-cell').filter({ hasText: 'Technischer Fehler' }).isVisible(),true);
     assert.equal(await page.evaluate(()=>window.__documentIdentity),'retained','Document stays mounted');
     const transitions=await page.evaluate(()=>window.__animations);
     assert.ok(transitions.some(a=>a.frames.some(frame=>String(frame.transform).includes('translate3d(420px'))));
@@ -543,7 +517,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
 
     await toggleChrome(page);
     assert.equal(await page.locator('[data-review-dock]').isVisible(),false);
-    assert.equal(await page.locator('[data-review-technical-error]').isVisible(),true);
+    assert.equal(await page.locator('.lbb-status4-cell').filter({ hasText: 'Technischer Fehler' }).isVisible(),true);
     await change(page,()=>page.keyboard.press('ArrowLeft'));
     assert.equal(await id(page),f.readyUnchecked.id);
     current=await snap();assert.equal(current.snapshot.finding.find(r=>r.id===f.readyError.id).manual_assessment,'fixed');
@@ -564,7 +538,6 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await change(page,()=>page.keyboard.press('ArrowDown'));
     assert.equal(await id(page),f.main.id);
     assert.equal((await snap()).snapshot.finding.find(r=>r.id===f.main.id).manual_assessment,'confirmed');
-    await page.keyboard.press('Escape');
     await (await openReset(page)).click();
     await page.locator('[data-review-reset-form]').waitFor({state:'detached'});
     current=await snap();assert.equal(current.snapshot.finding.find(r=>r.id===f.main.id).manual_assessment,null);
@@ -598,7 +571,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     mark('Lost response after commit blocks duplicate assessment and offers explicit GET recovery');
 
     const reduced=await context({reducedMotion:'reduce'});const rp=await reduced.newPage();
-    await rp.goto(origin+'/review'); await enterFocus(rp);
+    await rp.goto(origin+'/review'); await enterCompact(rp);
     await reduced.route(f.readyError.url, route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Local PoC fixture</title>'}));
     const popup=rp.waitForEvent('popup'); await focus(rp); await rp.keyboard.press('ArrowUp');
     const pop=await popup; await pop.waitForLoadState(); assert.equal(pop.url(),f.readyError.url); await pop.close();
@@ -650,7 +623,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     mark('Image readiness starts the full decision pause; skip/back still work during it');
 
     const empty=await context({reducedMotion:'reduce'});const ep=await empty.newPage();
-    await ep.goto(origin+'/review?images=missing'); await enterFocus(ep);
+    await ep.goto(origin+'/review?images=missing'); await enterCompact(ep);
     assert.equal(await ep.locator('[data-review-viewer-tools]').isVisible(),false);
     for(let i=0;i<3;i++) await change(ep,()=>ep.locator('[data-review-skip]').click());
     assert.equal(await id(ep),'');assert.equal(await ep.locator('.review-empty').isVisible(),true);

@@ -5,10 +5,13 @@
       "bottomBarHeightPx": 64
     },
     "review": {
-      "reviewImageHeightPx": 384,
-      "smallTextPercent": 59.32,
-      "bottomBarHeightPx": 46,
-      "reviewDockHeightPx": 148
+      "reviewImageHeightPx": 643.75,
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47,
+      "reviewDockHeightPx": 113,
+      "reviewPocAboveFold": 1,
+      "reviewKeysAboveFold": 5,
+      "reviewHostnameOccurrences": 1
     },
     "inventory": {
       "smallTextPercent": 84.15,
@@ -35,10 +38,13 @@
       "bottomBarHeightPx": 104
     },
     "review": {
-      "reviewImageHeightPx": 237.31,
-      "smallTextPercent": 82.35,
-      "bottomBarHeightPx": 104,
-      "reviewDockHeightPx": 214.5
+      "reviewImageHeightPx": 237.5,
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47,
+      "reviewDockHeightPx": 105,
+      "reviewPocAboveFold": 0,
+      "reviewKeysAboveFold": 5,
+      "reviewHostnameOccurrences": 1
     },
     "inventory": {
       "smallTextPercent": 89.31,

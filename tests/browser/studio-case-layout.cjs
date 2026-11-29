@@ -7,7 +7,7 @@ assert.ok(base&&output);const origin=new URL(base).origin;assert.ok(['web','loca
 (async()=>{
  await fs.mkdir(output,{recursive:true});const browser=await chromium.launch({headless:true});
  const api=await browser.newContext(),get=async()=>{const r=await api.request.get(base+'/__cribrum_badges_fixture');assert.equal(r.status(),200);return r.json()};
- const before=await get();assert.ok(before.isolated);assert.equal(before.runtime.sourceRoot,'/var/www/html');assert.ok(before.runtime.storageRoot.startsWith('/tmp/librebugbounty-cribrum-badges-layout-'));
+ const before=await get();assert.ok(before.isolated);assert.equal(before.runtime.sourceRoot,path.resolve(__dirname,'../..'));assert.ok(before.runtime.storageRoot.startsWith('/tmp/librebugbounty-cribrum-badges-layout-'));
  const result={runtime:before.runtime,captures:[],checks:[],errors:[],blocked:[]};
  try{
  for(const locale of ['de','en']){
@@ -28,7 +28,7 @@ assert.ok(base&&output);const origin=new URL(base).origin;assert.ok(['web','loca
    assert.equal(geometry.overflow,false,name+' horizontal overflow');assert.equal(geometry.broken,0,name+' broken image');assert.ok(geometry.imageDraw,name+' readable stored screenshot');
    if(name.startsWith('review')){
     assert.equal(await page.locator('.review-card > [data-report-summary],.review-card > .review-state-rail').count(),0,'Case details must not consume review image height');
-    assert.ok(geometry.stage.bottom<=geometry.dock.y+1,'Review image remains above decisions');
+    assert.ok(geometry.stage.right<=geometry.dock.x+1||geometry.stage.bottom<=geometry.dock.y+1,'Review image and decisions do not overlap');
     const minimum=size.width>=1400?(size.height>=1000?400:300):150;
     assert.ok(geometry.imageDraw.height>=minimum,`${name}/${size.width}: actual contained image ${geometry.imageDraw.height}px < ${minimum}px`);
     assert.equal(await page.locator('.review-source [data-report-summary]').count(),1,'Review findings remain accessible in inspector');
@@ -56,13 +56,13 @@ assert.ok(base&&output);const origin=new URL(base).origin;assert.ok(['web','loca
   }
   await capture('review-classified','/review?images=ready',{width:1920,height:1080});
   assert.equal(await p.locator('[data-studio-review]').getAttribute('data-current-id'),ids.mixed.id);
-  await p.locator('[data-review-open-details]').first().click();
+  await p.locator('[data-review-open-evidence]').first().click();
   const reviewProof=p.locator('[data-cribrum-code="sql_injection"] > .cribrum-proof-link');await reviewProof.focus();await p.keyboard.press('Enter');
   assert.ok(await p.locator(new URL(p.url()).hash).evaluate(e=>e.open&&!e.hidden));
-  await p.locator('[data-review-focus-toggle]').click();assert.equal(await p.locator('body').getAttribute('data-review-focus-mode'),'true');
+  await p.locator('[data-review-density-toggle]').click();assert.equal(await p.locator('body').getAttribute('data-review-density'),'compact');
   await p.locator('[data-review-menu] > summary').click();
-  await p.locator('[data-review-focus-toggle]').click();assert.equal(await p.locator('body').getAttribute('data-review-focus-mode'),'false');
-  result.checks.push(locale+' classified Review evidence and focus-mode roundtrip');
+  await p.locator('[data-review-density-toggle]').click();assert.equal(await p.locator('body').getAttribute('data-review-density'),'normal');
+  result.checks.push(locale+' classified Review evidence and Compact density roundtrip');
   await c.close();
   const nj=await browser.newContext({viewport:{width:1920,height:1080},deviceScaleFactor:1,javaScriptEnabled:false});await nj.addCookies([{name:'lbb_locale',value:locale,url:origin}]);
   await nj.route('**/*',r=>new URL(r.request().url()).origin===origin&&r.request().method()==='GET'?r.continue():r.abort());

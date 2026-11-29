@@ -22,3 +22,20 @@ Der Prototyp veranschaulicht die Gestaltung, nicht sämtliche fachlichen Abläuf
 Der erste begrenzte Patch ist umgesetzt: **A01 / 221-01** hält Review-Notice-Aktionen und den Entscheidungs-Countdown außerhalb der ausblendbaren Domain-Spalte sichtbar. Er liegt auf `feat/2.2.1` und ist in `feat/2.3.0` übernommen; eine 2.2.1-Veröffentlichung ist damit noch nicht erfolgt. Die übrigen Auditpunkte bleiben priorisierte Aufgaben.
 
 Prüfnachweise für diesen Patch: 20 reale DE/EN-Layoutkombinationen, sechs als solche gekennzeichnete geometrische Stresstests mit zusätzlichen Notice-Aktionen und die vorhandene Claim-Auswahl-Suite bestanden. `tests/browser/run_review_notice.py` führt die neue Regression mit eigener lokaler Fixture aus und ist in der CI registriert. Der Prototyp wurde separat in Dark/Light bei 1440, 960 und 390 Pixeln sowie auf Theme-, Fokus-, Formular- und Zustandswechsel geprüft.
+
+## Abnahme Review v2
+
+Review v2 übernimmt den MeowChan-Prüflauf mit großem Beleg, fester Fallspalte, Pfeilkreuz und Zifferntasten für die Befundauswahl. Die [Demo-Messwerte](../../tests/browser/ux-checks.baseline.json) halten Bildhöhe, Schriftgröße und sichtbare Aktionen für 1440 × 900 und 390 × 844 fest.
+
+Auf Basis `5cd851b` zeigten die isolierten Fixtures folgende bereits vorhandene Abweichungen.
+
+| Smoke | Befund auf der Basis |
+|---|---|
+| `studio-review-focus.cjs` | Der Selektor für den Seitenkopf erwartete ein direktes Kind der Shell. |
+| `studio-review.cjs` | Der erste Kartencheck erwartete den Marker im sichtbaren Text bei geschlossenem Inspector. |
+| `studio-review-comfort.cjs` | Der Datenbankvergleich nach der Tastaturprüfung meldete eine zusätzliche Bewertung. |
+| `studio-review-notices.cjs` | Der Bestandshinweis-Zähler las im geschlossenen Bereich 0 statt 9. |
+| Interaktiver Legacy-Ablauf in `run_review.py` | Der Test wartete bei aktiver Vorschau-Queue auf den `reviewed`-Parameter des normalen Speicherns. |
+| `studio-case-layout.cjs` | Die Fallseite überschritt die erwartete vertikale Startposition des Bilds. Die separate Prüfung der Review-Ansicht besteht. |
+
+Die ersten fünf Prüfungen bestehen mit Review v2. Die Fallseiten-Abweichung ist auch mit Review v2 reproduzierbar.
