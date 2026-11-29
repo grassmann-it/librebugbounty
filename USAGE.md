@@ -880,6 +880,31 @@ Changing the interface language does not translate or rewrite stored case
 data. Exported human-readable reports follow your selected language; technical
 identifiers in JSON remain unchanged.
 
+## Synthetic demo and UX measurements
+
+The demo contains 60 fictional cases on reserved example hosts, generated PNGs, retest histories with open and expired review windows, and sample contact and assessment records.
+
+From the checkout, create an isolated database and start the loopback server. The seed applies all migrations to a temporary SQLite file and publishes the finished database at the requested path. A nonempty database requires `--force-demo` and the seed's marker.
+
+```bash
+mkdir -p var/demo
+env -i PATH="$PATH" APP_ENV=demo APP_DEBUG=0 APP_SECRET=local-synthetic-demo DATABASE_URL=sqlite:///:memory: \
+  php -d extension=pdo_sqlite bin/console app:demo:seed --database=var/demo/lbb.sqlite
+scripts/demo-server.sh var/demo/lbb.sqlite 18765
+```
+
+The server uses an offline HTTP transport and stores its cache and sessions under `var/demo-runtime/`. A forced reseed creates a new artifact directory. Stop the server with Ctrl+C before removing old artifacts.
+
+In a second terminal, run the browser check with the Playwright worker dependencies.
+
+```bash
+node tests/browser/ux-checks.cjs http://127.0.0.1:18765
+```
+
+The check writes `var/ux-checks/results.json` and one viewport screenshot per route at 1440×900 and 390×844. It measures the displayed Review image, the share of rendered text elements below 12 CSS pixels, visible and fully visible Inventory rows before scrolling, and the heights of the bottom navigation and Review action dock. The JSON records threshold results and differences from `tests/browser/ux-checks.baseline.json`. HTTP and browser console errors fail the smoke. Measurements outside their thresholds are reported.
+
+To override thresholds, set `UX_CHECKS_THRESHOLDS` to the path of a JSON file visible to the Playwright container. For example, `{"1440x900":{"reviewImageMinPx":560},"390x844":{"inventoryRowsMin":2}}`. The available keys are `reviewImageMinPx`, `smallTextMaxPercent`, `inventoryRowsMin`, `bottomBarMaxPx` and `reviewDockMaxPx`. Add `--write-baseline` to the browser command to replace the checked-in measurements after a successful run.
+
 ## Troubleshooting
 
 **Screenshots stay queued.** Two independent headed capture lanes process

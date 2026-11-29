@@ -1,0 +1,16 @@
+services:
+  app.demo_http_client:
+    class: Symfony\Component\HttpClient\MockHttpClient
+    # An empty response queue turns every request into an offline transport error.
+    arguments: [[]]
+
+  http_client: '@app.demo_http_client'
+  app.security_txt_transport: '@app.demo_http_client'
+  app.security_txt_public_client: '@app.demo_http_client'
+  app.cribrum_probe_client: '@app.demo_http_client'
+
+  App\Cribrum\CribrumClassifier:
+    arguments:
+      $privateDirectory: ''
+      $candidateDirectory: '%kernel.project_dir%/resources/cribrum/candidates'
+      $candidateMode: 'active'

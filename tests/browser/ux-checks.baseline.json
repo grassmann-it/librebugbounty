@@ -1,0 +1,62 @@
+{
+  "1440x900": {
+    "intake": {
+      "smallTextPercent": 52.17,
+      "bottomBarHeightPx": 64
+    },
+    "review": {
+      "reviewImageHeightPx": 384,
+      "smallTextPercent": 59.32,
+      "bottomBarHeightPx": 46,
+      "reviewDockHeightPx": 148
+    },
+    "inventory": {
+      "smallTextPercent": 84.15,
+      "inventoryRowsAboveFold": 1,
+      "inventoryRowsFullyAboveFold": 0,
+      "bottomBarHeightPx": 64
+    },
+    "detail": {
+      "smallTextPercent": 44.26,
+      "bottomBarHeightPx": 64
+    },
+    "status": {
+      "smallTextPercent": 57.89,
+      "bottomBarHeightPx": 64
+    },
+    "settings": {
+      "smallTextPercent": 40,
+      "bottomBarHeightPx": 64
+    }
+  },
+  "390x844": {
+    "intake": {
+      "smallTextPercent": 65.91,
+      "bottomBarHeightPx": 104
+    },
+    "review": {
+      "reviewImageHeightPx": 237.31,
+      "smallTextPercent": 82.35,
+      "bottomBarHeightPx": 104,
+      "reviewDockHeightPx": 214.5
+    },
+    "inventory": {
+      "smallTextPercent": 89.31,
+      "inventoryRowsAboveFold": 1,
+      "inventoryRowsFullyAboveFold": 0,
+      "bottomBarHeightPx": 104
+    },
+    "detail": {
+      "smallTextPercent": 49.73,
+      "bottomBarHeightPx": 104
+    },
+    "status": {
+      "smallTextPercent": 65.41,
+      "bottomBarHeightPx": 104
+    },
+    "settings": {
+      "smallTextPercent": 46.67,
+      "bottomBarHeightPx": 104
+    }
+  }
+}
