@@ -23,6 +23,6 @@ final class Version20261125232005 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE finding DROP COLUMN fixed_review_due_at');
+        $this->throwIrreversibleMigrationException('Retest review deadlines must be retained. Restore a backup from before the upgrade.');
     }
 }
