@@ -23,7 +23,7 @@
 .review-filter-panel > summary:hover { color: var(--studio-blue); }
 .review-filters { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(170px, 1fr) auto; align-items: end; gap: 10px 14px; padding: 12px 17px 13px; border-top: 1px solid #343c48; }
 .review-filters label { display: flex; flex-direction: column; gap: 6px; color: #acb9c9; font-size: 10px; }
-[data-studio-review] select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 28px 8px 10px; border: 1px solid #465263; border-radius: 4px; background: #151a20; color: #dce6f2; font: inherit; font-size: 11px; text-overflow: ellipsis; }
+[data-studio-review] select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 28px 8px 10px; border: 1px solid var(--c-control); border-radius: 4px; background: #151a20; color: #dce6f2; font: inherit; font-size: 11px; text-overflow: ellipsis; }
 .review-filter-note { grid-column: 1 / -1; margin: 1px 0 0; color: var(--studio-muted); font-size: 10px; }
 .review-button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 39px; padding: 8px 14px; border: 1px solid #4a5769; border-radius: 5px; background: #283241; color: #dce6f4; cursor: pointer; font-size: 12px !important; font-weight: 550; line-height: 1.4; }
 .review-button:hover { border-color: #8096b6; background: #334155; }
@@ -33,7 +33,7 @@
 .review-text-link:hover { color: var(--studio-blue) !important; }
 .review-feedback { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0 0; padding: 12px 15px; border: 1px solid #3c5b4b; border-radius: 5px; background: #1d2b24; color: var(--studio-green); font-size: 12px; overflow-wrap: anywhere; }
 .review-feedback a { color: #b9dacb; text-decoration: underline !important; text-underline-offset: 3px; font-size: 11px; }
-.review-feedback[data-tone="error"] { border-color: #74505a; background: #30242a; color: var(--studio-red); }
+.review-feedback[data-tone="error"] { border-color: #74505a; background: var(--c-err-surface); color: var(--studio-red); }
 .review-round { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin: 19px 0 10px; color: var(--studio-muted); font-size: 11px; }
 .review-round p { margin: 0; }
 .review-round strong { color: #d8e2ef; font-weight: 550; font-variant-numeric: tabular-nums; }
@@ -49,7 +49,7 @@
 .review-case-heading > a { flex-shrink: 0; }
 .review-notice { padding: 18px 24px; border-bottom: 1px solid #695a3d; background: #302c22; color: #d5c9ab; }
 .review-notice-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; }
-.review-notice-heading h3 { margin: 5px 0 0; color: #ebdab5; font-size: 15px; font-weight: 550; }
+.review-notice-heading h3 { margin: 5px 0 0; color: var(--studio-amber); font-size: 15px; font-weight: 550; }
 .review-notice-heading .studio-eyebrow { color: #baa981; font-size: 9px; }
 .review-notice > p { margin: 10px 0 0; font-size: 11px; line-height: 1.7; }
 .review-notice-observations { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; margin: 14px 0; padding: 0; list-style: none; }
@@ -68,7 +68,7 @@
 .review-capture-state > span:last-of-type { color: var(--studio-muted); font-size: 10px; }
 .review-capture-state > p { flex-basis: 100%; margin: 2px 0 0; color: #adbaca; font-size: 11px; overflow-wrap: anywhere; }
 .review-capture-state[data-tone="error"] { border-color: #61474e; background: #2a2228; }
-.review-capture-state[data-tone="error"] > p { color: #d6aeb9; }
+.review-capture-state[data-tone="error"] > p { color: var(--studio-red); }
 .review-capture-state > .review-challenge { color: var(--studio-amber); }
 .review-shot-picker { display: flex; gap: 7px; max-width: 100%; margin: 0 0 11px; padding: 1px 1px 6px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #48525f transparent; }
 .review-shot-picker a { display: flex; flex: 0 0 auto; flex-direction: column; gap: 3px; min-width: 144px; padding: 8px 10px; border: 1px solid #3b4756; border-radius: 4px; background: #202935; font-size: 11px; }
@@ -112,7 +112,7 @@
 .review-observation-value[data-result="unchecked"] { color: #bdc9dd; }
 .review-muted { margin: 5px 0 0; color: #99a7bb; font-size: 10px; overflow-wrap: anywhere; }
 .review-observation-note { margin: 10px 0 0; color: #b0a792; font-size: 10px; line-height: 1.6; }
-.review-observation-error { margin: 10px 0 0; padding-left: 9px; border-left: 2px solid #b47784; color: #e0b7c2; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.review-observation-error { margin: 10px 0 0; padding-left: 9px; border-left: 2px solid #b47784; color: var(--studio-red); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
 .review-manual-state { padding: 16px 0 13px; margin-top: 5px; border-bottom: 1px solid #37414e; }
 .review-manual-state > p:not(.review-muted, .review-history) { margin: 4px 0 0; color: #c9d4e3; font-size: 11px; }
 .review-history { margin: 9px 0 0; padding-left: 9px; border-left: 2px solid #8c774a; color: #c6b487; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -130,12 +130,12 @@
 .review-claims legend { padding: 0 4px; color: #d4e2f5; font-size: 11px; font-weight: 600; }
 .review-claim-counter { margin-left: 5px; color: #aec4da; font-size: 10px; font-weight: 400; white-space: nowrap; }
 .review-claim-list { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 4px; max-height: 81px; overflow: auto; scrollbar-width: thin; }
-.review-claim-badge { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 25px; padding: 2px 6px; border: 1px solid #657386; border-radius: 5px; background: #263243; color: #d7e4f4; font-size: 11px; line-height: 1.25; cursor: pointer; }
+.review-claim-badge { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 25px; padding: 2px 6px; border: 1px solid var(--c-control); border-radius: 5px; background: #263243; color: #d7e4f4; font-size: 11px; line-height: 1.25; cursor: pointer; }
 .review-claim-badge:has(input:checked) { border-color: #8aaed1; background: #29405a; }
 .review-claim-badge[data-review-claim-state="suspected"] { border-color: #a8894f; background: #3d321f; }
-.review-claim-badge[data-review-claim-state="suspected"]:has(input:checked) { border-color: #e2b75d; background: #523f21; }
-.review-claim-badge[data-review-claim-state="suspected"] small { color: #f6d391; }
-.review-claim-badge[data-review-claim-state="confirmed"]:has(input:checked) { border-color: #81b79c; background: #254737; color: #e4f9eb; }
+.review-claim-badge[data-review-claim-state="suspected"]:has(input:checked) { border-color: var(--studio-amber); background: #523f21; }
+.review-claim-badge[data-review-claim-state="suspected"] small { color: var(--studio-amber); }
+.review-claim-badge[data-review-claim-state="confirmed"]:has(input:checked) { border-color: #81b79c; background: #254737; color: var(--studio-green); }
 .review-claim-badge:focus-within { outline: 2px solid #b2d1ff; outline-offset: 1px; }
 .review-claim-badge[data-review-claim-historical] { opacity: .68; cursor: not-allowed; }
 .review-claim-badge[data-review-claim-proof] { border-color: #809fb5; background: #284050; cursor: default; }
@@ -155,7 +155,7 @@
 .review-actions .review-button { min-height: 46px; font-size: 13px !important; }
 .review-button-fixed { background: #2b415a; border-color: #6e95c4; color: #d1e5ff; }
 .review-button-fixed:hover { background: #355574; border-color: #93b9e8; }
-.review-button-primary { border-color: #87c9ac; background: #88d2ae; color: #122d20 !important; box-shadow: 0 3px 15px #83d4ac10; }
+.review-button-primary { border-color: #87c9ac; background: #88d2ae; color: #122d20 !important; box-shadow: 0 3px 15px color-mix(in srgb, var(--studio-green) 6.25%, transparent); }
 .review-button-primary:hover { border-color: #a0e2c3; background: #a0e0c1; }
 .review-decision-hint { margin: 10px 0 0; color: #92a3bc; font-size: 10px; text-align: center; }
 .review-discard { margin-top: 18px; padding-top: 11px; border-top: 1px solid #394355; }

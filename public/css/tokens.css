@@ -1,0 +1,20 @@
+:root {
+  --c-bg: #121416;
+  --c-panel: #1b1e22;
+  --c-raised: #24282d;
+  /* Existing decorative dividers and card edges. */
+  --c-line: #343a42;
+  --c-card-edge: #363b40;
+  --c-text: #eef1f4;
+  --c-muted: #a4adb8;
+  --c-accent: #6aa7ff;
+
+  /* oChan dark palette, 2026-11-13. Control edges and status foregrounds. */
+  --c-control: #7d8793;
+  --c-ok: #a7efcb;
+  --c-ok-surface: #20382d;
+  --c-warn: #e8be72;
+  --c-warn-surface: #352c1d;
+  --c-err: #df857c;
+  --c-err-surface: #3c2428;
+}

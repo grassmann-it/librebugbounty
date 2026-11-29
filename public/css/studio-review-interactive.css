@@ -60,7 +60,7 @@
 .interactive-controls form { margin: 0; display: inline-flex; }
 .interactive-controls .interactive-text-form { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; flex: 1 1 360px; min-width: 0; }
 .interactive-text-form label { color: var(--studio-muted); font-size: 13px; }
-.interactive-text-form input { min-width: 0; width: 120px; flex: 1; padding: 7px; border: 1px solid var(--studio-line); border-radius: 5px; background: var(--studio-panel); color: var(--studio-text); }
+.interactive-text-form input { min-width: 0; width: 120px; flex: 1; padding: 7px; border: 1px solid var(--c-control); border-radius: 5px; background: var(--studio-panel); color: var(--studio-text); }
 .interactive-text-form small { flex-basis: 100%; }
 
 .interactive-actions { display: grid; grid-template-columns: minmax(0, 2fr) auto; gap: 12px; align-items: start; }
@@ -90,10 +90,10 @@
   width: 100%;
   min-width: 0;
   padding: 18px;
-  border: 1px solid var(--studio-line, #343a42);
+  border: 1px solid var(--studio-line);
   border-radius: 12px;
-  background: var(--studio-panel, #1b1e22);
-  color: var(--studio-text, #eef1f4);
+  background: var(--studio-panel);
+  color: var(--studio-text);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -102,54 +102,54 @@
 .novnc-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px 20px; }
 .novnc-heading strong { font-size: 19px; }
 .novnc-panel p { margin: 0; overflow-wrap: anywhere; }
-.novnc-heading p, .novnc-description, .novnc-expiry, .novnc-connection { font-size: 13px; color: var(--studio-muted, #a4adb8); }
-.novnc-badge { padding: 5px 9px; border: 1px solid var(--studio-line, #343a42); border-radius: 6px; max-width: 100%; font-size: 13px; }
-.novnc-panel[data-state="own_active"] .novnc-badge { border-color: var(--studio-green, #83d4ac); color: var(--studio-green, #83d4ac); }
+.novnc-heading p, .novnc-description, .novnc-expiry, .novnc-connection { font-size: 13px; color: var(--studio-muted); }
+.novnc-badge { padding: 5px 9px; border: 1px solid var(--studio-line); border-radius: 6px; max-width: 100%; font-size: 13px; }
+.novnc-panel[data-state="own_active"] .novnc-badge { border-color: var(--studio-green); color: var(--studio-green); }
 .novnc-panel[data-state="busy"] .novnc-badge,
-.novnc-panel[data-capture-locked="true"] .novnc-badge { border-color: var(--studio-amber, #e8bf78); color: var(--studio-amber, #e8bf78); }
+.novnc-panel[data-capture-locked="true"] .novnc-badge { border-color: var(--studio-amber); color: var(--studio-amber); }
 .novnc-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.novnc-panel button { padding: 9px 13px; min-height: 42px; max-width: 100%; border: 1px solid #546176; border-radius: 6px; background: #283241; color: #eef1f4; cursor: pointer; font: inherit; }
+.novnc-panel button { padding: 9px 13px; min-height: 42px; max-width: 100%; border: 1px solid #546176; border-radius: 6px; background: #283241; color: var(--studio-text); cursor: pointer; font: inherit; }
 .novnc-panel button:hover { background: #334155; border-color: #8096b6; }
 .novnc-panel button:disabled { opacity: .5; cursor: default; }
 .novnc-panel button.novnc-primary { background: #88d2ae; color: #122d20; border-color: #87c9ac; font-weight: 600; }
 .novnc-panel button.novnc-primary:hover { background: #a0e0c1; }
 .novnc-expiry { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
-.novnc-viewport { position: relative; min-height: 260px; height: clamp(280px, 52vh, 800px); width: 100%; overflow: hidden; background: #090c10; border: 1px solid var(--studio-line, #343a42); border-radius: 8px; }
-.novnc-placeholder { min-height: 100%; padding: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: var(--studio-muted, #a4adb8); }
-.novnc-placeholder strong { color: var(--studio-text, #eef1f4); font-size: 18px; }
-.novnc-placeholder-icon { font-size: 40px; color: var(--studio-blue, #6aa7ff); }
+.novnc-viewport { position: relative; min-height: 260px; height: clamp(280px, 52vh, 800px); width: 100%; overflow: hidden; background: #090c10; border: 1px solid var(--studio-line); border-radius: 8px; }
+.novnc-placeholder { min-height: 100%; padding: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: var(--studio-muted); }
+.novnc-placeholder strong { color: var(--studio-text); font-size: 18px; }
+.novnc-placeholder-icon { font-size: 40px; color: var(--studio-blue); }
 .novnc-placeholder p { max-width: 52ch; }
 .novnc-screen { position: absolute; inset: 0; width: 100%; height: 100%; }
 .novnc-screen canvas { outline-offset: -3px; }
 .novnc-last-frame { margin: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .novnc-last-frame canvas { min-height: 0; max-height: calc(100% - 48px); max-width: 100%; object-fit: contain; }
-.novnc-last-frame figcaption { padding: 8px; font-size: 12px; color: var(--studio-amber, #e8bf78); text-align: center; }
-.novnc-notice, .novnc-confirm, .novnc-dialog { padding: 12px; border: 1px solid var(--studio-amber, #e8bf78); border-radius: 6px; background: #30291e; }
+.novnc-last-frame figcaption { padding: 8px; font-size: 12px; color: var(--studio-amber); text-align: center; }
+.novnc-notice, .novnc-confirm, .novnc-dialog { padding: 12px; border: 1px solid var(--studio-amber); border-radius: 6px; background: #30291e; }
 .novnc-confirm p { margin-bottom: 10px; }
 .novnc-confirm button + button { margin-inline-start: 8px; }
-.novnc-poc { min-width: 0; margin: 0 0 12px; padding: 12px; border: 1px solid var(--studio-line, #54504a); border-radius: 6px; }
+.novnc-poc { min-width: 0; margin: 0 0 12px; padding: 12px; border: 1px solid var(--studio-line); border-radius: 6px; }
 .novnc-poc legend { font-weight: 600; padding: 0 4px; }
 .novnc-poc p { font-size: 13px; }
 .novnc-poc-choices { display: grid; gap: 8px; margin-bottom: 10px; }
-.novnc-poc-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid #6b655b; border-radius: 5px; cursor: pointer; }
-.novnc-poc-choice:has(input:checked) { border-color: var(--studio-green, #83d4ac); }
+.novnc-poc-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--c-control); border-radius: 5px; cursor: pointer; }
+.novnc-poc-choice:has(input:checked) { border-color: var(--studio-green); }
 .novnc-poc-choice:has(input:disabled) { opacity: .65; cursor: default; }
 .novnc-poc-choice > input { flex: 0 0 auto; margin-top: 4px; }
 .novnc-poc-choice > span { display: grid; gap: 4px; min-width: 0; }
 .novnc-poc-choice code { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; }
-.novnc-poc-choice small { color: var(--studio-muted, #bac2cc); font-size: 12px; }
+.novnc-poc-choice small { color: var(--studio-muted); font-size: 12px; }
 .novnc-poc-manual-label { display: grid; gap: 5px; font-size: 13px; }
-.novnc-poc-manual-label input { width: 100%; min-width: 0; padding: 9px; border: 1px solid #8096b6; border-radius: 5px; background: #11161d; color: #eef1f4; font: inherit; }
+.novnc-poc-manual-label input { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--c-control); border-radius: 5px; background: #11161d; color: var(--studio-text); font: inherit; }
 .novnc-poc-manual-label input:disabled { opacity: .5; }
-.novnc-poc [data-novnc-poc-error] { color: var(--studio-amber, #e8bf78); }
+.novnc-poc [data-novnc-poc-error] { color: var(--studio-amber); }
 .novnc-poc [data-novnc-poc-error]:empty { display: none; }
 .novnc-dialog p { font-size: 13px; white-space: pre-wrap; }
-.novnc-capture { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--studio-line, #343a42); border-radius: 8px; }
+.novnc-capture { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--studio-line); border-radius: 8px; }
 .novnc-capture p { font-size: 13px; }
 .novnc-capture-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.novnc-panel[data-dialog-capture-state="captured"] .novnc-capture { border-color: var(--studio-green, #83d4ac); }
+.novnc-panel[data-dialog-capture-state="captured"] .novnc-capture { border-color: var(--studio-green); }
 .novnc-panel[data-dialog-capture-state="failed"] .novnc-capture,
-.novnc-panel[data-dialog-capture-state="exhausted"] .novnc-capture { border-color: var(--studio-amber, #e8bf78); background: #30291e; }
+.novnc-panel[data-dialog-capture-state="exhausted"] .novnc-capture { border-color: var(--studio-amber); background: #30291e; }
 .novnc-shell { width: min(1800px, 100%); margin: 0 auto; }
 .novnc-shell .novnc-viewport { height: clamp(280px, 64vh, 1000px); }
 /* Fullscreen keeps local controls reachable; the remote framebuffer takes the

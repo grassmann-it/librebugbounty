@@ -2,7 +2,7 @@
 .studio-error-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 14px 0; }
 .studio-error-filters label { min-width: 0; color: var(--studio-muted); font-size: 12px; }
 .studio-error-filters label:first-of-type { flex: 1 1 230px; }
-.studio-error-filters input, .studio-error-filters select { display: block; margin-top: 6px; width: 100%; padding: 9px; border: 1px solid #465163; border-radius: 4px; background: #13171c; color: #dce6f2; font-size: 12px; }
+.studio-error-filters input, .studio-error-filters select { display: block; margin-top: 6px; width: 100%; padding: 9px; border: 1px solid var(--c-control); border-radius: 4px; background: #13171c; color: #dce6f2; font-size: 12px; }
 .studio-error-results { padding: 16px 30px; }
 .studio-error-group { margin: 12px 0; padding: 0 14px; border: 1px solid #3b4450; border-radius: 8px; background: #1c2128; }
 .studio-error-group > summary { padding: 12px 0; font-size: 14px; font-weight: 600; }

@@ -4,7 +4,7 @@
 .studio-utility-nav .studio-utility-link { position: relative; inset: auto; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 8px; color: #9fa9b7; }
 .studio-utility-link:hover { background: #272e37; color: #e3eaf4; }
 .studio-utility-link:focus-visible { outline: 2px solid #86b7ff; outline-offset: 2px; }
-.studio-utility-warning { position: absolute; top: 7px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #e9b562; }
+.studio-utility-warning { position: absolute; top: 7px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--studio-amber); }
 .studio-utility-dialog {
   --settings-panel: #1b1f24; --settings-border: #353c45;
   width: min(760px, calc(100vw - 40px)); max-height: calc(100dvh - 64px);
@@ -65,7 +65,7 @@
 .studio-about-updates p { margin: 8px 0 0; color: #b2bece; font-size: 12px; line-height: 1.6; }
 .studio-about-updates .studio-about-update-meta { color: #8f9eaf; font-size: 11px; }
 .studio-about-updates a { color: #a9cbff; text-decoration: underline; text-underline-offset: 3px; }
-.studio-about-updates .studio-about-update-available { color: #bce6ce; font-weight: 600; }
+.studio-about-updates .studio-about-update-available { color: var(--studio-green); font-weight: 600; }
 .studio-about-update-instructions { margin-top: 10px; }
 .studio-about-update-instructions summary { padding-block: 6px; color: #bdd6f7; font-size: 12px; cursor: pointer; }
 .studio-about-update-instructions pre { max-width: 100%; overflow-x: auto; margin: 10px 0 0; padding: 12px; border: 1px solid #353f4c; border-radius: 6px; background: #12171d; font-size: 12px; }
@@ -108,8 +108,8 @@
 /* Status separates service signals, current work, case errors and job history. */
 .studio-utility-dialog:has([data-utility-content="status"]) { width: min(1100px, calc(100vw - 40px)); }
 .studio-health-overview { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
-.studio-health-overview-icon { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border: 1px solid #426859; border-radius: 12px; color: #8addb7; background: #20372d; font-size: 24px; }
-.studio-health-overview[data-service-warning="true"] .studio-health-overview-icon { color: #f0c682; background: #372d20; border-color: #776044; }
+.studio-health-overview-icon { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border: 1px solid #426859; border-radius: 12px; color: var(--studio-green); background: var(--c-ok-surface); font-size: 24px; }
+.studio-health-overview[data-service-warning="true"] .studio-health-overview-icon { color: var(--studio-amber); background: var(--c-warn-surface); border-color: #776044; }
 .studio-health-overview strong { font-size: 17px; font-weight: 600; }
 .studio-health-overview p { margin: 5px 0 0; color: #a7b3c2; font-size: 12px; line-height: 1.5; }
 .studio-settings-health .studio-settings-health-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 24px; }
@@ -117,15 +117,15 @@
 .studio-settings-health-card > header { flex-wrap: wrap; }
 .studio-settings-health-card > header h3 { font-size: 16px; }
 .studio-health-group-state { margin-left: auto; padding: 4px 7px; border-radius: 4px; font-size: 10px; color: #b7c3d1; background: #2b323d; }
-.studio-health-group-state[data-state="ok"] { background: #22392f; color: #9bdcbc; }
-.studio-health-group-state[data-state="degraded"] { background: #3b3021; color: #f1cb8f; }
-.studio-health-group-state[data-state="stale"] { background: #3e282c; color: #ffa4ac; }
+.studio-health-group-state[data-state="ok"] { background: var(--c-ok-surface); color: var(--studio-green); }
+.studio-health-group-state[data-state="degraded"] { background: var(--c-warn-surface); color: var(--studio-amber); }
+.studio-health-group-state[data-state="stale"] { background: var(--c-err-surface); color: var(--studio-red); }
 .studio-health-readiness { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .studio-health-readiness p { min-height: 36px; font-size: 12px; font-weight: 500; }
 .studio-health-readiness meter { --health-fill: #91a0b5; display: block; width: 100%; height: 7px; margin-top: 6px; appearance: none; border: 0; border-radius: 3px; background: #343e4b; overflow: hidden; }
-.studio-health-readiness meter[data-state="ok"] { --health-fill: #86d5ae; }
-.studio-health-readiness meter[data-state="degraded"] { --health-fill: #e5b663; }
-.studio-health-readiness meter[data-state="stale"] { --health-fill: #ed929a; }
+.studio-health-readiness meter[data-state="ok"] { --health-fill: var(--studio-green); }
+.studio-health-readiness meter[data-state="degraded"] { --health-fill: var(--studio-amber); }
+.studio-health-readiness meter[data-state="stale"] { --health-fill: var(--studio-red); }
 .studio-health-readiness meter::-webkit-meter-bar { height: 7px; border: 0; border-radius: 3px; background: #343e4b; }
 .studio-health-readiness meter::-webkit-meter-optimum-value,
 .studio-health-readiness meter::-webkit-meter-suboptimum-value,
@@ -145,7 +145,7 @@
 .studio-health-current-errors dt span { display: block; margin-top: 4px; color: #aeb7c4; font-size: 10px; }
 .studio-settings-health-card .studio-health-current-errors dd { font-size: 24px; font-variant-numeric: tabular-nums; }
 .studio-health-current-errors a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: #bfd6f6; text-decoration: underline; text-underline-offset: 4px; }
-.studio-health-current-errors[data-has-errors="true"] a { color: #f2cd95; }
+.studio-health-current-errors[data-has-errors="true"] a { color: var(--studio-amber); }
 .studio-health-context { min-width: 0; }
 .studio-health-context dd { font-variant-numeric: tabular-nums; }
 .studio-health-fleet { border-top: 1px solid #36414e; padding-top: 16px; }
@@ -157,7 +157,7 @@
 .studio-health-worker-identity strong { color: #d4deeb; font: 600 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .studio-health-worker-identity .studio-health-worker-seen { color: #9dabbc; font-size: 10px; line-height: 1.5; }
 .studio-health-worker-signals { font-size: 10px; line-height: 1.4; }
-.studio-health-worker-signals [data-state="ok"] { color: #96d8b9; }
+.studio-health-worker-signals [data-state="ok"] { color: var(--studio-green); }
 .studio-health-worker-signals [data-state="unknown"] { color: #b4bfce; }
 .studio-health-worker-signals > span > span { display: inline-block; width: 12px; font-weight: 700; }
 .studio-health-explainer { margin-top: 20px; color: #a7b3c2; font-size: 11px; line-height: 1.6; }

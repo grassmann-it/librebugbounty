@@ -12,7 +12,7 @@
 .rule-review-card { min-width: 0; padding: 21px 24px; background: #1b222c; border: 1px solid #455165; border-radius: 8px; }
 .rule-review-card h2 { margin: 7px 0 10px; font-size: 15px; overflow-wrap: anywhere; }
 .rule-review-claim { font-size: 12px; color: #d7e6fc; }
-.rule-review-status { flex-shrink: 0; padding: 5px 9px; border: 1px solid #81734b; border-radius: 20px; color: #eddbab; font-size: 11px; }
+.rule-review-status { flex-shrink: 0; padding: 5px 9px; border: 1px solid #81734b; border-radius: 20px; color: var(--studio-amber); font-size: 11px; }
 .rule-review-case { display: block; font-size: 12px; overflow-wrap: anywhere; }
 .rule-review-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; font-size: 11px; }
 .rule-review-card dt { margin-bottom: 4px; color: #adbbcf; }
@@ -20,13 +20,13 @@
 .rule-review-evidence { display: inline-block; margin: 6px 0 12px; font-size: 12px; }
 .rule-review-card form { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #404c60; }
 .rule-review-card label { font-size: 12px; color: #d1dced; }
-.rule-review-card textarea { width: 100%; padding: 9px; resize: vertical; border: 1px solid #586980; border-radius: 5px; background: #141b25; color: #e5edfa; font: inherit; font-size: 13px; }
+.rule-review-card textarea { width: 100%; padding: 9px; resize: vertical; border: 1px solid var(--c-control); border-radius: 5px; background: #141b25; color: #e5edfa; font: inherit; font-size: 13px; }
 .rule-review-card button { justify-self: start; padding: 9px 14px; border: 1px solid #6b86ac; border-radius: 5px; background: #304564; color: #f2f6fd; font: inherit; font-size: 12px; cursor: pointer; }
 .rule-review-main :is(a, button, textarea):focus-visible { outline: 3px solid #9dc6ff; outline-offset: 3px; }
 .rule-review-note { color: #d1dced; overflow-wrap: anywhere; }
 .rule-review-pagination { display: flex; gap: 20px; justify-content: center; margin-top: 25px; font-size: 12px; }
 .rule-review-empty { padding: 35px 20px; border: 1px dashed #58677c; border-radius: 7px; color: #d0dced; text-align: center; }
-.rule-review-error { padding: 12px; background: #3c2831; border: 1px solid #aa687d; color: #ffd8e3; }
+.rule-review-error { padding: 12px; background: var(--c-err-surface); border: 1px solid #aa687d; color: var(--studio-red); }
 @media (max-width: 600px) {
   .rule-review-main { padding: 20px 14px 30px; }
   .rule-review-heading, .rule-review-card > header { align-items: start; flex-direction: column; gap: 6px; }

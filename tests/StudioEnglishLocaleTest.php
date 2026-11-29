@@ -50,6 +50,11 @@ final class StudioEnglishLocaleTest extends DatabaseTestCase
             self::assertStringContainsString('text/html', (string) $response->headers->get('Content-Type'), $path);
             $xpath = $this->xpath($response->getContent());
             self::assertSame(
+                '/css/tokens.css?v='.substr(hash_file('sha256', dirname(__DIR__).'/public/css/tokens.css'), 0, 16),
+                $xpath->evaluate('string((/html/head/link[@rel="stylesheet"])[1]/@href)'),
+                $path,
+            );
+            self::assertSame(
                 '/css/studio.css?v='.substr(hash_file('sha256', dirname(__DIR__).'/public/css/studio.css'), 0, 16),
                 $xpath->evaluate('string(//link[@rel="stylesheet" and starts-with(@href, "/css/studio.css")]/@href)'),
                 $path,

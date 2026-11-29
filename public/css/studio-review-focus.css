@@ -2,7 +2,7 @@
 .review-queue-panel > summary, .review-navigation > summary { cursor: pointer; }
 .review-navigation > summary, .review-alerts { display: none; }
 [data-studio-review]:not([data-review-focus-mode="true"]) .review-alerts:has(.review-alert-chip:not([hidden])) { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 5px; }
-[data-studio-review] .review-alert-chip { padding: 4px 8px; border: 1px solid #695a3d; border-radius: 5px; background: #302c22; color: #ebdab5; font: inherit; font-size: 10px; }
+[data-studio-review] .review-alert-chip { padding: 4px 8px; border: 1px solid #695a3d; border-radius: 5px; background: #302c22; color: var(--studio-amber); font: inherit; font-size: 10px; }
 button.review-alert-chip { cursor: pointer; }
 /* The queue stays a native disclosure in both layouts, including without JS. */
 .review-overview { position: relative; z-index: 5; }
@@ -151,7 +151,7 @@ button.review-alert-chip { cursor: pointer; }
 
 /* Critical notices remain visible even with the interface hidden. */
 [data-review-focus-mode="true"] .review-alerts { position: absolute; z-index: 9; top: 12px; left: 50%; transform: translateX(-50%); max-width: min(460px, calc(100% - 860px)); display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
-[data-review-focus-mode="true"] .review-alert-chip { max-width: 100%; padding: 6px 9px; border: 1px solid #a48754; border-radius: 8px; background: #28251aef; color: #efd09c; font-size: 11px; cursor: pointer; }
+[data-review-focus-mode="true"] .review-alert-chip { max-width: 100%; padding: 6px 9px; border: 1px solid #a48754; border-radius: 8px; background: #28251aef; color: var(--studio-amber); font-size: 11px; cursor: pointer; }
 [data-review-focus-mode="true"] .review-feedback,
 [data-review-focus-mode="true"] .review-network-status { position: absolute; z-index: 11; left: 50%; top: 74px; transform: translateX(-50%); max-width: min(520px, calc(100% - 24px)); width: max-content; box-shadow: 0 4px 24px #0006; font-size: 12px; }
 [data-review-focus-mode="true"] .review-feedback[data-tone="success"] { top: auto; bottom: 140px; }

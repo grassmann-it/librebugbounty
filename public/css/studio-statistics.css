@@ -28,7 +28,7 @@
 .stat-icon-button[aria-disabled="true"] { opacity: .35; }
 .stat-filter-row { display: flex; flex-wrap: wrap; align-items: end; gap: 11px; }
 .stat-filter-row label, .stat-custom label { display: grid; gap: 5px; min-width: 0; color: #a5b3c7; font-size: 10px; }
-.stat-filter-row select, .stat-custom input { min-width: 0; height: 36px; padding: 5px 10px; border: 1px solid #3e4a5a; border-radius: 5px; background: #1b222c; color: #dbe6f5; font: inherit; font-size: 11px; }
+.stat-filter-row select, .stat-custom input { min-width: 0; height: 36px; padding: 5px 10px; border: 1px solid var(--c-control); border-radius: 5px; background: #1b222c; color: #dbe6f5; font: inherit; font-size: 11px; }
 .stat-filter-row select { width: 155px; }
 .stat-button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 7px 13px; border: 1px solid #435671; border-radius: 5px; background: #26354a; color: #d3e3fa; cursor: pointer; font-size: 11px; font-weight: 550; }
 .stat-button:hover { border-color: #7390ba; background: #304561; }

@@ -2,7 +2,7 @@
 .studio-shortcut-editor summary { cursor: pointer; font-weight: 600; }
 .studio-shortcut-row { margin-top: 12px; }
 .studio-shortcut-row > div { display: flex; gap: 8px; }
-.studio-shortcut-row button, [data-shortcut-reset] { padding: 6px 12px; border: 1px solid #495260; border-radius: 5px; background: #252e39; color: inherit; }
+.studio-shortcut-row button, [data-shortcut-reset] { padding: 6px 12px; border: 1px solid var(--c-control); border-radius: 5px; background: #252e39; color: inherit; }
 .studio-shortcut-row input { flex: 1; }
 .studio-settings-form .studio-paste-setting { display: flex; align-items: center; gap: 8px; }
 .studio-settings-form .studio-paste-setting input { width: 18px; height: 18px; flex: none; }
