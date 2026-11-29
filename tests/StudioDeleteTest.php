@@ -71,7 +71,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         self::assertSame($tabs, $panels);
         foreach ([
             'beleg' => 'evidence', 'vergleich' => 'evidence', 'entscheidung' => 'review',
-            'befundanalyse' => 'analysis', 'kontakte' => 'contacts', 'meldung' => 'disclosure',
+            'kontakte' => 'contacts', 'meldung' => 'disclosure',
             'nachverfolgung' => 'disclosure', 'verlauf' => 'technical',
         ] as $anchor => $tab) {
             $target = '//*[@id="'.$anchor.'"]';

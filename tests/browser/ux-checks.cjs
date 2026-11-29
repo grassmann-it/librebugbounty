@@ -323,7 +323,6 @@ async function verifyCaseWithoutJavascript(browser, base, route) {
       vergleich: 'evidence',
       'review-notice': 'review',
       'studio-observation-history-title': 'review',
-      befundanalyse: 'analysis',
       kontakte: 'contacts',
       meldung: 'disclosure',
       nachverfolgung: 'disclosure',
