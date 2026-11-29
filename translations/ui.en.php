@@ -1,6 +1,20 @@
 <?php
 
 return [
+    'URLs erfassen' => 'Capture URLs',
+    'inbox.title' => 'Inbox',
+    'inbox.urgency' => 'Urgency',
+    'inbox.overdue' => 'Overdue',
+    'inbox.today' => 'Today',
+    'inbox.upcoming' => 'Upcoming',
+    'inbox.undated' => 'No due date',
+    'inbox.all_groups' => 'All due dates',
+    'inbox.workbasket' => 'Workbasket',
+    'inbox.empty' => 'No open follow-ups',
+    'inbox.view_all' => 'View all in Inbox',
+    'inbox.back' => 'Back to inbox',
+    'inbox.pagination' => 'Inbox pagination',
+    'inbox.page' => 'Page {page} of {pages}',
     'Befunde übernehmen' => 'Choose findings',
     'Beobachtung' => 'Observation',
     'Die Regelprüfung ist nach der Datenbankaktualisierung verfügbar.' => 'Rule review is available after the database upgrade.',

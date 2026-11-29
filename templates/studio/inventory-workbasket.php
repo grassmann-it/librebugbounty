@@ -3,6 +3,7 @@ use App\Value\FindingReadLabels;
 
 $today = \App\Service\DisclosureRecordService::today();
 ?>
+        <p><a class="studio-view-link" href="/inbox"><?= $escape($t('inbox.view_all')) ?></a></p>
         <div class="studio-list-column-headings" aria-hidden="true"><?php foreach (['Fall', 'Fälligkeit', 'Nächster Schritt', 'Gewählter Meldeweg', 'Letzte Meldeaktivität', ''] as $label): ?><span><?= $escape($t($label)) ?></span><?php endforeach; ?></div>
         <ol class="studio-findings">
           <?php foreach ($view->findings as $finding): ?>
@@ -13,7 +14,7 @@ $today = \App\Service\DisclosureRecordService::today();
             <li>
               <article class="studio-finding-row" data-finding-id="<?= $escape($finding->id) ?>">
                 <div class="studio-finding-identity">
-                  <a class="studio-finding-domain" href="<?= $escape($detailUrl) ?>"><?= $escape($finding->domain) ?></a>
+                  <strong><?= $escape($finding->domain) ?></strong>
                   <?php if ($finding->reviewDeferred): ?><p class="studio-finding-record-meta" data-review-deferred><span><?= $escape($t('Zurückgestellt')) ?></span><?php if ($finding->reviewDeferredUntil !== null): ?><time datetime="<?= $escape($finding->reviewDeferredUntil->format(DATE_ATOM)) ?>"><?= $escape($formatTime($finding->reviewDeferredUntil)) ?></time><?php endif; ?></p><?php endif; ?>
                   <?php if ($finding->pursuit === 'closed' || $finding->checksBlocked || $finding->contactBlocked): ?><p class="studio-finding-record-meta" data-work-status><?php if ($finding->pursuit === 'closed'): ?><span><?= $escape($t('Nicht weiterverfolgen')) ?></span><?php endif; ?><?php if ($finding->checksBlocked): ?><span><?= $escape($t('Prüfungen gesperrt')) ?></span><?php endif; ?><?php if ($finding->contactBlocked): ?><span><?= $escape($t('Kontakt gesperrt')) ?></span><?php endif; ?></p><?php endif; ?>
                   <p class="studio-finding-title"><?= $escape($finding->title) ?></p>
@@ -32,10 +33,10 @@ $today = \App\Service\DisclosureRecordService::today();
                   <details class="studio-finding-history" data-dimension="history"><summary><?= $escape($t('Historische Werte · Diagnose')) ?></summary><p><?= $escape($t('Historischer Status')) ?>: <code><?= $escape($finding->legacyStatus) ?></code> · <?= $escape($t('Frühere Review-Markierung')) ?>: <code><?= $escape($finding->legacyReviewState ?? $t('Kein Review-Wert')) ?></code><br><?= $escape($t($finding->assessment === null ? 'Historische Herkunft unklar; keine manuelle Entscheidung nachträglich abgeleitet.' : 'Kompatibilitätswerte; die manuelle Bewertung wird gesondert aufgezeichnet.')) ?></p></details>
                 </div>
                   <div class="studio-finding-dimension" data-dimension="reminder"><span class="studio-finding-mobile-label"><?= $escape($t('Fälligkeit')) ?></span>
-                    <?php if ($finding->reminderDueOn !== null): ?>
+                    <?php if ($finding->reminderDueOn !== null && $finding->reminderDueOn !== ''): ?>
                       <time datetime="<?= $escape($finding->reminderDueOn) ?>"><?= $escape($formatDate($finding->reminderDueOn)) ?></time>
                       <span class="studio-finding-state" data-tone="<?= $finding->reminderDueOn < $today ? 'overdue' : ($finding->reminderDueOn === $today ? 'today' : 'neutral') ?>"><?= $escape($t($finding->reminderDueOn < $today ? 'Überfällig' : ($finding->reminderDueOn === $today ? 'Heute' : 'Geplant'))) ?></span>
-                    <?php endif; ?>
+                    <?php else: ?><span><?= $escape($t('inbox.undated')) ?></span><?php endif; ?>
                   </div>
                   <div class="studio-finding-dimension" data-dimension="next-step"><span class="studio-finding-mobile-label"><?= $escape($t('Nächster Schritt')) ?></span><span><?= $escape($finding->reminderNextStep ?? '') ?></span></div>
                   <div class="studio-finding-dimension" data-dimension="contact-route"><span class="studio-finding-mobile-label"><?= $escape($t('Gewählter Meldeweg')) ?></span>

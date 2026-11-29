@@ -84,6 +84,7 @@ $pageTitle = $finding->getDomain()->getHostname().' · '.$t('Fall').' · '.\App\
 $activeWorkspace = 'finding';
 parse_str(parse_url($returnPath ?? '', PHP_URL_QUERY) ?? '', $returnQuery);
 $backLabel = match (parse_url($returnPath ?? '', PHP_URL_PATH)) {
+    \App\Service\WorkInbox::PATH => 'inbox.back',
     '/errors' => 'Zur Fehlerübersicht',
     '/review' => 'Zur Review',
     default => ($returnQuery['view'] ?? null) === 'workbasket' ? 'Zum Arbeitskorb' : 'Zum Bestand',

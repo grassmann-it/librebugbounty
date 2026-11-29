@@ -26,12 +26,15 @@ final class FindingNavigation
             return null;
         }
         $parts = parse_url($value);
-        if ($parts === false || !in_array($parts['path'] ?? null, ['/findings', '/review', '/errors'], true)
+        if ($parts === false || !in_array($parts['path'] ?? null, ['/findings', '/review', '/errors', WorkInbox::PATH], true)
             || array_intersect(['scheme', 'host', 'port', 'user', 'pass', 'fragment'], array_keys($parts)) !== []
         ) {
             return null;
         }
         parse_str($parts['query'] ?? '', $query);
+        if ($parts['path'] === WorkInbox::PATH) {
+            return WorkInbox::url(...WorkInbox::filters($query));
+        }
         if ($parts['path'] === '/errors') {
             try {
                 $filter = $this->problems->parse($query);

@@ -13,6 +13,7 @@ $exportPath = $workspace === 'inventory' && isset($view->filterQuery)
 $workspaceSection ??= match ($workspace) {
     'intake' => 'intake',
     'review' => 'review',
+    'inbox' => 'inbox',
     'finding', 'inventory' => $workbasket ? 'workbasket' : 'inventory',
     'export' => 'inventory',
     'status' => 'system',
@@ -23,6 +24,7 @@ $workspaceSection ??= match ($workspace) {
 $workspaceGroup = match ($workspace) {
     'intake' => 'intake',
     'review' => 'review',
+    'inbox' => 'inbox',
     'inventory', 'finding', 'export' => 'cases',
     'statistics' => 'statistics',
     'status', 'errors' => 'services',
@@ -31,6 +33,7 @@ $workspaceGroup = match ($workspace) {
 
 $workspaceGroups = [
     'review' => [$reviewPath, $t('Prüfen'), 'check-circle', 'nav.review'],
+    'inbox' => [\App\Service\WorkInbox::PATH, $t('inbox.title'), 'inbox'],
     'cases' => [$workbasket ? '/findings' : $inventoryPath, $t('Fälle'), 'review', 'nav.inventory'],
     'statistics' => ['/statistics', $t('Statistik'), 'activity', 'nav.statistics'],
 ];
@@ -40,8 +43,12 @@ $workspaceUtilityGroups = [
 ];
 $workspaceTabsByGroup = [
     'intake' => [
-        'intake' => ['/', $t('Eingang')],
+        'intake' => ['/', $t('URLs erfassen')],
         'help' => ['/intake/help', $t('Hilfe zur Erfassung')],
+    ],
+    'inbox' => [
+        'inbox' => [\App\Service\WorkInbox::PATH, $t('Alle')],
+        'workbasket' => ['/findings?view=workbasket', $t('Arbeitskorb')],
     ],
     'cases' => [
         'inventory' => [$workbasket ? '/findings' : $inventoryPath, $t('Bestand'), $workbasket ? null : 'nav.inventory'],
