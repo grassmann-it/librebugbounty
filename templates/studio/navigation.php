@@ -1,46 +1,46 @@
 <?php
 $reviewReadyCount = $workspace === 'review' && ($view ?? null) instanceof \App\Dto\ReviewQueueView
     ? $view->counts['ready'] : ($request ?? null)?->attributes->get('studio_review_ready_count')?->__invoke();
-$productLinks = static function () use ($workspaceGroups, $workspaceGroup, $reviewReadyCount, $navigationShortcut, $escape, $icon, $t): void {
-    foreach ($workspaceGroups as $group => [$href, $label, $glyph]):
-        $shortcut = $workspaceGroups[$group][3] ?? null;
-        $count = $group === 'review' ? $reviewReadyCount : null;
+$activeProductGroup = $workspace === 'export' ? 'export' : $workspaceGroup;
+$pickerGroups = array_diff(array_keys($workspaceGroups), ['intake', 'export']);
+$productLink = static function (string $group) use ($workspaceGroups, $workspace, $activeProductGroup, $reviewReadyCount, $navigationShortcut, $escape, $icon, $t): void {
+    [$href, $label, $glyph] = $workspaceGroups[$group];
+    $shortcut = $workspaceGroups[$group][3] ?? null;
+    $filteredExport = $group === 'export' && $workspace === 'inventory';
+    $shortcutLabel = $filteredExport ? $t('Filter exportieren') : $label;
     ?>
-      <a href="<?= $escape($href) ?>"<?= $shortcut === null ? '' : $navigationShortcut($shortcut, $label) ?><?= $workspaceGroup === $group ? ' aria-current="true"' : '' ?><?= $group === 'review' ? ' data-footer-review-count' : '' ?>>
+      <a href="<?= $escape($href) ?>"<?= $shortcut === null ? '' : $navigationShortcut($shortcut, $shortcutLabel) ?><?= $activeProductGroup === $group ? ' aria-current="true"' : '' ?><?= $group === 'review' ? ' data-footer-review-count' : '' ?><?php if ($filteredExport): ?> data-export-selection aria-label="<?= $escape($shortcutLabel) ?>"<?php endif; ?>>
         <?= $icon($glyph) ?>
         <span class="lbb-product-label"><?= $escape($label) ?>
         <?php if ($group === 'review'): ?>
-          <span class="lbb-footer-count" data-footer-count="review" data-studio-review-ready-count="<?= $escape($count) ?>" aria-hidden="true"<?= $count === null ? ' hidden' : '' ?>><?= $escape($count > 99 ? '99+' : $count) ?></span>
-          <span class="lbb-visually-hidden" data-footer-count-label="review"<?= $count === null ? ' hidden' : '' ?>><?= $count === null ? '' : $escape($t('nav.review_ready', ['count' => $count])) ?></span>
+          <span class="lbb-footer-count" data-footer-count="review" data-studio-review-ready-count="<?= $escape($reviewReadyCount) ?>" aria-hidden="true"<?= $reviewReadyCount === null ? ' hidden' : '' ?>><?= $escape($reviewReadyCount > 99 ? '99+' : $reviewReadyCount) ?></span>
+          <span class="lbb-visually-hidden" data-footer-count-label="review"<?= $reviewReadyCount === null ? ' hidden' : '' ?>><?= $reviewReadyCount === null ? '' : $escape($t('nav.review_ready', ['count' => $reviewReadyCount])) ?></span>
         <?php endif; ?>
         </span>
       </a>
-    <?php endforeach;
+    <?php
 };
 ?>
 <footer class="lbb-product-footer">
   <div class="lbb-product-bar">
+    <?php $productLink('intake'); ?>
     <nav class="studio-workspace-nav" aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">
-      <?php $productLinks(); ?>
+      <?php foreach ($pickerGroups as $group) $productLink($group); ?>
     </nav>
     <details class="lbb-workspace-picker" data-workspace-picker>
       <summary>
-        <span><?= $escape($t('Bereiche')) ?><?php if ($workspaceLabel !== ''): ?> <strong><?= $escape($workspaceLabel) ?></strong><?php endif; ?></span>
+        <span><?= $escape($t('Bereiche')) ?><?php if (in_array($activeProductGroup, $pickerGroups, true) || $workspaceGroup === 'services'): ?> <strong><?= $escape($workspaceLabel) ?></strong><?php endif; ?></span>
         <?= $icon('chev-down') ?>
       </summary>
       <nav aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">
-        <?php $productLinks(); ?>
+        <?php foreach ($pickerGroups as $group) $productLink($group); ?>
       </nav>
     </details>
-    <a class="lbb-product-intake" href="/#studio-url"<?= $navigationShortcut('nav.intake', $t('Erfassen')) ?>>
-      <?= $icon('plus') ?> <?= $escape($t('Erfassen')) ?>
-    </a>
+    <?php $productLink('export'); ?>
   </div>
 </footer>
 <template data-shortcut-links>
-  <a data-shortcut-action="nav.review" href="<?= $escape($reviewPath) ?>"></a>
   <a data-shortcut-action="nav.inventory" href="<?= $escape($inventoryPath) ?>"></a>
-  <a data-shortcut-action="nav.export" href="<?= $escape($exportPath) ?>"></a>
 </template>
 <template data-shortcut-dialog-template><dialog class="studio-shortcut-dialog" data-shortcut-dialog aria-labelledby="studio-shortcut-title">
   <header><h2 id="studio-shortcut-title"><?= $escape($t('Tastenkürzel')) ?></h2><button type="button" data-shortcut-close><?= $escape($t('Schließen')) ?></button></header>

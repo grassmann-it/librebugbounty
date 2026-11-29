@@ -51,9 +51,6 @@ $themeColors = ['light' => '#f4f5f6', 'dark' => '#0d0f11'];
             <?php require __DIR__.'/language.php'; ?>
           </div>
           <div class="lbb-header-actions">
-            <a class="lbb-btn lbb-btn--ghost lbb-header-intake" href="/#studio-url"<?= $navigationShortcut('nav.intake', $t('Erfassen')) ?><?= $workspaceGroup === 'intake' ? ' aria-current="true"' : '' ?>>
-              <?= $icon('plus') ?> <?= $escape($t('Erfassen')) ?>
-            </a>
             <?php require __DIR__.'/partials/command-palette.php'; ?>
             <a class="lbb-btn lbb-btn--ghost studio-utility-link" href="/status"<?= $navigationShortcut('nav.status', $t('Dienste')) ?>
                data-utility-open="status" aria-haspopup="dialog" data-utility-title="<?= $escape($t('Systemstatus')) ?>"<?= $workspaceGroup === 'services' ? ' aria-current="true"' : '' ?>>

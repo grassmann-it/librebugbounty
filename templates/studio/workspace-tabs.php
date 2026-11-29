@@ -12,8 +12,5 @@
         </a>
       <?php endforeach; ?>
     </nav>
-    <?php if ($workspace === 'inventory'): ?>
-      <a class="lbb-btn lbb-btn--small" href="<?= $escape($exportPath) ?>" data-shortcut-action="nav.export" data-export-selection aria-label="<?= $escape($t('Filter exportieren')) ?>" title="<?= $escape($t('Filter exportieren')) ?>"><?= $escape($t('Export')) ?> <kbd data-shortcut-hint="nav.export" hidden></kbd></a>
-    <?php endif; ?>
   </div>
 <?php endif; ?>

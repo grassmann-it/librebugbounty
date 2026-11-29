@@ -65,7 +65,7 @@ $maxQuery = SettingsService::PALETTE_SEARCH_LIMITS['query_length']['max'];
         <a href="<?= $escape($tabHref) ?>" data-description="<?= $escape($label) ?>"><?= $escape($tabLabel) ?></a>
       <?php endforeach; ?>
     <?php endforeach; ?>
-    <a href="<?= $escape($reviewPath) ?>"><?= $escape($t('Prüfen')) ?></a>
+    <a href="<?= $escape($reviewPath) ?>"><?= $escape($t('Review')) ?></a>
     <a href="/settings"><?= $escape($t('Einstellungen')) ?></a>
   </template>
 </dialog>

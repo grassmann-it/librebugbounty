@@ -529,7 +529,7 @@ return [
     'Entscheidung für den angezeigten Fall' => 'Decision for the displayed case',
     'Entspricht dem Domainfilter exakt' => 'Exactly matches the domain filter',
     'Ereignis' => 'Event',
-    'Erfassen' => 'Capture',
+    'Erfassen' => 'Add',
     'Erfasst' => 'Added',
     'Erneut prüfen' => 'Verify again',
     'Erstmals manuell behoben' => 'First manually fixed',

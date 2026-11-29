@@ -32,13 +32,14 @@ $workspaceGroup = match ($workspace) {
 };
 
 $workspaceGroups = [
+    'intake' => ['/#studio-url', $t('Erfassen'), 'plus', 'nav.intake'],
     'review' => [$reviewPath, $t('Prüfen'), 'check-circle', 'nav.review'],
     'inbox' => [\App\Service\WorkInbox::PATH, $t('inbox.title'), 'inbox'],
     'cases' => [$workbasket ? '/findings' : $inventoryPath, $t('Fälle'), 'review', 'nav.inventory'],
     'statistics' => ['/statistics', $t('Statistik'), 'activity', 'nav.statistics'],
+    'export' => [$exportPath, $t('Export'), 'download', 'nav.export'],
 ];
 $workspaceUtilityGroups = [
-    'intake' => ['/#studio-url', $t('Erfassen')],
     'services' => ['/status', $t('Dienste')],
 ];
 $workspaceTabsByGroup = [
@@ -53,7 +54,6 @@ $workspaceTabsByGroup = [
     'cases' => [
         'inventory' => [$workbasket ? '/findings' : $inventoryPath, $t('Bestand'), $workbasket ? null : 'nav.inventory'],
         'workbasket' => [$workbasket ? $inventoryPath : '/findings?view=workbasket', $t('Arbeitskorb'), $workbasket ? 'nav.inventory' : null],
-        'review' => [$reviewPath, $t('Review'), 'nav.review'],
     ],
     'services' => [
         'system' => ['/status', $t('Systemstatus')],
