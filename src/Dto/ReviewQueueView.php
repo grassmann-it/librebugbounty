@@ -32,6 +32,9 @@ final readonly class ReviewQueueView
         public array $preloadImages = [],
         public array $claims = [],
         public ?string $claimObservationId = null,
+        public ?int $afterRank = null,
+        public int $skipRank = 0,
+        public int $cursorRank = 0,
     ) {
     }
 }

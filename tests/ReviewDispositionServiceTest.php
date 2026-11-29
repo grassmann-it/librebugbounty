@@ -55,6 +55,19 @@ final class ReviewDispositionServiceTest extends DatabaseTestCase
         self::assertSame(1, $this->queue->get(['images' => 'all'])->counts['all']);
     }
 
+    public function testQuickDeferKeepsTheStoredNoteAndAnEmptyNoteClearsIt(): void
+    {
+        $finding = $this->finding();
+        $note = fn (): mixed => $this->entityManager->getConnection()->fetchOne('SELECT note FROM finding_review_disposition WHERE finding_id = ?', [$finding->getId()]);
+        $this->service->defer($finding->getId(), 'unreachable', 'Wartungsfenster bis Montag', null, $this->token($finding));
+        $this->service->resume($finding->getId(), $this->token($finding));
+        $this->service->defer($finding->getId(), 'unreachable', null, null, $this->token($finding));
+        self::assertSame('Wartungsfenster bis Montag', $note());
+        $this->service->resume($finding->getId(), $this->token($finding));
+        $this->service->defer($finding->getId(), 'unreachable', '', null, $this->token($finding));
+        self::assertNull($note());
+    }
+
     public function testOnlyUniqueConfirmedSkipsCountAndPromptOncePerContext(): void
     {
         $finding = $this->finding();

@@ -516,11 +516,15 @@ html:has([data-product-shell]) {
   .lbb-workspace-subnav kbd { display: none; }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 860px) {
   .lbb-product-bar { gap: var(--s-3); }
   .lbb-product-bar > .studio-workspace-nav { display: none; }
   .lbb-workspace-picker { display: block; }
   [data-studio] .lbb-product-bar > .lbb-product-intake { display: inline-flex; }
+  [data-studio] .lbb-header-actions .lbb-header-intake { display: none; }
+}
+
+@media (max-width: 700px) {
   .lbb-workspace-header .studio-header { padding: var(--s-2) var(--s-3); gap: var(--s-2); }
   .lbb-workspace-header .studio-header-tools { gap: var(--s-2); }
   [data-studio] .lbb-utility-tools [data-shortcut-help] {
@@ -533,7 +537,6 @@ html:has([data-product-shell]) {
   .lbb-header-actions kbd { display: none; }
   .lbb-header-actions { flex: 1 0 100%; align-items: stretch; min-inline-size: 0; }
   .lbb-header-actions .lbb-btn { flex: 1; min-inline-size: var(--h-touch); }
-  [data-studio] .lbb-header-actions .lbb-header-intake { display: none; }
   .lbb-header-actions [data-utility-open="status"] { flex-wrap: wrap; gap: var(--s-2); }
   .lbb-workspace-subnav { padding-inline: var(--s-2); }
   .lbb-workspace-tabs a { padding-inline: var(--s-3); min-block-size: var(--h-touch); }

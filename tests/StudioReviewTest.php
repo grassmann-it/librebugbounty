@@ -343,6 +343,184 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame($paths, self::getContainer()->get(EvidenceStorageInterface::class)->listPaths());
     }
 
+    public function testSkippedCasesMoveBehindUnseenOnesUntilTheirObservationChanges(): void
+    {
+        $first = $this->finding('skipped earlier');
+        $this->image($first);
+        $second = $this->finding('unseen');
+        $this->image($second);
+        $third = $this->finding('skipped twice');
+        $this->image($third);
+        $this->seedReviewSkips($first, 1);
+        $this->seedReviewSkips($third, 2);
+        $queue = self::getContainer()->get(ReviewQueueService::class);
+
+        $view = $queue->get([]);
+        self::assertSame($second->getId(), $view->detail->finding->getId());
+
+        $this->observation($first, 'inconclusive');
+        $view = $queue->get([]);
+        self::assertSame($first->getId(), $view->detail->finding->getId());
+    }
+
+    public function testSkipContinuesFromTheDisplayedPositionAndPreviewsEachUpcomingCaseOnce(): void
+    {
+        $first = $this->finding('first unseen');
+        $firstImage = $this->image($first);
+        $skipped = $this->finding('already skipped twice');
+        $skippedImage = $this->image($skipped);
+        $this->seedReviewSkips($skipped, 2);
+        $second = $this->finding('second unseen');
+        $secondImage = $this->image($second);
+
+        $initial = $this->request('/review');
+        self::assertSame($first->getId(), $this->xpath($initial->getContent())->evaluate('string(//body/@data-current-id)'));
+        $queue = self::getContainer()->get(ReviewQueueService::class);
+        self::assertSame([$secondImage->getId(), $skippedImage->getId()], array_column($queue->get([])->preloadImages, 'evidenceId'));
+
+        $skip = $this->request('/review/'.$first->getId().'/skip', 'POST', $this->form($initial->getContent(), 'review-skip-form'));
+        self::assertSame(303, $skip->getStatusCode());
+        $nextPath = $skip->headers->get('Location');
+        $next = $this->request($nextPath);
+        self::assertSame($second->getId(), $this->xpath($next->getContent())->evaluate('string(//body/@data-current-id)'));
+
+        $queryString = parse_url($nextPath, PHP_URL_QUERY);
+        $preview = $this->request('/review/preview?'.$queryString);
+        self::assertSame(200, $preview->getStatusCode());
+        $batch = json_decode($preview->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame([$second->getId(), $first->getId(), $skipped->getId()], array_column($batch['cards'], 'id'));
+        self::assertTrue($batch['exhausted']);
+        $cursorRank = '0';
+        foreach ($batch['cards'] as $rank => $card) {
+            parse_str(parse_url($card['url'], PHP_URL_QUERY), $cardQuery);
+            self::assertSame($cursorRank, $cardQuery['after_rank']);
+            $cursorRank = $this->xpath($card['html'])->evaluate('string(//body/@data-review-skip-rank)');
+            self::assertSame((string) $rank, $cursorRank);
+        }
+        self::assertSame([$firstImage->getId(), $skippedImage->getId()], array_column(json_decode(
+            $this->xpath($next->getContent())->evaluate('string(//*[@data-review-preloads]/@data-review-preloads)'), true, flags: JSON_THROW_ON_ERROR,
+        ), 'evidenceId'));
+
+        $saved = $this->submit($second, $this->form($next->getContent()) + ['assessment' => 'confirmed']);
+        self::assertSame(303, $saved->getStatusCode());
+        $next = $this->request($saved->headers->get('Location'));
+        self::assertSame($first->getId(), $this->xpath($next->getContent())->evaluate('string(//body/@data-current-id)'));
+
+        // At rank two the first case would come before the other skipped case.
+        // A second Skip must still advance instead of showing it immediately.
+        $skip = $this->request('/review/'.$first->getId().'/skip', 'POST', $this->form($next->getContent(), 'review-skip-form'));
+        self::assertSame(303, $skip->getStatusCode());
+        $next = $this->request($skip->headers->get('Location'));
+        self::assertSame($skipped->getId(), $this->xpath($next->getContent())->evaluate('string(//body/@data-current-id)'));
+    }
+
+    public function testBackAfterSkipUsesTheOriginalPositionForPreviewAndAssessment(): void
+    {
+        $first = $this->finding('first');
+        $this->image($first);
+        $second = $this->finding('second');
+        $secondImage = $this->image($second);
+        $third = $this->finding('third');
+        $thirdImage = $this->image($third);
+
+        $initial = $this->request('/review');
+        $skip = $this->request('/review/'.$first->getId().'/skip', 'POST', $this->form($initial->getContent(), 'review-skip-form'));
+        $next = $this->request($skip->headers->get('Location'));
+        $back = $this->request('/review/back', 'POST', $this->form($next->getContent(), 'review-back-form'));
+        $reopened = $this->request($back->headers->get('Location'));
+        $xpath = $this->xpath($reopened->getContent());
+        self::assertSame($first->getId(), $xpath->evaluate('string(//body/@data-current-id)'));
+        self::assertSame('1', $xpath->evaluate('string(//body/@data-review-skip-rank)'));
+        self::assertSame('0', $xpath->evaluate('string(//body/@data-review-cursor-rank)'));
+        self::assertSame([$secondImage->getId(), $thirdImage->getId()], array_column(json_decode(
+            $xpath->evaluate('string(//*[@data-review-preloads]/@data-review-preloads)'), true, flags: JSON_THROW_ON_ERROR,
+        ), 'evidenceId'));
+
+        parse_str(parse_url($back->headers->get('Location'), PHP_URL_QUERY), $query);
+        $preview = $this->request('/review/preview?'.http_build_query([
+            'trail' => $query['trail'], 'after' => $first->getId(), 'after_rank' => '0',
+        ]));
+        $batch = json_decode($preview->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame([$second->getId(), $third->getId()], array_column($batch['cards'], 'id'));
+
+        $saved = $this->submit($first, $this->form($reopened->getContent()) + ['assessment' => 'confirmed']);
+        self::assertSame(303, $saved->getStatusCode());
+        $next = $this->request($saved->headers->get('Location'));
+        self::assertSame($second->getId(), $this->xpath($next->getContent())->evaluate('string(//body/@data-current-id)'));
+    }
+
+    public function testQueuedSkipValidatesCsrfAndContextAndRecordsOneTrailStep(): void
+    {
+        $first = $this->finding('first');
+        $this->image($first);
+        $second = $this->finding('second');
+        $this->image($second);
+        $initial = $this->request('/review')->getContent();
+        $assessment = $this->form($initial);
+        $parameters = $this->form($initial, 'review-skip-form') + [
+            'queued_card' => $assessment['queued_card'], 'queued_token' => $assessment['queued_token'],
+            'operation_id' => \Symfony\Component\Uid\Uuid::v7()->toRfc4122(),
+        ];
+        $parameters['_token'] = $parameters['queued_skip_token'];
+        unset($parameters['queued_skip_token']);
+        $path = '/review/'.$first->getId().'/queued-skip';
+        $db = $this->entityManager->getConnection();
+        self::assertSame(403, $this->request($path, 'POST', array_replace($parameters, ['_token' => 'invalid']))->getStatusCode());
+        self::assertSame(409, $this->request($path, 'POST', array_replace($parameters, ['context_token' => 'invalid']))->getStatusCode());
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM finding_review_skip'));
+        for ($i = 0; $i < 2; ++$i) {
+            $saved = $this->request($path, 'POST', $parameters);
+            self::assertSame(200, $saved->getStatusCode());
+            $receipt = json_decode($saved->getContent(), true, flags: JSON_THROW_ON_ERROR);
+            self::assertTrue($receipt['ok']);
+            self::assertSame(1, $receipt['trailVersion']);
+            self::assertSame($parameters['operation_id'], $receipt['operationId']);
+            self::assertSame($i === 1, $receipt['replayed']);
+        }
+        self::assertSame(1, (int) $db->fetchOne('SELECT skip_count FROM finding_review_skip WHERE finding_id = ?', [$first->getId()]));
+        self::assertNull($this->state($first)['manual_assessment']);
+        $next = $this->request('/review');
+        self::assertSame($second->getId(), $this->xpath($next->getContent())->evaluate('string(//body/@data-current-id)'));
+    }
+
+    public function testSkipBadgeAndEscapedIntakeNoteAppearOnTheCard(): void
+    {
+        $finding = $this->finding('with note')->setPrivateNotes('Keep <em>literal</em> & quotes.');
+        $this->image($finding);
+        $other = $this->finding('without note')->setPrivateNotes(null);
+        $this->image($other);
+        $this->entityManager->flush();
+        $this->seedReviewSkips($finding, 2);
+        $html = $this->request('/review')->getContent();
+        $xpath = $this->xpath($html);
+        self::assertSame(0, $xpath->query('//*[@data-review-skip-badge or @data-review-intake-note]')->length);
+
+        $html = $this->request('/review?after='.$other->getId())->getContent();
+        $xpath = $this->xpath($html);
+        self::assertSame('Übersprungen (2×)', $xpath->evaluate('string(//*[@data-review-case-heading]//*[@data-review-skip-badge])'));
+        self::assertSame('Erfassungsnotiz · Keep <em>literal</em> & quotes.', $xpath->evaluate('string(//*[@id="review-url"]/following-sibling::*[1][@data-review-intake-note])'));
+        self::assertStringContainsString('Keep &lt;em&gt;literal&lt;/em&gt; &amp; quotes.', $html);
+    }
+
+    public function testQuickDeferUsesExistingOfflineDispositionAndAdvances(): void
+    {
+        $first = $this->finding('offline');
+        $this->image($first);
+        $second = $this->finding('next');
+        $this->image($second);
+        $html = $this->request('/review')->getContent();
+        self::assertSame('review-quick-defer-form', $this->xpath($html)->evaluate('string(//*[@data-review-dock]//button[@data-shortcut-action="review.quick_defer"]/@form)'));
+        $fields = $this->form($html, 'review-quick-defer-form');
+        self::assertSame('unreachable', $fields['reason']);
+        $response = $this->request('/review/'.$first->getId().'/defer', 'POST', $fields);
+        self::assertSame(303, $response->getStatusCode());
+        $disposition = $this->entityManager->getConnection()->fetchAssociative('SELECT state, reason, due_at FROM finding_review_disposition WHERE finding_id = ?', [$first->getId()]);
+        self::assertSame(['state' => 'deferred', 'reason' => 'unreachable', 'due_at' => null], $disposition);
+        self::assertNull($this->state($first)['manual_assessment']);
+        $next = $this->request($response->headers->get('Location'));
+        self::assertSame($second->getId(), $this->xpath($next->getContent())->evaluate('string(//body/@data-current-id)'));
+    }
+
     public function testSuccessfulAssessmentAndNextDoNotSkipARecordRemovedFromQueue(): void
     {
         $first = $this->finding('first');
@@ -589,10 +767,10 @@ final class StudioReviewTest extends DatabaseTestCase
     {
         $finding = $this->finding('return');
         $image = $this->image($finding);
-        $path = '/review?kind=unchecked&images=all&after='.$finding->getId().'&evidence='.$image->getId();
+        $path = '/review?kind=unchecked&images=all&after='.$finding->getId().'&after_rank=1&evidence='.$image->getId();
         $navigation = self::getContainer()->get(FindingNavigation::class);
         self::assertSame($path, $navigation->listReturnPath($path));
-        foreach (['https://example.test/review', '//example.test/review', '/review?kind[]=all', '/review?after=broken', '/review?evidence=broken', '/review#fragment', '/review?images=other'] as $invalid) {
+        foreach (['https://example.test/review', '//example.test/review', '/review?kind[]=all', '/review?after=broken', '/review?after_rank=1', '/review?evidence=broken', '/review#fragment', '/review?images=other'] as $invalid) {
             self::assertNull($navigation->listReturnPath($invalid));
         }
         $detailPath = '/findings/'.$finding->getId();
@@ -751,6 +929,18 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    private function seedReviewSkips(Finding $finding, int $count): void
+    {
+        $id = $finding->getId();
+        $this->entityManager->getConnection()->insert('finding_review_skip', [
+            'finding_id' => $id,
+            'context_fingerprint' => self::getContainer()->get(ReviewQueueService::class)->fingerprint($id),
+            'actions' => json_encode(range(1, $count), JSON_THROW_ON_ERROR),
+            'skip_count' => $count,
+            'prompted' => 0,
+        ]);
+    }
+
     private function finding(string $label): Finding
     {
         $domain = $this->entityManager->getRepository(Domain::class)->findOneBy(['hostname' => 'localhost']);
@@ -830,14 +1020,16 @@ final class StudioReviewTest extends DatabaseTestCase
         }
     }
 
-    private function form(string $html): array
+    private function form(string $html, string $id = 'review-assessment-form'): array
     {
         $fields = [];
-        foreach ($this->xpath($html)->query('//form[@id="review-assessment-form"]//input[@type="hidden"]') as $input) {
+        foreach ($this->xpath($html)->query('//form[@id="'.$id.'"]//input[@type="hidden"]') as $input) {
             $fields[$input->getAttribute('name')] = $input->getAttribute('value');
         }
         self::assertNotEmpty($fields['_token'] ?? null);
-        self::assertNotEmpty($fields['context_token'] ?? null);
+        if ($id !== 'review-back-form') {
+            self::assertNotEmpty($fields['context_token'] ?? null);
+        }
 
         return $fields;
     }

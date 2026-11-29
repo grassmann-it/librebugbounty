@@ -218,15 +218,18 @@ final class InteractiveBrowserController
             return $path.'#bild-'.rawurlencode($evidenceId);
         }
         parse_str((string) parse_url($path, PHP_URL_QUERY), $query);
-        $query = array_intersect_key($query, array_flip(['kind', 'images', 'after', 'trail']));
+        $query = array_intersect_key($query, array_flip(['kind', 'images', 'after', 'after_rank', 'trail']));
         try {
             $trail = $this->trails->open($request->getSession(), $query['trail'] ?? null);
             $query['trail'] = $trail['id'];
             $query['evidence'] = $evidenceId;
-            $view = $this->queue->get($query, $finding->getId(), true);
+            $card = $trail['current'];
+            $cursorRank = ($card['explicit'] ?? false) && $card['id'] === $finding->getId() ? ($card['skip_rank'] ?? null) : null;
+            $view = $this->queue->get($query, $finding->getId(), true, $cursorRank);
             $this->trails->displayed($request->getSession(), $trail, [
                 'id' => $finding->getId(), 'kind' => $view->kind, 'images' => $view->images,
-                'after' => $view->after, 'evidence' => $evidenceId, 'fingerprint' => $view->stateFingerprint, 'explicit' => true,
+                'after' => $view->after, 'after_rank' => $view->afterRank, 'skip_rank' => $view->cursorRank,
+                'evidence' => $evidenceId, 'fingerprint' => $view->stateFingerprint, 'explicit' => true,
             ]);
             $query['card'] = $finding->getId();
             return '/review?'.http_build_query($query, '', '&', PHP_QUERY_RFC3986);

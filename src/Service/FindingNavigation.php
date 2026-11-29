@@ -69,9 +69,15 @@ final class FindingNavigation
         $evidence = $query['evidence'] ?? '';
         $trail = $query['trail'] ?? '';
         $card = $query['card'] ?? '';
+        try {
+            $afterRank = ReviewQueueService::parseAfterRank($query['after_rank'] ?? null);
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
         if (!is_string($kind) || !in_array($kind, ['all', 'changed', 'inconclusive', 'error', 'unchecked'], true)
             || !is_string($images) || !in_array($images, ['ready', 'all', 'missing'], true)
             || !is_string($after) || ($after !== '' && !Uuid::isValid($after))
+            || ($afterRank !== null && $after === '')
             || !is_string($evidence) || ($evidence !== '' && !Uuid::isValid($evidence))
             || !is_string($trail) || ($trail !== '' && !Uuid::isValid($trail))
             || !is_string($card) || ($card !== '' && ($trail === '' || !Uuid::isValid($card)))
@@ -87,6 +93,9 @@ final class FindingNavigation
         }
         if ($after !== '') {
             $normalized['after'] = $after;
+            if ($afterRank !== null) {
+                $normalized['after_rank'] = $afterRank;
+            }
         }
         if ($evidence !== '') {
             $normalized['evidence'] = $evidence;
@@ -126,7 +135,7 @@ final class FindingNavigation
         }
         parse_str($parts['query'] ?? '', $query);
         if (($query['after'] ?? null) === $deletedId) {
-            unset($query['after'], $query['evidence']);
+            unset($query['after'], $query['after_rank'], $query['evidence']);
         }
         if (($query['card'] ?? null) === $deletedId) {
             unset($query['card'], $query['evidence']);

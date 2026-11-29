@@ -33,6 +33,10 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     try { const r = await response.get(origin + '/__studio_review_fixture'); assert.equal(r.status(), 200); const data = await r.json(); assert.equal(data.isolated, true); return data; }
     finally { await response.dispose(); }
   };
+  const resetSkips = async ctx => {
+    const result = await ctx.request.delete(origin + '/__studio_review_fixture');
+    assert.equal(result.status(), 204);
+  };
   const idle = async p => p.waitForFunction(() => document.body.dataset.reviewSubmitting !== 'true' && document.body.dataset.reviewArriving !== 'true');
   const id = p => p.locator('body').getAttribute('data-current-id');
   const focus = p => p.locator('#review-main').focus();
@@ -252,6 +256,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
       mark(`${locale}: shared two-column controls, M/I/C/F/H, persistence, touch-width layout, zoom and image selection`);
     }
     // Upcoming image requests may warm evidence only: never speculative review GETs.
+    let preloadOrder = f._expect.readyOrder;
     for (const mode of ['classic', 'focus']) {
       const pc = await context();
       await pc.addInitScript(() => {
@@ -264,6 +269,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
       const requested = [];
       pp.on('request', r => requested.push({ url: r.url(), method: r.method() }));
       await pp.goto(origin + '/review');
+      assert.equal(await id(pp), preloadOrder[0]);
       if (mode === 'focus') await enterCompact(pp);
       const hints = await pp.locator('[data-review-preloads]').evaluate(el => JSON.parse(el.dataset.reviewPreloads));
       assert.equal(hints.length, 5);
@@ -294,10 +300,10 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
       assert.deepEqual((await snap()).snapshot, baseline.snapshot, 'Preloading never creates assessments, jobs or rechecks');
       await pp.evaluate(() => { window.__firstPreload = window.__speculated[0]; window.__secondPreload = window.__speculated[1]; });
       await change(pp, () => pp.locator('[data-review-skip]').click());
-      assert.equal(await id(pp), f.readyError.id);
+      assert.equal(await id(pp), preloadOrder[1]);
       assert.equal(await image(pp).evaluate(img => img === window.__firstPreload && img.complete && img.naturalWidth > 0), true, 'Use the exact decoded node, not just its URL');
       await change(pp, () => pp.locator('[data-review-skip]').click());
-      assert.equal(await id(pp), f.readyUnchecked.id);
+      assert.equal(await id(pp), preloadOrder[2]);
       assert.equal(await image(pp).evaluate(img => img === window.__secondPreload), true, 'Keep the second hint across card lifecycles');
       for (const hint of hints) assert.equal(requested.filter(r => r.url === origin + hint.url).length, 1, 'No second artifact fetch on arrival');
       assert.equal(await image(pp).getAttribute('alt') !== '', true, 'Fresh image semantics survive adoption');
@@ -309,10 +315,12 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
       assert.deepEqual(await pp.locator('[data-review-preloads]').evaluate(el => JSON.parse(el.dataset.reviewPreloads)), []);
       await pp.close();
       mark(mode + ': next five screenshots decoded before action, reused without refetch, bounded and trail-neutral');
+      preloadOrder = [...preloadOrder.slice(2), ...preloadOrder.slice(0, 2)];
     }
 
     // One in-flight preload is transferred, not cancelled/restarted on a quick vote.
     const pendingContext = await context();
+    await resetSkips(pendingContext);
     const pendingPage = await pendingContext.newPage(); page = pendingPage;
     let pendingRequests = 0, pendingSecondRequests = 0, pendingRelease;
     pendingPage.on('request', r => { if (r.url().includes('/artifacts/' + f.readyUnchecked.id + '/')) pendingSecondRequests++; });
@@ -337,6 +345,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     mark('In-flight preload survives a quick action without a duplicate image request');
 
     const guardedContext = await context();
+    await resetSkips(guardedContext);
     await guardedContext.addInitScript(() => {
       const connection = new EventTarget(); connection.saveData = true;
       Object.defineProperty(navigator, 'connection', { value: connection });
@@ -376,6 +385,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     mark('Failed speculative images fall back to a normal read; all preload tests remain read-only');
 
     const touch=await context({viewport:{width:375,height:812},hasTouch:true,isMobile:true});
+    await resetSkips(touch);
     const tp=await touch.newPage();await tp.goto(origin+'/review');await enterCompact(tp);await image(tp).evaluate(img=>img.decode());
     const cdp=await touch.newCDPSession(tp);
     const imageBox=await image(tp).boundingBox();
@@ -439,6 +449,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
 
     // Hold a real POST before the server handles it: no optimistic exit or duplicate write.
     const ctx=await context();
+    await resetSkips(ctx);
     await ctx.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true, addEventListener() {} }, configurable: true }));
     page=await ctx.newPage();
     const imageRequests=[];page.on('request',request=>{if(request.resourceType()==='image')imageRequests.push(request.url());});
@@ -625,7 +636,13 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     const empty=await context({reducedMotion:'reduce'});const ep=await empty.newPage();
     await ep.goto(origin+'/review?images=missing'); await enterCompact(ep);
     assert.equal(await ep.locator('[data-review-viewer-tools]').isVisible(),false);
-    for(let i=0;i<3;i++) await change(ep,()=>ep.locator('[data-review-skip]').click());
+    for (let rank = 0; rank <= 3; rank++) {
+      for (const finding of [f.noImage, f.missing, f.queued]) {
+        assert.equal(await id(ep), finding.id);
+        assert.equal(await ep.locator('body').getAttribute('data-review-skip-rank'), String(rank));
+        await change(ep, () => ep.locator('[data-review-skip]').click());
+      }
+    }
     assert.equal(await id(ep),'');assert.equal(await ep.locator('.review-empty').isVisible(),true);
     await change(ep,()=>ep.locator('[data-review-back]').click());assert.equal(await id(ep),f.queued.id);
     mark('Missing images and end-of-round screen remain usable, including Back');

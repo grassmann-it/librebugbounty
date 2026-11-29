@@ -90,10 +90,10 @@ final class ReviewController
                     $query['card'] = $card;
                     $query['evidence'] ??= $current['evidence'];
                 } elseif ($current !== null || $trail['entries'] !== []) {
-                    unset($query['after']);
+                    unset($query['after'], $query['after_rank']);
                 }
             }
-            $view = $this->queue->get($query, $card, $card !== null);
+            $view = $this->queue->get($query, $card, $card !== null, $this->trailCursorRank($trail, $card));
         } catch (\InvalidArgumentException $exception) {
             return $this->reviewError($request, $exception->getMessage(), Response::HTTP_BAD_REQUEST);
         } catch (\UnexpectedValueException $exception) {
@@ -166,13 +166,17 @@ final class ReviewController
         try {
             $trail = $this->trails->check($request->getSession(), $submitted['trail_id'], $submitted['trail_version'], $id);
             $query['trail'] = $trail['id'];
+            if (($query['after'] ?? null) === $trail['current']['after']) {
+                $query['after_rank'] = $trail['current']['after_rank'] ?? null;
+            }
             if ($trail['current']['explicit'] ?? false) { $query['card'] = $id; }
             $request->attributes->set('_review_trail', $trail);
         } catch (\UnexpectedValueException $exception) {
             $trailError = $exception->getMessage();
         }
+        $cursorRank = $trail === null ? null : $this->trailCursorRank($trail, $id);
         try {
-            $view = $this->queue->get($query, $id, $trail['current']['explicit'] ?? false);
+            $view = $this->queue->get($query, $id, $trail['current']['explicit'] ?? false, $cursorRank);
         } catch (\InvalidArgumentException $exception) {
             return $this->render($request, $this->queue->get([], $id), null, $this->i18n->trans($exception->getMessage()), $submitted, Response::HTTP_BAD_REQUEST);
         }
@@ -201,7 +205,7 @@ final class ReviewController
                 claimSelection: $claimSelection,
             );
         } catch (\UnexpectedValueException $exception) {
-            return $this->render($request, $this->queue->get($query, $id, $trail['current']['explicit'] ?? false), null, $this->i18n->trans($exception->getMessage()), $submitted, Response::HTTP_CONFLICT);
+            return $this->render($request, $this->queue->get($query, $id, $trail['current']['explicit'] ?? false, $cursorRank), null, $this->i18n->trans($exception->getMessage()), $submitted, Response::HTTP_CONFLICT);
         } catch (\InvalidArgumentException $exception) {
             return $this->render($request, $view, null, $this->i18n->trans($exception->getMessage()), $submitted, Response::HTTP_BAD_REQUEST);
         } catch (\Throwable) {
@@ -220,7 +224,7 @@ final class ReviewController
         $card = $this->card($view, $trail['current']['explicit'] ?? false);
         $card['fingerprint'] = $committedFingerprint;
         $this->trails->forward($request->getSession(), $trail, $card);
-        $nextPath = $this->queue->path($view->kind, $view->images, $id, null, $trail['id']);
+        $nextPath = $this->advancePath($view, $trail);
 
         return new RedirectResponse($nextPath.(str_contains($nextPath, '?') ? '&' : '?').'message='.rawurlencode($message).'&reviewed='.rawurlencode($id), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
     }
@@ -245,7 +249,9 @@ final class ReviewController
             // Release PHP's session-file lock so this speculative read cannot
             // hold an assessment POST behind the expensive projection work.
             $request->getSession()->save();
-            $views = $this->queue->preview($query, $limit);
+            $current = $trail['current'];
+            $exclude = ($current['explicit'] ?? false) ? $current['id'] : null;
+            $views = $this->queue->preview($query, $limit, $exclude);
             $trail = $this->trails->checkQueue($request->getSession(), $trail['id'], $trail['queue_generation']);
             $request->attributes->set('_review_trail', $trail);
             $cards = [];
@@ -282,17 +288,8 @@ final class ReviewController
                 || !$this->csrf->isTokenValid(new CsrfToken('review_queued_card_'.hash('sha256', $submitted['queued_card']), $submitted['queued_token']))) {
                 return $this->queuedError($id, $operation, 'Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.', 403);
             }
-            $decoded = base64_decode($submitted['queued_card'], true);
-            $binding = $decoded === false ? null : json_decode($decoded, true);
-            if (!is_array($binding) || !is_array($binding['card'] ?? null) || ($binding['card']['id'] ?? null) !== $id
-                || !is_string($binding['trail'] ?? null) || !is_string($binding['generation'] ?? null) || !is_int($binding['issued'] ?? null)
-                || $binding['trail'] !== $submitted['trail_id']) {
-                throw new \InvalidArgumentException('Ungültige Bewertungsangaben.');
-            }
+            $binding = $this->queuedBinding($id, $submitted);
             $card = $binding['card'];
-            if (!hash_equals($card['fingerprint'], explode(':', $submitted['context_token'], 2)[0])) {
-                throw new \UnexpectedValueException('Der Fall oder seine letzte Beobachtung hat sich geändert. Bitte die angezeigten Daten erneut prüfen.');
-            }
             $payload = $submitted;
             unset($payload['_token'], $payload['queued_token'], $payload['trail_version']);
             $hash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
@@ -311,10 +308,7 @@ final class ReviewController
                 }
                 return $this->queuedSuccess($id, $operation, $trail['version'], true);
             }
-            if ($binding['issued'] < time() - 3600 || $binding['issued'] > time() + 60) {
-                throw new \UnexpectedValueException('Dieser Review-Durchlauf ist abgelaufen. Bitte Review neu öffnen.');
-            }
-            $trail = $this->trails->checkQueue($request->getSession(), $binding['trail'], $binding['generation']);
+            $trail = $this->checkQueuedTrail($request, $binding);
             $displayed = $submitted['displayed_evidence_id'];
             if ($displayed !== '' && !$this->queue->ownsScreenshot($id, $displayed)) {
                 throw new \InvalidArgumentException('Der gewählte Beleg gehört nicht zu diesem Fall.');
@@ -336,10 +330,88 @@ final class ReviewController
         }
     }
 
-    private function queuedSuccess(string $id, string $operation, int $version, bool $replayed = false): JsonResponse
+    private function queuedBinding(string $id, array $submitted): array
     {
-        return new JsonResponse(['ok' => true, 'id' => $id, 'operationId' => $operation, 'trailVersion' => $version,
-            'outcome' => 'saved', 'replayed' => $replayed, 'message' => $this->i18n->trans('Bewertung gespeichert.')], 200, ['Cache-Control' => 'no-store']);
+        $decoded = base64_decode($submitted['queued_card'], true);
+        $binding = $decoded === false ? null : json_decode($decoded, true);
+        if (!is_array($binding) || !is_array($binding['card'] ?? null) || ($binding['card']['id'] ?? null) !== $id
+            || !is_string($binding['trail'] ?? null) || !is_string($binding['generation'] ?? null) || !is_int($binding['issued'] ?? null)
+            || $binding['trail'] !== $submitted['trail_id']) {
+            throw new \InvalidArgumentException('Ungültige Bewertungsangaben.');
+        }
+        if (!hash_equals($binding['card']['fingerprint'], explode(':', $submitted['context_token'], 2)[0])) {
+            throw new \UnexpectedValueException('Der Fall oder seine letzte Beobachtung hat sich geändert. Bitte die angezeigten Daten erneut prüfen.');
+        }
+        return $binding;
+    }
+
+    private function checkQueuedTrail(Request $request, array $binding): array
+    {
+        if ($binding['issued'] < time() - 3600 || $binding['issued'] > time() + 60) {
+            throw new \UnexpectedValueException('Dieser Review-Durchlauf ist abgelaufen. Bitte Review neu öffnen.');
+        }
+        return $this->trails->checkQueue($request->getSession(), $binding['trail'], $binding['generation']);
+    }
+
+    private function queuedSuccess(string $id, string $operation, int $version, bool $replayed = false, ?bool $skipPrompt = null): JsonResponse
+    {
+        $receipt = ['ok' => true, 'id' => $id, 'operationId' => $operation, 'trailVersion' => $version,
+            'outcome' => 'saved', 'replayed' => $replayed];
+        $receipt += $skipPrompt === null ? ['message' => $this->i18n->trans('Bewertung gespeichert.')] : ['prompt' => $skipPrompt];
+        return new JsonResponse($receipt, 200, ['Cache-Control' => 'no-store']);
+    }
+
+    #[Route(path: '/review/{id}/queued-skip', name: 'studio_review_queued_skip', methods: ['POST'])]
+    public function queuedSkip(string $id, Request $request): Response
+    {
+        $fields = $request->request->all();
+        $operation = is_string($fields['operation_id'] ?? null) ? $fields['operation_id'] : '';
+        try {
+            if (!Uuid::isValid($id) || !$this->queue->exists($id)) {
+                return $this->queuedError($id, $operation, 'Fall nicht gefunden.', 404);
+            }
+            foreach (['_token', 'queued_card', 'queued_token', 'trail_id', 'context_token', 'displayed_evidence_id'] as $field) {
+                if (!is_string($fields[$field] ?? null)) {
+                    throw new \InvalidArgumentException('Ungültiger Review-Durchlauf.');
+                }
+            }
+            if (!Uuid::isValid($operation)) {
+                throw new \InvalidArgumentException('Ungültige Skip-Aktion.');
+            }
+            if (!$this->queue->queuedAvailable()) {
+                return $this->queuedError($id, $operation, 'Die Speicherwarteschlange ist noch nicht verfügbar. Bitte Review neu laden.', 503);
+            }
+            if (!$this->csrf->isTokenValid(new CsrfToken('review_queued_skip_'.$id, $fields['_token']))
+                || !$this->csrf->isTokenValid(new CsrfToken('review_queued_card_'.hash('sha256', $fields['queued_card']), $fields['queued_token']))) {
+                return $this->queuedError($id, $operation, 'Überspringen wurde nicht ausgeführt. Formular bitte neu laden.', 403);
+            }
+            $binding = $this->queuedBinding($id, $fields);
+            $trail = $this->checkQueuedTrail($request, $binding);
+            $card = $binding['card'];
+            $displayed = $fields['displayed_evidence_id'];
+            if ($displayed !== '' && !$this->queue->ownsScreenshot($id, $displayed)) {
+                throw new \InvalidArgumentException('Der gewählte Beleg gehört nicht zu diesem Fall.');
+            }
+            $card['evidence'] = $displayed ?: $card['evidence'];
+            $skipOperation = 'skip:'.$operation;
+            $previous = array_column($trail['entries'], null, 'operation')[$skipOperation] ?? null;
+            if ($previous !== null) {
+                if ($previous['id'] !== $id || $previous['fingerprint'] !== $card['fingerprint'] || $previous['evidence'] !== $card['evidence']) {
+                    throw new \UnexpectedValueException('Ungültige Skip-Aktion.');
+                }
+                return $this->queuedSuccess($id, $operation, $trail['version'], replayed: true, skipPrompt: false);
+            }
+            $prompt = $this->dispositions->recordSkip($id, $fields['context_token'], $skipOperation);
+            $this->rememberSkipPrompt($request, $card, $prompt);
+            $trail = $this->trails->queuedForward($request->getSession(), $trail, $card, $skipOperation);
+            return $this->queuedSuccess($id, $operation, $trail['version'], skipPrompt: $prompt);
+        } catch (\InvalidArgumentException $exception) {
+            return $this->queuedError($id, $operation, $exception->getMessage(), 400);
+        } catch (\UnexpectedValueException $exception) {
+            return $this->queuedError($id, $operation, $exception->getMessage(), 409);
+        } catch (\Throwable) {
+            return $this->queuedError($id, $operation, 'Überspringen konnte nicht bestätigt werden. Bitte Review neu laden.', 500, 'unknown');
+        }
     }
 
     private function queuedError(string $id, string $operation, string $message, int $status, string $outcome = 'failed'): JsonResponse
@@ -366,22 +438,27 @@ final class ReviewController
             }
             // Resolve the submitted image through the same ownership-aware card
             // projection; a foreign image cannot become the return destination.
-            $view = $this->queue->get(array_replace($this->cardQuery($card, $trail['id']), ['evidence' => $parameters['displayed_evidence_id'] ?: $card['evidence']]), $id, $card['explicit']);
+            $view = $this->queue->get(array_replace($this->cardQuery($card, $trail['id']), ['evidence' => $parameters['displayed_evidence_id'] ?: $card['evidence']]), $id, $card['explicit'], $card['skip_rank'] ?? null);
             $card = $this->card($view, $card['explicit']);
             // Record the state shown when the case was skipped.
             $card['fingerprint'] = $fingerprint;
             $prompt = $this->dispositions->recordSkip($id, $parameters['context_token'], $trail['id'].':'.$trail['version']);
-            if ($prompt) {
-                $request->getSession()->set('review_recovery_prompt', ['id' => $id, 'fingerprint' => $fingerprint]);
-            }
+            $this->rememberSkipPrompt($request, $card, $prompt);
             $this->trails->forward($request->getSession(), $trail, $card);
-            $path = $this->queue->path($view->kind, $view->images, $id, null, $trail['id']);
+            $path = $this->advancePath($view, $trail);
             return new RedirectResponse($path.($prompt ? '&prompt='.rawurlencode($id) : ''), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $exception) {
             return $this->reviewError($request, $exception->getMessage(), Response::HTTP_BAD_REQUEST);
         } catch (\UnexpectedValueException $exception) {
             return isset($trail) ? $this->navigationFailure($request, $trail, $exception->getMessage(), Response::HTTP_CONFLICT)
                 : $this->reviewError($request, $exception->getMessage(), Response::HTTP_CONFLICT);
+        }
+    }
+
+    private function rememberSkipPrompt(Request $request, array $card, bool $prompt): void
+    {
+        if ($prompt) {
+            $request->getSession()->set('review_recovery_prompt', ['id' => $card['id'], 'fingerprint' => $card['fingerprint']]);
         }
     }
 
@@ -417,7 +494,7 @@ final class ReviewController
                 $trail = $this->trails->check($request->getSession(), $parameters['trail_id'], $parameters['trail_version'] ?? '', $id);
                 $request->attributes->set('_review_trail', $trail);
             }
-            $view = $trail === null ? null : $this->queue->get($this->cardQuery($trail['current'], $trail['id']), $id, $trail['current']['explicit']);
+            $view = $trail === null ? null : $this->queue->get($this->cardQuery($trail['current'], $trail['id']), $id, $trail['current']['explicit'], $trail['current']['skip_rank'] ?? null);
             if ($resume) {
                 $this->dispositions->resume($id, $parameters['context_token'] ?? '');
             } else {
@@ -429,7 +506,7 @@ final class ReviewController
                     'date' => $this->recoveryDueDate($parameters['due_date'] ?? '', $zone),
                     default => throw new \InvalidArgumentException('Ungültiger Termin für die Zurückstellung.'),
                 };
-                $this->dispositions->defer($id, $parameters['reason'] ?? '', trim($parameters['note'] ?? ''), $due, $parameters['context_token'] ?? '');
+                $this->dispositions->defer($id, $parameters['reason'] ?? '', array_key_exists('note', $parameters) ? trim((string) $parameters['note']) : null, $due, $parameters['context_token'] ?? '');
             }
             $message = $this->i18n->trans($resume ? 'Fall wieder in die Sichtung aufgenommen.' : 'Fall zurückgestellt. Bewertung und Belege bleiben erhalten.');
             if ($trail !== null && $view !== null) {
@@ -437,7 +514,7 @@ final class ReviewController
                 // Deferral changes the state recorded for this step.
                 $card['fingerprint'] = $this->queue->fingerprint($id);
                 $this->trails->forward($request->getSession(), $trail, $card);
-                $path = $this->queue->path($view->kind, $view->images, $id, null, $trail['id']);
+                $path = $this->advancePath($view, $trail);
             } else {
                 $path = $this->navigation->findingReturnPath($id, $parameters, 'review');
             }
@@ -521,7 +598,7 @@ final class ReviewController
             if (preg_match('/^[a-f0-9]{48}$/D', $session->id) !== 1 || $session->expiresAt->getTimestamp() <= time()) {
                 throw new InteractiveCaptureInvalidatedException('Invalid worker session.');
             }
-            $view = $this->queue->get($query, $id, true);
+            $view = $this->queue->get($query, $id, true, $this->trailCursorRank($trail, $id));
             $this->trails->displayed($request->getSession(), $trail, $this->card($view, true));
 
             return new RedirectResponse('/review/'.rawurlencode($id).'/interactive-session', Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
@@ -627,7 +704,7 @@ final class ReviewController
                 if ($current !== null && $this->queue->exists($current['id'])) {
                     $current['explicit'] = true;
                     $this->trails->displayed($request->getSession(), $trail, $current);
-                    $path = $this->queue->path($current['kind'], $current['images'], $current['after'], $current['evidence'], $trail['id'], $current['id']);
+                    $path = $this->queue->path($current['kind'], $current['images'], $current['after'], $current['evidence'], $trail['id'], $current['id'], $current['after_rank'] ?? null);
                 } else {
                     $path = $this->queue->path($card['kind'], $card['images'], null, null, $trail['id']);
                 }
@@ -635,7 +712,7 @@ final class ReviewController
                 return new RedirectResponse($path.(str_contains($path, '?') ? '&' : '?').'message='.rawurlencode($message), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
             }
             $this->trails->back($request->getSession(), $trail, $card);
-            $path = $this->queue->path($card['kind'], $card['images'], $card['after'], $card['evidence'], $trail['id'], $card['id']);
+            $path = $this->queue->path($card['kind'], $card['images'], $card['after'], $card['evidence'], $trail['id'], $card['id'], $card['after_rank'] ?? null);
             return new RedirectResponse($path, Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $exception) {
             return $this->reviewError($request, $exception->getMessage(), Response::HTTP_BAD_REQUEST);
@@ -667,7 +744,7 @@ final class ReviewController
             $card['fingerprint'] = $this->queue->resetForReview($id, $card['fingerprint'], $evidence);
             $card['evidence'] = $evidence;
             $this->trails->replaceCurrent($request->getSession(), $trail, $card);
-            $path = $this->queue->path($card['kind'], $card['images'], $card['after'], $evidence, $trail['id'], $id);
+            $path = $this->queue->path($card['kind'], $card['images'], $card['after'], $evidence, $trail['id'], $id, $card['after_rank'] ?? null);
             $message = $this->i18n->trans('Der Fall wurde auf unbewertet gesetzt.');
             return new RedirectResponse($path.'&message='.rawurlencode($message), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $exception) {
@@ -879,7 +956,7 @@ final class ReviewController
         }
         $query['trail'] = $trail['id'];
         $query['card'] = $id;
-        $view = $this->queue->get($query, $id, true);
+        $view = $this->queue->get($query, $id, true, $this->trailCursorRank($trail, $id));
         $this->trails->displayed($request->getSession(), $trail, $this->card($view, true));
 
         return $query;
@@ -890,7 +967,7 @@ final class ReviewController
     {
         $parsed = [];
         parse_str($query, $parsed);
-        $result = array_intersect_key($parsed, array_flip(['kind', 'images', 'after', 'trail', 'card', 'evidence']));
+        $result = array_intersect_key($parsed, array_flip(['kind', 'images', 'after', 'after_rank', 'trail', 'card', 'evidence']));
         foreach ($result as $key => $value) {
             if (!is_string($value) || (in_array($key, ['trail', 'card', 'evidence'], true) && !Uuid::isValid($value))) {
                 throw new HttpException(400, 'Ungültige Review-Auswahl.');
@@ -993,23 +1070,37 @@ final class ReviewController
         if ($card === null || !$this->queue->exists($card['id'])) {
             return $this->reviewError($request, $message, $status);
         }
-        $view = $this->queue->get($this->cardQuery($card, $trail['id']), $card['id'], $card['explicit']);
+        $view = $this->queue->get($this->cardQuery($card, $trail['id']), $card['id'], $card['explicit'], $card['skip_rank'] ?? null);
         return $this->render($request, $view, null, $this->i18n->trans($message), [], $status);
+    }
+
+    private function trailCursorRank(array $trail, ?string $id): ?int
+    {
+        $card = $trail['current'];
+        return ($card['explicit'] ?? false) && $card['id'] === $id ? ($card['skip_rank'] ?? null) : null;
     }
 
     private function card(ReviewQueueView $view, bool $explicit = false): ?array
     {
         return $view->detail === null ? null : [
             'id' => $view->detail->finding->getId(), 'kind' => $view->kind, 'images' => $view->images,
-            'after' => $view->after, 'evidence' => $view->selectedEvidenceId,
+            'after' => $view->after, 'after_rank' => $view->afterRank, 'skip_rank' => $view->cursorRank, 'evidence' => $view->selectedEvidenceId,
             'fingerprint' => $view->stateFingerprint, 'explicit' => $explicit,
         ];
     }
 
     private function cardQuery(array $card, string $trailId): array
     {
-        return array_filter(['kind' => $card['kind'], 'images' => $card['images'], 'after' => $card['after'], 'evidence' => $card['evidence'], 'trail' => $trailId,
+        return array_filter(['kind' => $card['kind'], 'images' => $card['images'], 'after' => $card['after'], 'after_rank' => $card['after_rank'] ?? null, 'evidence' => $card['evidence'], 'trail' => $trailId,
             'card' => $card['explicit'] ? $card['id'] : null], static fn ($value): bool => $value !== null);
+    }
+
+    private function advancePath(ReviewQueueView $view, array $trail): string
+    {
+        // Use the position the reviewer saw. Skip moves the live rank, and a
+        // decision can invalidate the fingerprint that gave the case its rank.
+        $card = $trail['current'];
+        return $this->queue->path($view->kind, $view->images, $card['id'], null, $trail['id'], afterRank: $card['skip_rank'] ?? $view->cursorRank);
     }
 
     private function render(Request $request, ReviewQueueView $view, ?string $message = null, ?string $error = null, array $submitted = [], int $status = Response::HTTP_OK): Response
@@ -1075,11 +1166,12 @@ final class ReviewController
         $cribrumClaims = $view->detail === null ? [] : ($this->cribrumClaims?->readClaims($view->detail->finding) ?? $view->claims);
         $reportEvidence = $view->detail === null ? [] : ($this->reportProjections?->evidence($view->detail->finding) ?? []);
         $contextToken = $view->detail === null ? '' : $this->queue->contextToken($view->detail->finding->getId(), $view->stateFingerprint);
-        $queuedCard = $queuedToken = '';
+        $queuedCard = $queuedToken = $queuedSkipToken = '';
         if ($view->detail !== null && $this->queue->queuedAvailable()) {
             $queuedCard = base64_encode(json_encode(['trail' => $trail['id'], 'generation' => $trail['queue_generation'],
                 'issued' => time(), 'card' => $this->card($view, $explicit)], JSON_THROW_ON_ERROR));
             $queuedToken = $this->csrf->getToken('review_queued_card_'.hash('sha256', $queuedCard))->getValue();
+            $queuedSkipToken = $this->csrf->getToken('review_queued_skip_'.$finding->getId())->getValue();
         }
         $recoveryPrompt = null;
         $prompt = $request->getSession()->get('review_recovery_prompt');

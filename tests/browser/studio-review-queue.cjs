@@ -193,6 +193,72 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     assert.match(await mixedOpen.text(), new RegExp(`data-current-id="${f.claimSelectionKeyboard.id}"`));
     checks.push('Queued claim selections are immutable snapshots; stale revisions leave claims unchanged and the case in the open review queue with feedback.');
 
+    if (process.env.STUDIO_REVIEW_QUEUE_ONLY !== 'claims') {
+      const skipContext = await context();
+      page = await skipContext.newPage();
+      const requests = [];
+      page.on('request', r => requests.push({ method: r.method(), path: new URL(r.url()).pathname }));
+      await page.goto(origin + '/review?images=missing');
+      await previews(page);
+      assert.equal(await id(page), f.noImage.id);
+      await page.evaluate(() => { window.__skipDocument = true; });
+      const skipGate = new Promise(resolve => { release = resolve; });
+      const skips = [];
+      await page.route('**/review/*/queued-skip', async route => {
+        const findingId = new URL(route.request().url()).pathname.split('/')[2];
+        skips.push(findingId);
+        if (findingId === f.noImage.id) await skipGate;
+        const response = await route.fetch();
+        assert.equal(response.status(), findingId === f.noImage.id ? 200 : 403);
+        await route.fulfill({ response });
+      });
+      await page.locator('#review-main').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(id => document.body.dataset.currentId === id, f.missing.id);
+      await idle(page);
+      assert.equal(await page.locator('body').getAttribute('data-review-pending'), '1');
+      await page.locator('[name="queued_skip_token"]').evaluate(input => { input.value = 'invalid'; });
+      await choose(page, '[data-review-skip]', f.queued.id);
+      assert.deepEqual(skips, [f.noImage.id], 'Second Skip waits behind the first');
+      assert.equal(await page.evaluate(() => window.__skipDocument), true);
+      assert.equal(requests.filter(r => r.path === '/review').length, 1, 'Fast skips use the prepared cards without a Review GET');
+      assert.equal(requests.filter(r => r.method === 'POST' && r.path.endsWith('/skip')).length, 0);
+      release();
+      await page.waitForFunction(() => document.body.dataset.reviewPending === '0');
+      assert.deepEqual(skips, [f.noImage.id, f.missing.id]);
+      assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /1.*nicht bestätigt/);
+      assert.equal(await page.locator('[data-review-save-queue-recovery]').isVisible(), true);
+      await page.waitForFunction(() => document.body.dataset.reviewQueueReady === '1');
+      await choose(page, '[data-review-back]', f.noImage.id);
+      assert.equal(await page.locator('[data-review-skip-badge]').innerText(), 'Übersprungen (1×)');
+      await skipContext.addCookies([{ name: 'lbb_locale', value: 'en', url: origin }]);
+      await page.reload();
+      assert.equal(await page.locator('[data-review-skip-badge]').innerText(), 'Skipped (1×)');
+      assert.equal(await page.locator('[data-review-quick-defer]').getAttribute('aria-keyshortcuts'), 'd');
+      await page.locator('#review-main').focus();
+      await page.keyboard.press('d');
+      await page.waitForFunction(id => document.body.dataset.currentId === id, f.missing.id);
+      await idle(page);
+      assert.equal(requests.filter(r => r.path === '/review/' + f.noImage.id + '/defer' && r.method === 'POST').length, 1);
+      checks.push('Enter and click advance on prepared cards before Skip saves, rejected skips use queue recovery, and Back retains the skip badge and D action.');
+
+      await page.unroute('**/review/*/queued-skip');
+      const prompt = page.locator('[data-review-recovery-prompt]');
+      for (const rank of [1, 2, 3]) {
+        await page.waitForFunction(() => document.body.dataset.reviewQueueReady === '1');
+        await choose(page, '[data-review-skip]', f.queued.id);
+        await page.waitForFunction(() => document.body.dataset.reviewPending === '0');
+        if (rank < 3) {
+          assert.equal(await prompt.count(), 0);
+          await choose(page, '[data-review-back]', f.missing.id);
+          assert.equal(await page.locator('[data-review-skip-badge]').innerText(), `Skipped (${rank}×)`);
+        }
+      }
+      await prompt.waitFor();
+      assert.equal(await prompt.locator('a').getAttribute('href'), '/findings/' + f.missing.id + '#review-recovery');
+      checks.push('The third queued skip shows the existing recovery prompt for the skipped case.');
+    }
+
     assert.deepEqual(outside, [], 'No live targets contacted');
     assert.deepEqual(errors, [], 'No browser errors');
     const end = (await snapshot()).snapshot;

@@ -132,6 +132,12 @@ final class ReviewBackTest extends DatabaseTestCase
         $kept = $this->postForm($html, 'review-assessment-form', ['assessment' => 'keep', 'evidence_id' => $image->getId()]);
         self::assertSame(303, $kept->getStatusCode());
         $end = $this->request($kept->headers->get('Location'))->getContent();
+        $completion = '//section[contains(@class, "review-completion")]';
+        $endView = $this->xpath($end);
+        self::assertSame(1, $endView->query($completion.'//h1[@data-review-focus]')->length);
+        self::assertSame('0', $endView->evaluate('normalize-space(('.$completion.'//dd)[last()])'));
+        self::assertSame('/findings', $endView->evaluate('string('.$completion.'//a[contains(@class, "lbb-btn--primary")]/@href)'));
+        self::assertSame(1, $endView->query($completion.'//button[@data-review-back and @form="review-back-form"]')->length);
         $ack = $this->rows('finding_review_acknowledgement');
         self::assertCount(1, $ack);
         $back = $this->postForm($end, 'review-back-form');
@@ -157,6 +163,25 @@ final class ReviewBackTest extends DatabaseTestCase
         self::assertNotNull($facts[0]['confirmed_at']);
         self::assertNull($facts[0]['fixed_at']);
         self::assertSame(1, self::getContainer()->get(StudioExportProfileService::class)->get(['profile' => 'report', 'screenshots' => 'basis'])->screenshotCount);
+    }
+
+    public function testReviewRoundAfterSkipStillOffersOpenCasesInTheSameSelection(): void
+    {
+        $finding = $this->finding('skipped');
+        $this->image($finding, 'basis.png');
+        $html = $this->request('/review?kind=unchecked&images=ready')->getContent();
+        $skip = $this->postForm($html, 'review-skip-form');
+        self::assertSame(303, $skip->getStatusCode());
+
+        $completion = $this->xpath($this->request($skip->headers->get('Location'))->getContent());
+        $card = '//section[contains(@class, "review-completion")]';
+        $counts = array_map(static fn (\DOMNode $item): string => $item->textContent, iterator_to_array($completion->query($card.'//dd'), false));
+        self::assertSame(['1', '1'], $counts);
+        $restart = $completion->evaluate('string('.$card.'//a[contains(@class, "lbb-btn--primary")]/@href)');
+        self::assertStringContainsString('kind=unchecked', $restart);
+        self::assertStringNotContainsString('after=', $restart);
+        self::assertStringContainsString('/review/'.$finding->getId().'/assessment', $this->request($restart)->getContent());
+        self::assertNull($this->state($finding)['manual_assessment']);
     }
 
     public function testResetRequiresConfirmationAndRejectsWrongCaseStaleDataAndOtherSessions(): void

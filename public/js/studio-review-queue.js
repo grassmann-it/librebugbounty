@@ -19,8 +19,9 @@
   };
   const jobs = [];
   const failures = [];
-  let state, cards = [], fetching, pumping, timer, expiryTimer, stoppedAt, advancingId, advancing = false, dirty = false, blocked = false, native = false, suspended = false;
+  let state, cards = [], fetching, pumping, timer, expiryTimer, stoppedAt, advancingCard, dirty = false, blocked = false, native = false, suspended = false;
   let restoredTrail, status, statusText, recovery, dismiss;
+  let skipPrompt;
   const allowed = () => !suspended && !document.hidden && !navigator.connection?.saveData && !['slow-2g', '2g'].includes(navigator.connection?.effectiveType);
   const generationOf = form => {
     try { return JSON.parse(atob(form?.querySelector('[name="queued_card"]')?.value || '')).generation ?? null; }
@@ -71,9 +72,19 @@
     recovery.hidden = dismiss.hidden = failures.length === 0;
     recovery.href = recoveryUrl();
     statusText.textContent = failures.length
-      ? t('{count} Bewertungen nicht bestätigt. Offene Fälle bitte erneut prüfen.', { count: failures.length })
-        + (jobs.length ? ' ' + t('{count} Bewertungen werden gespeichert …', { count: jobs.length }) : '')
-      : t('{count} Bewertungen werden gespeichert …', { count: jobs.length });
+      ? t('{count} Review-Aktionen nicht bestätigt. Offene Fälle bitte erneut prüfen.', { count: failures.length })
+        + (jobs.length ? ' ' + t('{count} Review-Aktionen werden gespeichert …', { count: jobs.length }) : '')
+      : t('{count} Review-Aktionen werden gespeichert …', { count: jobs.length });
+    if (skipPrompt && state.id !== skipPrompt) {
+      const template = state.root.querySelector('[data-review-queued-prompt-template]');
+      if (template) {
+        const prompt = template.content.cloneNode(true);
+        prompt.querySelector('details').dataset.reviewRecoveryPrompt = '';
+        prompt.querySelector('a').href = '/findings/' + encodeURIComponent(skipPrompt) + '#review-recovery';
+        template.before(prompt);
+      }
+      skipPrompt = null;
+    }
   };
   const fail = (job, uncertain, message) => {
     const existing = failures.find(failure => failure.operationId === job.operationId && failure.id === job.id);
@@ -100,20 +111,23 @@
     discardCards();
     return true;
   };
-  const tail = () => cards.at(-1)?.id || advancingId || state?.id;
+  const tail = () => cards.at(-1) || advancingCard || state;
   const schedule = (immediate = false) => {
     clearTimeout(timer);
     if (expireCards()) renderStatus();
-    if (!state?.generation || !state.limit || native || blocked || state.root.dataset.reviewSubmitting === 'true' || !allowed() || fetching || advancing || cards.length >= state.limit || stoppedAt?.cursor === tail()) return;
+    if (!state?.generation || !state.limit || native || blocked || state.root.dataset.reviewSubmitting === 'true' || !allowed()
+        || fetching || advancingCard || jobs.some(job => job.action === 'skip') || cards.length >= state.limit || stoppedAt?.cursor === tail()?.id) return;
     timer = setTimeout(() => { void prefetch(); }, immediate === true ? 0 : 200);
   };
   const prefetch = async () => {
-    if (!state?.generation || !state.limit || native || blocked || state.root.dataset.reviewSubmitting === 'true' || !allowed() || fetching || advancing || cards.length >= state.limit || !state.id || stoppedAt?.cursor === tail()) return;
+    if (!state?.generation || !state.limit || native || blocked || state.root.dataset.reviewSubmitting === 'true' || !allowed()
+        || fetching || advancingCard || jobs.some(job => job.action === 'skip') || cards.length >= state.limit || !state.id || stoppedAt?.cursor === tail()?.id) return;
     const context = state.context;
-    const after = tail();
+    const { id: after, skipRank: afterRank } = tail();
     const url = new URL('/review/preview', location.href);
     for (const key of ['trail', 'kind', 'images']) url.searchParams.set(key, state[key]);
     url.searchParams.set('after', after);
+    url.searchParams.set('after_rank', afterRank);
     // Make the first cards usable promptly, then fill a larger configured buffer
     // without one large render request or parallel speculative requests.
     const count = Math.min(batchSize, state.limit - cards.length);
@@ -128,39 +142,42 @@
       const batch = await response.json();
       // A normal forward transition preserves context and the tail cursor. Do
       // not throw away an in-flight refill merely because its first card moved.
-      if (request.signal.aborted || state?.context !== context || native || blocked || tail() !== after) return;
+      if (request.signal.aborted || state?.context !== context || native || blocked || tail()?.id !== after || tail()?.skipRank !== afterRank) return;
       if (!Array.isArray(batch.cards) || batch.cards.length > count) throw new Error('Invalid review preview batch');
       const staged = [];
       let cursor = after;
+      let cursorRank = afterRank;
       for (const card of batch.cards) {
         if (typeof card.id !== 'string' || typeof card.html !== 'string' || typeof card.url !== 'string') throw new Error('Invalid review preview card');
         const destination = new URL(card.url, location.href);
         if (destination.origin !== location.origin || destination.pathname !== '/review' || destination.username || destination.password
-            || card.id === state.id || card.id === advancingId || cards.some(c => c.id === card.id) || staged.some(c => c.id === card.id) || jobs.some(job => job.id === card.id)) throw new Error('Invalid review preview destination');
+            || card.id === state.id || card.id === advancingCard?.id || cards.some(c => c.id === card.id) || staged.some(c => c.id === card.id) || jobs.some(job => job.id === card.id)) throw new Error('Invalid review preview destination');
         const page = parse(card.html, card.id);
         const form = page.querySelector('[data-review-form]');
-        if (!form?.querySelector('[name="queued_card"]')?.value || !form.querySelector('[name="queued_token"]')?.value
+        const skipRank = page.body.dataset.reviewSkipRank;
+        if (!/^\d+$/.test(skipRank || '') || !form?.querySelector('[name="queued_card"]')?.value || !form.querySelector('[name="queued_token"]')?.value
             || generationOf(form) !== state.generation || form.querySelector('[name="after"]')?.value !== cursor
             || form.querySelector('[name="kind"]')?.value !== state.kind || form.querySelector('[name="images"]')?.value !== state.images
-            || destination.searchParams.get('after') !== cursor || destination.searchParams.get('trail') !== state.trail
+            || destination.searchParams.get('after') !== cursor || destination.searchParams.get('after_rank') !== cursorRank || destination.searchParams.get('trail') !== state.trail
             || (destination.searchParams.get('kind') || 'all') !== state.kind || (destination.searchParams.get('images') || 'ready') !== state.images) throw new Error('Invalid review preview context');
-        staged.push({ id: card.id, url: destination.href, page, at: Date.now() });
+        staged.push({ id: card.id, skipRank, url: destination.href, page, at: Date.now() });
         cursor = card.id;
+        cursorRank = skipRank;
       }
       // A malformed middle entry must not leave a gap and silently bypass its
       // case. Commit only a complete, contiguous batch.
       cards.push(...staged);
       progressed = staged.length > 0;
-      stoppedAt = batch.exhausted === true || !progressed ? { cursor: tail(), reason: 'end' } : null;
+      stoppedAt = batch.exhausted === true || !progressed ? { cursor: tail()?.id, reason: 'end' } : null;
     } catch (_) {
       // Retry only after another real interaction/network visibility update,
       // never spin on a failed, malformed or empty speculative response.
-      if (fetching === request && state?.context === context && !native && !blocked) stoppedAt = { cursor: tail(), reason: 'error' };
+      if (fetching === request && state?.context === context && !native && !blocked) stoppedAt = { cursor: tail()?.id, reason: 'error' };
     } finally {
       clearTimeout(deadline);
       if (fetching === request) fetching = null;
       renderStatus();
-      if (progressed || state?.context !== context || tail() !== after) schedule(true);
+      if (progressed || state?.context !== context || tail()?.id !== after || tail()?.skipRank !== afterRank) schedule(true);
     }
   };
   const pump = () => {
@@ -173,8 +190,9 @@
         try {
           const response = await fetch(job.url, { method: 'POST', body: job.data, credentials: 'same-origin', signal: request.signal, headers: { Accept: 'application/json' } });
           const receipt = await response.json();
-          if (receipt.id !== job.id || receipt.operationId !== job.operationId || typeof receipt.ok !== 'boolean') throw new Error('Invalid assessment receipt');
+          if (receipt.id !== job.id || receipt.operationId !== job.operationId || typeof receipt.ok !== 'boolean') throw new Error('Invalid review receipt');
           if (!response.ok || !receipt.ok) fail(job, receipt.outcome === 'unknown', receipt.message || '');
+          else if (job.action === 'skip' && receipt.prompt === true) skipPrompt = job.id;
         } catch (_) {
           // A response can be lost after commit. Do not retry or relabel it as
           // unsaved: the authoritative open queue decides what needs review.
@@ -205,7 +223,7 @@
         if (state.id !== id && stoppedAt?.reason === 'error') stoppedAt = null;
       }
       const context = same ? state.context : {};
-      state = { root, callbacks, trail, kind, images, id, generation, limit, context };
+      state = { root, callbacks, trail, kind, images, id, skipRank: root.dataset.reviewCursorRank, generation, limit, context };
       native = false;
       if (dirty) {
         const back = root.querySelector('[data-review-back]');
@@ -226,33 +244,58 @@
 
     trySubmit(form, submitter) {
       if (blocked) return true;
-      if (!state?.limit || advancing || jobs.length >= maxPending || !form.matches('[data-review-form]') || !['confirmed', 'fixed', 'keep'].includes(submitter.value)) return false;
-      if (!form.querySelector('[name="queued_card"]')?.value || !form.querySelector('[name="queued_token"]')?.value) return false;
+      if (!state?.limit || advancingCard || jobs.length >= maxPending) return false;
+      const skip = form.matches('[data-review-skip-form]');
+      if (!skip && (!form.matches('[data-review-form]') || !['confirmed', 'fixed', 'keep'].includes(submitter.value))) return false;
+      const skipToken = form.elements.namedItem('queued_skip_token')?.value;
+      if (skip && !skipToken) return false;
+      const bindingForm = skip ? state.root.querySelector('[data-review-form]') : form;
+      const binding = bindingForm?.elements.namedItem('queued_card')?.value;
+      const token = bindingForm?.elements.namedItem('queued_token')?.value;
+      if (!binding || !token) return false;
       if (expireCards()) renderStatus();
       const next = cards[0];
       if (!next || !state.callbacks?.advance) { schedule(); return false; }
       const data = new FormData(form);
       if (submitter.name) data.append(submitter.name, submitter.value);
+      if (skip) {
+        data.set('_token', skipToken);
+        data.delete('queued_skip_token');
+      }
+      data.set('queued_card', binding);
+      data.set('queued_token', token);
       const operation = operationId();
       data.set('operation_id', operation);
       const url = new URL(form.action, location.href);
-      if (url.origin !== location.origin || !url.pathname.endsWith('/assessment')) return false;
-      url.pathname = url.pathname.replace(/\/assessment$/, '/queued-assessment');
-      const job = { id: state.id, operationId: operation, data, url: url.href };
-      jobs.push(job); cards.shift(); dirty = true; advancing = true; advancingId = next.id;
+      const action = skip ? 'skip' : 'assessment';
+      if (url.origin !== location.origin || !url.pathname.endsWith('/' + action)) return false;
+      url.pathname = url.pathname.slice(0, -action.length) + 'queued-' + action;
+      const job = { id: state.id, operationId: operation, data, url: url.href, action };
+      jobs.push(job);
+      cards.shift();
+      if (skip) {
+        // Skip can reinsert the outgoing card among the prepared suffix.
+        // The next card and any unseen cards still come first. Refill the
+        // rest from the updated server order once the writes settle.
+        const firstUncertain = cards.findIndex(card => Number(card.skipRank) > 0);
+        if (firstUncertain !== -1) cards.splice(firstUncertain);
+        stoppedAt = null;
+        fetching?.abort(); fetching = null;
+      }
+      dirty = true; advancingCard = next;
       state.root.dataset.reviewArriving = 'true';
       persist(); renderStatus();
       const callback = state.callbacks.advance;
       void pump();
-      Promise.resolve().then(() => callback(next.page, next.url, submitter.value)).catch(() => {
+      Promise.resolve().then(() => callback(next.page, next.url, skip ? 'skip' : submitter.value)).catch(() => {
         // Saving is independent of a cosmetic/rendering failure. Recovery GET
         // refreshes the actual state; never submit the old card a second time.
         fail(job, true, ''); persist(); renderStatus();
         blocked = true;
         state.root.dataset.reviewSubmitting = 'true';
-        state.root.querySelectorAll('[data-review-confirm], [data-review-fixed], [data-review-keep], [data-review-skip], [data-review-back], [data-review-discard] button[type="submit"], [data-review-form] button[type="submit"], [data-review-defer-form] button[type="submit"]').forEach(button => { button.disabled = true; });
+        state.root.querySelectorAll('[data-review-confirm], [data-review-fixed], [data-review-keep], [data-review-skip], [data-review-quick-defer], [data-review-back], [data-review-discard] button[type="submit"], [data-review-form] button[type="submit"], [data-review-defer-form] button[type="submit"]').forEach(button => { button.disabled = true; });
       }).finally(() => {
-        advancing = false; advancingId = null; delete state.root.dataset.reviewArriving;
+        advancingCard = null; delete state.root.dataset.reviewArriving;
         schedule(true);
         window.LibreReviewPreload?.refill();
       });
@@ -266,7 +309,7 @@
       if (!dirty) return data;
       if (form.matches('[data-review-reset-form]')) throw new Error('Reload before resetting a review assessment');
       await drain();
-      // Skip/Back still use their audited native trail. Refresh only their
+      // Native actions use the current audited trail. Refresh only their
       // navigation credentials; user-selected claims/evidence stay captured.
       const request = new AbortController();
       const deadline = setTimeout(() => request.abort(), 15000);
@@ -278,7 +321,8 @@
       } finally { clearTimeout(deadline); }
       const selector = form.matches('[data-review-back-form]') ? '[data-review-back-form]'
         : form.matches('[data-review-skip-form]') ? '[data-review-skip-form]'
-          : form.matches('[data-review-defer-form]') ? '[data-review-defer-form]' : '[data-review-form]';
+          : form.matches('[data-review-quick-defer-form]') ? '[data-review-quick-defer-form]'
+            : form.matches('[data-review-defer-form]') ? '[data-review-defer-form]' : '[data-review-form]';
       const fresh = page.querySelector(selector);
       if (!fresh) throw new Error('Missing synchronized review form');
       const previousContext = data.get('context_token');

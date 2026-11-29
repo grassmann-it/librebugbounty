@@ -60,6 +60,9 @@
               <button class="review-button lbb-btn lbb-btn--small review-button-fixed review-key-fixed" data-shortcut-action="review.fixed" type="submit" form="review-assessment-form" name="assessment" value="fixed" data-review-fixed<?= !$canAssess ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.fixed" aria-hidden="true" hidden>←</kbd><span><?= $escape($fixedLabel) ?></span></button>
               <button class="review-button lbb-btn lbb-btn--small review-key-skip" data-shortcut-action="review.skip" type="submit" form="review-skip-form" data-review-skip<?= $finding === null ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.skip" hidden>↵</kbd><span><?= $escape($t('Überspringen')) ?></span></button>
               <button class="review-button lbb-btn lbb-btn--small review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
+              <?php if ($canQuickDefer): ?>
+                <button class="review-button lbb-btn lbb-btn--small review-key-quick-defer" data-shortcut-action="review.quick_defer" type="submit" form="review-quick-defer-form" data-review-quick-defer><kbd data-shortcut-hint="review.quick_defer" aria-hidden="true" hidden>D</kbd><span><?= $escape($t('Offline/Wartung')) ?></span></button>
+              <?php endif; ?>
             </div>
           </div>
           <p class="review-submit-status" role="status" aria-live="polite" data-review-submit-status></p>

@@ -37,9 +37,9 @@ final class ReviewQueueService
     }
 
     /** @param array<string, mixed> $query */
-    public function get(array $query, ?string $currentId = null, bool $explicitReview = false): ReviewQueueView
+    public function get(array $query, ?string $currentId = null, bool $explicitReview = false, ?int $cursorRank = null): ReviewQueueView
     {
-        return $this->project($query, $currentId, $explicitReview, $this->supply());
+        return $this->project($query, $currentId, $explicitReview, $this->supply(), $cursorRank);
     }
 
     public function readyCount(): int
@@ -77,24 +77,24 @@ final class ReviewQueueService
     }
 
     /** Upcoming projections share one queue scan; they never alter navigation. */
-    public function preview(array $query, int $limit = 5): array
+    public function preview(array $query, int $limit = 5, ?string $exclude = null): array
     {
         $this->filters($query);
         $supply = $this->supply();
         $views = [];
         for ($i = 0; $i < min(10, max(1, $limit)); ++$i) {
-            $view = $this->project($query, null, false, $supply);
+            $view = $this->project($query, null, false, $supply, exclude: $exclude);
             if ($view->detail === null) break;
             $views[] = $view;
             $query['after'] = $view->detail->finding->getId();
-            unset($query['evidence'], $query['card']);
+            unset($query['after_rank'], $query['evidence'], $query['card']);
         }
         return $views;
     }
 
-    private function project(array $query, ?string $currentId, bool $explicitReview, array $supply): ReviewQueueView
+    private function project(array $query, ?string $currentId, bool $explicitReview, array $supply, ?int $cursorRank = null, ?string $exclude = null): ReviewQueueView
     {
-        [$kind, $images, $after] = $this->filters($query);
+        [$kind, $images, $after, $afterRank] = $this->filters($query);
         $trail = is_string($query['trail'] ?? null) ? $query['trail'] : null;
         $card = $explicitReview ? $currentId : null;
         $connection = $this->entityManager->getConnection();
@@ -105,12 +105,17 @@ final class ReviewQueueService
         if ($lastReviewedId !== null && $connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$lastReviewedId]) === false) {
             $lastReviewedId = null;
         }
-        [$candidates, $ready, $noticesAvailable, $now] = $supply;
+        [$candidates, $ready, $noticesAvailable, $now, $skips] = $supply;
 
-        $anchor = $after === null ? false : $connection->fetchAssociative('SELECT created_at, id FROM finding WHERE id = ?', [$after]);
-        if ($after !== null && $anchor === false && !$explicitReview) {
+        $anchor = $after === null ? null : $this->position($after, $candidates, $skips);
+        if ($after !== null && $anchor === null && !$explicitReview) {
             throw new \InvalidArgumentException('Der Ausgangsfall ist nicht mehr vorhanden. Den Review-Vorrat bitte neu öffnen.');
         }
+        $afterRank ??= $anchor['skip_rank'] ?? null;
+        if ($anchor !== null) {
+            $anchor['skip_rank'] = $afterRank;
+        }
+        $anchorKey = $anchor === null ? null : self::orderKey($anchor);
         $counts = ['all' => 0, 'inconclusive' => 0, 'error' => 0, 'unchecked' => 0, 'ready' => 0, 'missing' => 0, 'changed' => 0];
         $filtered = [];
         $remaining = [];
@@ -132,11 +137,21 @@ final class ReviewQueueService
                 continue;
             }
             $filtered[] = $candidate;
-            if ($anchor === false || [$candidate['created_at'], $candidate['id']] > [$anchor['created_at'], $anchor['id']]) {
+            // A skip can move its own anchor past the saved cursor. Allow it
+            // later in the round, once another case comes first.
+            if ($candidate['id'] !== $exclude && ($anchorKey === null || self::orderKey($candidate) > $anchorKey)
+                && ($remaining !== [] || $candidate['id'] !== $after)) {
                 $remaining[] = $candidate;
             }
         }
         $id = $currentId ?? ($remaining[0]['id'] ?? null);
+        $position = $id === null ? null : $this->position($id, $candidates, $skips);
+        // A reopened card can have a newer live rank than the cursor saved in
+        // the trail. Keep the live count for display and the old rank for navigation.
+        $skipRank = $position['skip_rank'] ?? 0;
+        if ($position !== null) {
+            $position['skip_rank'] = $cursorRank ?? $skipRank;
+        }
         // Capture the state before hydrating the card. An observation arriving
         // during rendering makes this token stale rather than authorizing a
         // decision about unseen data.
@@ -166,10 +181,10 @@ final class ReviewQueueService
         // Advisory only: use the SAME cursor as the next action, including a
         // card reopened via Back. Never hydrate upcoming cases or open a trail.
         $preloadImages = [];
-        if ($currentDetail !== null) {
-            $cursor = [$currentDetail->finding->getCreatedAt()->format('Y-m-d H:i:s'), $id];
+        if ($position !== null && $currentDetail !== null) {
+            $cursor = self::orderKey($position);
             $upcoming = array_slice(array_values(array_filter($filtered,
-                static fn (array $candidate): bool => [$candidate['created_at'], $candidate['id']] > $cursor,
+                static fn (array $candidate): bool => $candidate['id'] !== $id && self::orderKey($candidate) > $cursor,
             )), 0, $this->settings->getReviewPreloadCount());
             foreach ($upcoming as $candidate) {
                 $shot = $ready[$candidate['id']] ?? null;
@@ -193,9 +208,9 @@ final class ReviewQueueService
             counts: $counts,
             total: count($filtered),
             remaining: count($remaining),
-            nextPath: $this->path($kind, $images, $id ?? $after, null, $trail),
+            nextPath: $this->path($kind, $images, $id ?? $after, null, $trail, afterRank: $position['skip_rank'] ?? $afterRank),
             restartPath: $this->path($kind, $images),
-            currentPath: $this->path($kind, $images, $after, is_string($query['evidence'] ?? null) && $query['evidence'] === $selectedEvidenceId ? $selectedEvidenceId : null, $trail, $card),
+            currentPath: $this->path($kind, $images, $after, is_string($query['evidence'] ?? null) && $query['evidence'] === $selectedEvidenceId ? $selectedEvidenceId : null, $trail, $card, $afterRank),
             after: $after,
             eligible: $expired
                 ? ($currentNotice?->observations ?? []) !== []
@@ -211,6 +226,9 @@ final class ReviewQueueService
             preloadImages: $preloadImages,
             claims: $claims,
             claimObservationId: $claimObservationId,
+            afterRank: $afterRank,
+            skipRank: $skipRank,
+            cursorRank: $position['skip_rank'] ?? 0,
         );
     }
 
@@ -219,24 +237,32 @@ final class ReviewQueueService
         $connection = $this->entityManager->getConnection();
         $now = new \DateTimeImmutable();
         $candidates = $connection->fetchAllAssociative(
-            $this->candidatesSql().' ORDER BY f.created_at ASC, f.id ASC',
+            $this->candidatesSql(),
             ['now' => $now->format('Y-m-d H:i:s')],
         );
+        $candidates = array_column($candidates, null, 'id');
         $noticesAvailable = $this->notices->available();
         $notices = $this->notices->forFindings();
         $noticeIds = array_keys(array_filter($notices, static fn ($notice): bool => $notice->observations !== []));
         if ($noticeIds !== []) {
-            $byId = array_column($candidates, null, 'id');
             foreach ($connection->fetchAllAssociative('SELECT id, created_at, fixed_review_due_at FROM finding WHERE id IN ('.implode(',', array_fill(0, count($noticeIds), '?')).')', $noticeIds) as $candidate) {
-                if ($candidate['fixed_review_due_at'] !== null && isset($byId[$candidate['id']])) {
-                    $byId[$candidate['id']]['independent_notice'] = true;
+                if ($candidate['fixed_review_due_at'] !== null && isset($candidates[$candidate['id']])) {
+                    $candidates[$candidate['id']]['independent_notice'] = true;
                 } else {
-                    $byId[$candidate['id']] = $candidate + ['result' => 'changed'];
+                    $candidates[$candidate['id']] = $candidate + ['result' => 'changed'];
                 }
             }
-            $candidates = array_values($byId);
-            usort($candidates, static fn (array $a, array $b): int => [$a['created_at'], $a['id']] <=> [$b['created_at'], $b['id']]);
         }
+        $skips = [];
+        if (ReviewDispositionService::available($connection)) {
+            foreach ($connection->iterateAssociative('SELECT finding_id, context_fingerprint, skip_count FROM finding_review_skip') as $row) {
+                $skips[$row['finding_id']][$row['context_fingerprint']] = (int) $row['skip_count'];
+            }
+        }
+        foreach (array_keys($candidates) as $id) {
+            $candidates[$id]['skip_rank'] = $this->skipRank($id, $skips);
+        }
+        uasort($candidates, static fn (array $a, array $b): int => self::orderKey($a) <=> self::orderKey($b));
         $ready = [];
         // All evidence paths are read together. Only the displayed case receives
         // its full entity/detail projection; job status cannot prove file presence.
@@ -251,7 +277,29 @@ final class ReviewQueueService
             }
         }
 
-        return [$candidates, $ready, $noticesAvailable, $now];
+        return [$candidates, $ready, $noticesAvailable, $now, $skips];
+    }
+
+    private static function orderKey(array $position): array
+    {
+        return [$position['skip_rank'], $position['created_at'], $position['id']];
+    }
+
+    private function position(string $id, array $candidates, array $skips): ?array
+    {
+        if (isset($candidates[$id])) {
+            return $candidates[$id];
+        }
+        $row = $this->entityManager->getConnection()->fetchAssociative('SELECT created_at, id FROM finding WHERE id = ?', [$id]);
+
+        return $row === false ? null : $row + ['skip_rank' => $this->skipRank($id, $skips)];
+    }
+
+    private function skipRank(string $id, array $skips): int
+    {
+        // An observation can change before the next Skip POST replaces the
+        // stored counter. Only the current review context counts toward rank.
+        return isset($skips[$id]) ? ($skips[$id][$this->fingerprint($id)] ?? 0) : 0;
     }
 
     /** @return list<array<string,mixed>> */
@@ -355,7 +403,7 @@ final class ReviewQueueService
         }
     }
 
-    /** @return array{string, string, ?string} */
+    /** @return array{string, string, ?string, ?int} */
     public function filters(array $query): array
     {
         $kind = $query['kind'] ?? 'all';
@@ -368,10 +416,29 @@ final class ReviewQueueService
             throw new \InvalidArgumentException('Ungültige Review-Auswahl.');
         }
 
-        return [$kind, $images, $after === '' ? null : $after];
+        $after = $after === '' ? null : $after;
+        $afterRank = self::parseAfterRank($query['after_rank'] ?? null);
+        if ($afterRank !== null && $after === null) {
+            throw new \InvalidArgumentException('Ungültige Review-Auswahl.');
+        }
+
+        return [$kind, $images, $after, $afterRank];
     }
 
-    public function path(string $kind, string $images, ?string $after = null, ?string $evidence = null, ?string $trail = null, ?string $card = null): string
+    public static function parseAfterRank(mixed $value): ?int
+    {
+        if ($value === null) {
+            return null;
+        }
+        $rank = is_string($value) || is_int($value) ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) : false;
+        if ($rank === false) {
+            throw new \InvalidArgumentException('Ungültige Review-Auswahl.');
+        }
+
+        return $rank;
+    }
+
+    public function path(string $kind, string $images, ?string $after = null, ?string $evidence = null, ?string $trail = null, ?string $card = null, ?int $afterRank = null): string
     {
         $query = [];
         if ($kind !== 'all') {
@@ -382,6 +449,9 @@ final class ReviewQueueService
         }
         if ($after !== null) {
             $query['after'] = $after;
+            if ($afterRank !== null) {
+                $query['after_rank'] = $afterRank;
+            }
         }
         if ($evidence !== null) {
             $query['evidence'] = $evidence;

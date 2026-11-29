@@ -394,6 +394,11 @@ if (preg_match('~^/interactive-sessions(?:/([a-f0-9]{48})(?:/(status|frame|input
 }
 if ($path === '/__studio_review_fixture') {
     $database = new PDO('sqlite:'.$root.'/database.sqlite');
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE') {
+        $database->exec('DELETE FROM finding_review_skip');
+        http_response_code(204);
+        return;
+    }
     $snapshot = [];
     foreach (['domain', 'finding', 'screenshot_job', 'retest_run', 'evidence', 'finding_assessment', 'finding_review_acknowledgement', 'finding_assessment_reset', 'finding_assessment_cancellation'] as $table) {
         $order = $table === 'finding_assessment_cancellation' ? 'assessment_id' : 'id';

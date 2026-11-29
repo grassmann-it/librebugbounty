@@ -50,12 +50,14 @@ final class ReviewDispositionService
 
     public function defer(string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, string $contextToken): void
     {
+        // A null note means "not submitted" (quick defer): keep any stored note. An empty note clears it.
+        $keepNote = $note === null;
         $note = trim($note ?? '');
         if (!in_array($reason, self::REASONS, true) || mb_strlen($note) > 2000 || ($due !== null && $due <= new \DateTimeImmutable())) {
             throw new \InvalidArgumentException('Bitte einen gültigen Grund, höchstens 2000 Zeichen Notiz und einen zukünftigen Termin wählen.');
         }
-        $this->mutate($id, $contextToken, function (Connection $connection) use ($id, $reason, $note, $due): void {
-            $this->storeDeferral($connection, $id, $reason, $note === '' ? null : $note, $due, new \DateTimeImmutable());
+        $this->mutate($id, $contextToken, function (Connection $connection) use ($id, $reason, $note, $due, $keepNote): void {
+            $this->storeDeferral($connection, $id, $reason, $note === '' ? null : $note, $due, new \DateTimeImmutable(), $keepNote);
         });
     }
 
@@ -64,7 +66,7 @@ final class ReviewDispositionService
     {
         $connection = $this->entityManager->getConnection();
         $now = new \DateTimeImmutable();
-        $this->storeDeferral($connection, $id, $reason, null, null, $now);
+        $this->storeDeferral($connection, $id, $reason, null, null, $now, true);
         $connection->executeStatement(
             'INSERT INTO finding_review_batch_deferral (finding_id, revision, reason, changed_at)
              SELECT finding_id, revision, reason, changed_at FROM finding_review_disposition WHERE finding_id = ?',
@@ -72,11 +74,11 @@ final class ReviewDispositionService
         );
     }
 
-    private function storeDeferral(Connection $connection, string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, \DateTimeImmutable $now): void
+    private function storeDeferral(Connection $connection, string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, \DateTimeImmutable $now, bool $keepNote = false): void
     {
         $connection->executeStatement(
-            "INSERT INTO finding_review_disposition (finding_id, revision, state, reason, note, due_at, changed_at, retry_state) VALUES (?, 1, 'deferred', ?, ?, ?, ?, ?) ON CONFLICT(finding_id) DO UPDATE SET revision = revision + 1, state = 'deferred', reason = excluded.reason, note = excluded.note, due_at = excluded.due_at, changed_at = excluded.changed_at, retry_state = excluded.retry_state, retry_token = NULL, retry_started_at = NULL, retry_finished_at = NULL, retry_result = NULL, retry_message = NULL, retry_run_id = NULL, retry_context = NULL",
-            [$id, $reason, $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $due === null ? null : 'pending'],
+            "INSERT INTO finding_review_disposition (finding_id, revision, state, reason, note, due_at, changed_at, retry_state) VALUES (?, 1, 'deferred', ?, ?, ?, ?, ?) ON CONFLICT(finding_id) DO UPDATE SET revision = revision + 1, state = 'deferred', reason = excluded.reason, note = CASE WHEN CAST(? AS INTEGER) = 1 THEN finding_review_disposition.note ELSE excluded.note END, due_at = excluded.due_at, changed_at = excluded.changed_at, retry_state = excluded.retry_state, retry_token = NULL, retry_started_at = NULL, retry_finished_at = NULL, retry_result = NULL, retry_message = NULL, retry_run_id = NULL, retry_context = NULL",
+            [$id, $reason, $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $due === null ? null : 'pending', (int) $keepNote],
         );
         $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$id]);
     }

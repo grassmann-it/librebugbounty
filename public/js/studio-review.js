@@ -44,10 +44,12 @@
     const backForm = root.querySelector('[data-review-back-form]');
     const resetForm = root.querySelector('[data-review-reset-form]');
     const deferForm = root.querySelector('[data-review-defer-form]');
+    const quickDeferForm = root.querySelector('[data-review-quick-defer-form]');
     const fixed = root.querySelector('[data-review-fixed]');
     const confirm = root.querySelector('[data-review-confirm]');
     const keep = root.querySelector('[data-review-keep]');
     const skip = root.querySelector('[data-review-skip]');
+    const quickDefer = root.querySelector('[data-review-quick-defer]');
     const back = root.querySelector('[data-review-back]');
     const poc = root.querySelector('[data-review-poc-open][data-shortcut-action="review.poc"]');
     const submitStatus = root.querySelector('[data-review-submit-status]');
@@ -285,7 +287,7 @@
       if (!nextShell || !nextRoot) throw new Error('Invalid review response');
       lifecycle.abort();
       root.querySelector('[data-review-shell]').replaceWith(nextShell);
-      ['reviewTrail', 'reviewDecisionDelay', 'reviewPreloadCount', 'total', 'remaining', 'currentId'].forEach((key) => { root.dataset[key] = nextRoot.dataset[key] || ''; });
+      ['reviewTrail', 'reviewDecisionDelay', 'reviewPreloadCount', 'total', 'remaining', 'currentId', 'reviewSkipRank', 'reviewCursorRank'].forEach((key) => { root.dataset[key] = nextRoot.dataset[key] || ''; });
       window.LibreBugBountyShortcuts?.update(page);
       document.title = page.title;
       if (url) window.history.pushState(null, '', url);
@@ -319,7 +321,7 @@
     };
     const send = async (actionForm, submitter) => {
       // A lost response may follow a committed POST. Never retry it automatically.
-      const direction = actionForm === backForm ? 'back' : [skipForm, deferForm].includes(actionForm) ? 'skip' : submitter.value;
+      const direction = actionForm === backForm ? 'back' : [skipForm, deferForm, quickDeferForm].includes(actionForm) ? 'skip' : submitter.value;
       networkMessage.textContent = submitStatus?.textContent || t('Bewertung wird gespeichert …');
       // Quick saves should not flash a status banner over every card.
       const progressTimer = window.setTimeout(() => { if (!signal.aborted) network.hidden = false; }, 180);
@@ -404,7 +406,7 @@
     };
 
     // Keep the submitter enabled: its name/value belongs in the native POST.
-    const actionForms = [form, skipForm, backForm, resetForm, deferForm].filter(Boolean);
+    const actionForms = [form, skipForm, backForm, resetForm, deferForm, quickDeferForm].filter(Boolean);
     actionForms.forEach((actionForm) => {
       on(actionForm, 'submit', (event) => {
         if (submitting || root.dataset.reviewArriving === 'true' || !event.submitter || event.submitter.disabled || (actionForm === form && event.submitter.value !== 'keep' && delayLocked)) {
@@ -420,7 +422,7 @@
         root.dataset.reviewSubmitting = 'true';
         actionForm.dataset.submitting = 'true';
         actionForm.setAttribute('aria-busy', 'true');
-        [fixed, confirm, keep, skip, back].forEach((button) => button?.setAttribute('aria-disabled', 'true'));
+        [fixed, confirm, keep, skip, back, quickDefer].forEach((button) => button?.setAttribute('aria-disabled', 'true'));
         if (submitStatus) submitStatus.textContent = actionForm === backForm ? t('Vorheriger Fall wird geöffnet …')
           : actionForm === resetForm ? t('Bewertung wird zurückgesetzt …')
           : actionForm === skipForm ? t('Nächster Fall wird geöffnet …')
@@ -435,7 +437,7 @@
       if (!event.persisted) return;
       submitting = false;
       delete root.dataset.reviewSubmitting;
-      [fixed, confirm, keep, skip, back].forEach((button) => button?.removeAttribute('aria-disabled'));
+      [fixed, confirm, keep, skip, back, quickDefer].forEach((button) => button?.removeAttribute('aria-disabled'));
       actionForms.forEach((actionForm) => {
         delete actionForm.dataset.submitting;
         actionForm.removeAttribute('aria-busy');
@@ -459,7 +461,7 @@
         url.searchParams.set('evidence', id);
         window.history.replaceState(window.history.state, '', url);
         const returnUrl = new URL('/review', window.location.origin);
-        ['kind', 'images', 'after', 'evidence', 'trail', 'card'].forEach((name) => {
+        ['kind', 'images', 'after', 'after_rank', 'evidence', 'trail', 'card'].forEach((name) => {
           if (url.searchParams.has(name)) returnUrl.searchParams.set(name, url.searchParams.get(name));
         });
         root.querySelectorAll('[data-review-return-link]').forEach((link) => {
@@ -530,7 +532,7 @@
         if (!submitting && event.detail > 0 && !hasSelection()) focusCard();
       });
     });
-    const defaultKeys = { fixed: 'ArrowLeft', confirmed: 'ArrowRight', skip: 'Enter', back: 'ArrowDown', poc: 'ArrowUp', focus: 'f', menu: 'm', details: 'i', controls: 'h', copy: 'c' };
+    const defaultKeys = { fixed: 'ArrowLeft', confirmed: 'ArrowRight', skip: 'Enter', back: 'ArrowDown', poc: 'ArrowUp', focus: 'f', menu: 'm', details: 'i', controls: 'h', copy: 'c', quick_defer: 'd' };
     const matchesShortcut = (event, action) => window.LibreBugBountyShortcuts
       ? window.LibreBugBountyShortcuts.matches(event, `review.${action}`)
       : !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === defaultKeys[action];
@@ -563,12 +565,12 @@
       // Native Enter still activates a focused action once, regardless of its
       // configured global shortcut. A held key must not submit a series.
       if (event.repeat && event.key === 'Enter' && event.target instanceof Element
-        && event.target.closest('[data-review-poc-open], [data-review-fixed], [data-review-confirm], [data-review-back], [data-review-skip], [data-review-keep], [data-review-discard] button[type="submit"], [data-review-form] button[type="submit"]')) {
+        && event.target.closest('[data-review-poc-open], [data-review-fixed], [data-review-confirm], [data-review-back], [data-review-skip], [data-review-quick-defer], [data-review-keep], [data-review-discard] button[type="submit"], [data-review-form] button[type="submit"]')) {
         event.preventDefault();
         return;
       }
       if (event.defaultPrevented || event.isComposing || interactive(event.target) || hasSelection()) return;
-      const action = ['fixed', 'confirmed', 'skip', 'back', 'poc'].find(action => matchesShortcut(event, action));
+      const action = ['fixed', 'confirmed', 'skip', 'back', 'poc', 'quick_defer'].find(action => matchesShortcut(event, action));
       if (!action) {
         const checkbox = claimShortcuts.get(event.key);
         if (!checkbox || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || menu?.open) return;
@@ -582,6 +584,7 @@
       else if (action === 'fixed') markFixed();
       else if (action === 'back') submitAction(backForm, back);
       else if (action === 'skip') submitAction(skipForm, skip);
+      else if (action === 'quick_defer') submitAction(quickDeferForm, quickDefer);
       else if (action === 'poc' && poc) poc.click();
     });
     startDecisionDelay();
