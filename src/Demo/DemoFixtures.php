@@ -110,9 +110,37 @@ final class DemoFixtures
                 $this->seedContact($finding, $scenario, $now);
             }
         }
+        $this->seedInbox($cases);
 
         return ['artifacts' => $generation, 'reviewId' => $cases[0][0]->getId(),
             'detailId' => $cases[2][0]->getId(), 'findingCount' => count($cases)];
+    }
+
+    /** @param list<array{Finding, string, \DateTimeImmutable, int}> $cases */
+    private function seedInbox(array $cases): void
+    {
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('Europe/Berlin'));
+        $reminders = [
+            'review:2' => ['-2 days', 'Rückmeldung im Meldeportal prüfen'],
+            'reported:3' => ['today', 'Status der gemeldeten Korrektur erfragen'],
+            'machine:3' => ['+4 days', 'Kontakt für den nächsten Bericht prüfen'],
+            'timeout:3' => [null, 'Neuen Prüftermin vereinbaren'],
+        ];
+        foreach ($cases as [$finding, $scenario, , $index]) {
+            $key = $scenario.':'.$index;
+            if (!isset($reminders[$key])) {
+                continue;
+            }
+
+            [$when, $step] = $reminders[$key];
+            $this->db->insert('disclosure_reminder', [
+                'finding_id' => $finding->getId(),
+                'due_on' => $when === null ? '' : $now->modify($when)->format('Y-m-d'),
+                'next_step' => $step,
+                'revision' => (string) Uuid::v7(),
+                'changed_at' => $now->format('Y-m-d H:i:s'),
+            ]);
+        }
     }
 
     private function seedHistory(Finding $finding, string $scenario, \DateTimeImmutable $at, \DateTimeImmutable $now, string $image, ?string $olderImage): void
