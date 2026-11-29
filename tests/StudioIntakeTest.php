@@ -174,7 +174,7 @@ final class StudioIntakeTest extends DatabaseTestCase
             self::assertSame($locale, $xpath->evaluate('string(/html/@lang)'));
             self::assertSame(1, $xpath->query('//*[@data-intake-help-content]')->length);
             self::assertSame(4, $xpath->query('//*[@data-intake-help-content]/section')->length);
-            self::assertSame(1, $xpath->query('//*[@data-intake-help-content]//a[@href="/settings"]')->length);
+            self::assertSame(1, $xpath->query('//*[@data-intake-help-content]//a[@href="/settings#settings-recheck-interval"]')->length);
             $content = $xpath->evaluate('normalize-space(//*[@data-intake-help-content])');
             self::assertStringContainsString($interval, $content);
             self::assertStringContainsString($backoff, $content);
@@ -264,6 +264,23 @@ final class StudioIntakeTest extends DatabaseTestCase
         self::assertSame(1, $this->entityManager->getRepository(ScreenshotJob::class)->count([]));
         self::assertSame(0, $this->entityManager->getRepository(RetestRun::class)->count([]));
         self::assertSame(Response::HTTP_OK, $this->request($stored['finding']['detailUrl'])->getStatusCode());
+    }
+
+    public function testPastePreferenceDefaultsToEnabledAndPersistsAValidSelection(): void
+    {
+        $xpath = $this->xpath($this->request('/')->getContent());
+        self::assertSame(1, $xpath->query('//input[@data-intake-paste-preference and @checked]')->length);
+        $token = $xpath->evaluate('string(//input[@data-intake-paste-preference]/@data-csrf)');
+        self::assertNotSame('', $token);
+
+        $path = '/intake/paste-preference';
+        self::assertSame(Response::HTTP_FORBIDDEN, $this->request($path, 'POST', ['_token' => 'invalid', 'paste_submit' => '0'])->getStatusCode());
+        self::assertSame(Response::HTTP_BAD_REQUEST, $this->request($path, 'POST', ['_token' => $token, 'paste_submit' => 'invalid'])->getStatusCode());
+        self::assertSame(Response::HTTP_NO_CONTENT, $this->request($path, 'POST', ['_token' => $token, 'paste_submit' => '0'])->getStatusCode());
+
+        $xpath = $this->xpath($this->request('/')->getContent());
+        self::assertSame('0', $xpath->evaluate('string(//*[@data-intake]/@data-intake-paste-submit)'));
+        self::assertSame(1, $xpath->query('//input[@data-intake-paste-preference and not(@checked)]')->length);
     }
 
     public function testNativeIntakeUsesAnEnglishErrorWithoutEchoingTheRejectedInput(): void
