@@ -17,6 +17,7 @@ final class IntakeStatusService
         private readonly Connection $connection,
         private readonly RetestRunRepository $runs,
         private readonly EvidenceStorageInterface $storage,
+        private readonly FindingStatusProjection $statusProjection,
         ?UiTranslator $i18n = null,
     ) {
         $this->i18n = $i18n ?? new UiTranslator();
@@ -31,6 +32,7 @@ final class IntakeStatusService
             [$finding->getId()],
         );
         $run = $runId === false ? null : $this->runs->find($runId);
+        $machine = $this->statusProjection->projectMachine($finding->getId());
 
         return [
             'id' => $finding->getId(),
@@ -51,6 +53,7 @@ final class IntakeStatusService
                 'label' => $this->i18n->trans(FindingReadLabels::observation($run->getResult())),
             ] : null,
             'screenshot' => $this->screenshot($finding),
+            'machine' => array_replace($machine, ['at' => $machine['at']?->format(DATE_ATOM)]),
             'contactedAt' => $finding->getContactedAt()?->format(DATE_ATOM),
         ];
     }

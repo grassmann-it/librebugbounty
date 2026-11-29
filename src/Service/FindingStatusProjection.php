@@ -44,6 +44,12 @@ final class FindingStatusProjection
         ];
     }
 
+    /** Project the same machine chip for lightweight read models such as intake. */
+    public function projectMachine(string $findingId): array
+    {
+        return $this->machine($this->claims->machineEvidence($findingId)['claim'] ?? null);
+    }
+
     private function intake(FindingReadView $finding, ?array $waf, ?ScreenshotJob $capture, ?RetestRun $retest): array
     {
         $captureMetadata = $capture?->getCaptureMetadata() ?? [];

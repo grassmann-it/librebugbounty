@@ -78,6 +78,8 @@ async function main() {
     const response = await page.goto(base + '/');
     assert.equal(response.status(), 200);
     await page.locator('[data-intake-activity]').waitFor({ state: 'visible' });
+    const activityToggle = page.locator('[data-intake-activity-toggle]');
+    if ((await activityToggle.getAttribute('aria-expanded')) === 'false') await activityToggle.click();
     await page.waitForFunction(() => document.querySelector('[data-intake-history-filter]')?.hidden === false);
     return page;
   }
@@ -130,7 +132,7 @@ async function main() {
     const scrollers = await page.locator('#intake-history').evaluate((history) => [...history.querySelectorAll('*')]
       .filter((node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowY))
       .map((node) => node.id || node.className));
-    assert.deepEqual(scrollers, ['intake-history-list'], 'History must have only one vertical scroll container');
+    assert.deepEqual(scrollers, [], 'The history table scrolls with the page');
   }
 
   async function reload(page) {
@@ -291,7 +293,7 @@ async function main() {
     assert.equal(full.activeSession.count, 61);
     assert.equal(full.history.findings.length, 50);
     await historyCount(page, 50);
-    mark('History has one scroll container and labels its real 0/1/50 rows; 61 new cases are capped at 50 displayed rows');
+    mark('History scrolls with the page and labels its real 0/1/50 rows; 61 new cases are capped at 50 displayed rows');
 
     await enter(page, firstUrl, 200);
     const imported = await create(page, 'https://session-acceptance.example/api-import', false);
@@ -377,6 +379,7 @@ async function main() {
     const draftA = await draft(page);
     const second = await openIntake(context);
     await waitCount(second, 61);
+    assert.equal(await second.locator('[data-intake-results-all]').innerText(), '61 erfasst');
     assert.equal((await snapshot(second)).activeSession.id, first.intakeSessionId);
     assert.equal(await second.locator(historyRows).count(), 50);
     assert.equal(await second.locator(urlField).inputValue(), '');
@@ -662,7 +665,7 @@ async function main() {
     const englishContext = await makeContext('en');
     const english = await openIntake(englishContext);
     assert.equal(await english.locator('html').getAttribute('lang'), 'en');
-    assert.match(await english.locator('[data-intake-activity]').innerText(), /progress/i);
+    assert.match(await english.locator('[data-intake-activity]').innerText(), /session and pace/i);
     assert.match(await english.locator('[data-intake-activity-context]').innerText(), /2 hr 30 min without intake/);
     await historyCount(english, 0, 'en');
     await enter(english, 'https://session-language.example/english');

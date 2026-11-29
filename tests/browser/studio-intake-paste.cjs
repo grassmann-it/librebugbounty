@@ -305,7 +305,7 @@ async function main() {
       assert.ok(body.get('_token'));
       assert.equal(body.get('browserIntake'), '1');
     }
-    const savedBatchUrls = await batch.locator('#intake-history-list [data-save-state="confirmed"] .studio-entry-url').allTextContents();
+    const savedBatchUrls = await batch.locator('#intake-history-list [data-save-state="confirmed"] .intake-finding').evaluateAll((links) => links.map((link) => link.title));
     assert.deepEqual(savedBatchUrls.filter(url => urls.includes(url)).sort(), [...urls].sort());
     assert.equal(await checklist.count(), 5);
     assert.equal(await checklist.nth(2).locator('.studio-status').innerText(), 'The URL or its domain is invalid.');

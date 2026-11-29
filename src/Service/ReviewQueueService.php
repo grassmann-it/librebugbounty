@@ -42,6 +42,13 @@ final class ReviewQueueService
         return $this->project($query, $currentId, $explicitReview, $this->supply());
     }
 
+    public function readyCount(): int
+    {
+        [, $ready] = $this->supply();
+
+        return count($ready);
+    }
+
     /** Upcoming projections share one queue scan; they never alter navigation. */
     public function preview(array $query, int $limit = 5): array
     {

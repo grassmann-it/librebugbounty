@@ -46,8 +46,14 @@
     const activity = root.querySelector('[data-intake-activity]');
     const activityToggle = root.querySelector('[data-intake-activity-toggle]');
     const activityDetails = root.querySelector('#intake-activity-details');
-    const activityControls = root.querySelector('#intake-activity-controls');
-    const compactSummary = root.querySelector('[data-intake-compact-summary]');
+    const resultsAll = root.querySelector('[data-intake-results-all]');
+    const resultsReview = root.querySelector('[data-intake-results-review]');
+    const resultsErrors = root.querySelector('[data-intake-results-errors]');
+    const errorsOnly = root.querySelector('[data-intake-errors-only]');
+    const refreshButton = root.querySelector('[data-intake-refresh]');
+    const table = root.querySelector('[data-intake-table]');
+    const emptyState = root.querySelector('[data-intake-empty]');
+    const renderedRows = new Map();
     const sessionOnly = root.querySelector('[data-intake-session-only]');
     const periodControl = root.querySelector('[data-intake-period]');
     const minutesControl = root.querySelector('[data-intake-minutes]');
@@ -77,10 +83,9 @@
     let activityEntries = [];
     let knownGeneration = 0;
     let knownScope = '';
-    let renderedListSignature = '';
     let previousMilestoneCount = null;
     let announceMilestone = false;
-    let statsExpanded = true;
+    let statsExpanded = false;
     let statusReadSequence = 0;
     const latestStatuses = new Map();
     let channel;
@@ -91,6 +96,8 @@
     const draft = () => ({ url: urlInput.value, payload: payloadInput.value, defaultPayload: payloadInput.defaultValue, notes: notesInput.value, declaredType: declaredType(declaredTypeInput?.value) });
     const unconfirmedError = 'Die Speicherung wurde nicht bestätigt. Die Anfrage kann angekommen sein. Deine Eingabe bleibt erhalten; eine erneute Übernahme erfolgt nur auf deinen Klick.';
     const updatePayloadLabel = () => { if (payloadLabel) payloadLabel.textContent = payloadInput.value.trim() || payloadInput.placeholder; };
+    const failedSave = (entry) => ['failed', 'unconfirmed'].includes(entry.saveState);
+    const failedEntry = (entry) => failedSave(entry) || entry.status?.screenshot.state === 'failed';
     const observationLabelKeys = {
       still_vulnerable: 'Nachweis (still_vulnerable)',
       fixed: 'Kein Nachweis (fixed)',
@@ -110,7 +117,7 @@
     function persist() {
       updatePayloadLabel();
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, entries, draft: draft(), batchRows }));
+        sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, entries, draft: draft(), batchRows, errorsOnly: errorsOnly.checked }));
       } catch (_) {
         storageNotice.textContent = t('Der Sitzungsverlauf kann in diesem Browser gerade nicht gespeichert werden. Er bleibt bis zum Neuladen sichtbar.');
       }
@@ -121,6 +128,7 @@
       const assessment = value.assessment || {};
       const screenshot = value.screenshot || {};
       const observation = value.observation;
+      const machine = value.machine;
       const screenshotState = ['queued', 'running', 'available', 'failed', 'none', 'discarded'].includes(screenshot.state) ? screenshot.state : 'none';
       const screenshotErrorKey = text(screenshot.errorKey) || (fromStorage && text(screenshot.error)
         ? 'Für diesen Screenshot-Auftrag wurde kein Bild gespeichert.' : '');
@@ -146,6 +154,11 @@
           capturedAt: text(screenshot.capturedAt), errorKey: screenshotErrorKey,
           error: screenshotErrorKey ? t(screenshotErrorKey) : text(screenshot.error),
         },
+        machine: machine && typeof machine.label === 'string' ? {
+          label: machine.label,
+          tone: ['info', 'warn', 'outline'].includes(machine.tone) ? machine.tone : 'outline',
+          at: text(machine.at), source: text(machine.source),
+        } : null,
         contactedAt: text(value.contactedAt),
       };
     }
@@ -155,6 +168,7 @@
       try {
         const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
         if (stored && stored.version === 1 && Array.isArray(stored.entries)) {
+          errorsOnly.checked = stored.errorsOnly === true;
           if (Array.isArray(stored.batchRows)) {
             batchRows = stored.batchRows.filter((row) => typeof row?.value === 'string').map((row) => ({
               value: row.value, error: text(row.error), knownDuplicate: row.knownDuplicate === true,
@@ -211,18 +225,15 @@
         sessionOnly.checked = preferences.sessionOnly !== false;
         if (['session', 'today', 'window'].includes(preferences.period)) periodControl.value = preferences.period;
         if ([5, 10, 15, 30, 60, 120].includes(Number(preferences.minutes))) minutesControl.value = String(preferences.minutes);
-        statsExpanded = preferences.statsExpanded !== false;
+        statsExpanded = preferences.statsExpanded === true;
       }
     } catch (_) { /* Preferences are optional; server-backed sessions do not depend on web storage. */ }
     applyStatsExpansion();
 
     function applyStatsExpansion() {
-      if (!activityToggle || !activityDetails || !activityControls || !compactSummary) return;
+      if (!activityToggle || !activityDetails) return;
       activityToggle.setAttribute('aria-expanded', String(statsExpanded));
       activityDetails.hidden = !statsExpanded;
-      activityControls.hidden = !statsExpanded;
-      compactSummary.hidden = statsExpanded;
-      activity.dataset.collapsed = String(!statsExpanded);
       if (!statsExpanded) root.querySelector('[data-intake-milestone-notice]').textContent = '';
     }
 
@@ -246,8 +257,11 @@
       return t('Keine aufgezeichnete manuelle Bewertung');
     }
 
-    function retryButton(entry, className) {
-      const retry = element('button', t('Eingabe ins Formular übernehmen'), className);
+    function retryButton(entry) {
+      const retry = element('button', '↻', 'lbb-btn lbb-btn--small lbb-btn--ghost');
+      retry.title = t('Eingabe ins Formular übernehmen');
+      retry.setAttribute('aria-label', retry.title);
+      retry.dataset.intakeRowAction = 'retry';
       retry.type = 'button';
       retry.addEventListener('click', () => {
         if (saving) return;
@@ -262,54 +276,107 @@
       return retry;
     }
 
+    function chip(label, tone, tooltip = '') {
+      const badge = element('span', label, 'lbb-badge lbb-badge--' + tone);
+      if (tooltip) badge.title = tooltip;
+      return badge;
+    }
+
     function studioEntry(entry) {
-      const row = element('article', undefined, 'studio-entry');
+      const row = element('tr');
       row.dataset.intakeEntry = entry.localId;
       row.dataset.saveState = entry.saveState;
+      row.classList.toggle('intake-row-error', failedEntry(entry));
       if (entry.findingId) row.dataset.findingId = entry.findingId;
-      const main = element('div', undefined, 'studio-entry-main');
-      const heading = element('div', undefined, 'studio-entry-heading');
-      let domain = entry.url;
-      try { domain = new URL(entry.url).hostname; } catch (_) { /* Keep invalid restored input readable. */ }
-      heading.append(element('strong', domain, 'studio-entry-domain'));
-      const stateLabels = { saving: t('Speichert …'), failed: t('Nicht gespeichert'), unconfirmed: t('Nicht bestätigt') };
+
       const saved = entry.saveState === 'confirmed';
-      const label = entry.missing ? t('Nicht auffindbar') : saved
-        ? t(entry.outcome === 'duplicate' ? 'Schon vorhanden' : 'Gespeichert') : stateLabels[entry.saveState];
-      const badge = element('span', label, 'studio-status');
-      badge.dataset.tone = entry.missing || ['failed', 'unconfirmed'].includes(entry.saveState)
-        ? 'error' : saved && entry.outcome !== 'duplicate' ? 'success' : 'pending';
-      heading.append(badge);
-      const url = element('p', entry.url, 'studio-entry-url');
-      url.title = entry.url;
-      main.append(heading, url);
-      if (saved && !entry.missing) {
-        const screenshot = entry.status?.screenshot;
-        const screenshotLabels = { queued: t('Screenshot wartet'), running: t('Screenshot wird erstellt'), available: t('Screenshot verfügbar') };
-        const statusText = screenshot ? screenshotLabels[screenshot.state] || t(screenshot.labelKey || screenshot.label) : t('Ergebnisstand wird geladen');
-        const meta = element('p', statusText, 'studio-entry-meta');
-        if (screenshot) {
-          row.dataset.screenshotState = screenshot.state;
-          meta.dataset.tone = screenshot.state === 'failed' ? 'error' : screenshot.state === 'available' ? 'success' : 'muted';
-        }
-        main.append(meta);
-        if (screenshot?.error) main.append(element('p', t(screenshot.errorKey || screenshot.error), 'studio-entry-error'));
+      const href = saved && !entry.missing ? findingLink(entry.findingId) : null;
+      const finding = element(href ? 'a' : 'span', undefined, 'intake-finding');
+      if (href) {
+        finding.href = href;
+        finding.dataset.intakeRowAction = 'finding';
       }
-      if (entry.error && !saved) main.append(element('p', entry.error, 'studio-entry-error'));
-      if (entry.notes) {
-        const note = element('details', undefined, 'studio-entry-note');
-        note.append(element('summary', t('Notiz')), element('p', entry.notes));
-        main.append(note);
+      let domain = entry.url;
+      let path = '';
+      try {
+        const url = new URL(entry.url);
+        domain = url.host;
+        path = url.pathname + url.search + url.hash;
+      } catch (_) { /* Keep invalid restored input readable. */ }
+      finding.append(element('strong', domain, 'intake-host'), element('span', path, 'intake-path'));
+      finding.title = entry.url;
+      const name = element('th');
+      name.scope = 'row';
+      name.append(finding);
+
+      const saveLabels = { saving: 'Speichert …', failed: 'Nicht gespeichert', unconfirmed: 'Nicht bestätigt' };
+      const saveLabel = entry.missing ? 'Nicht auffindbar' : saved
+        ? (entry.outcome === 'duplicate' ? 'Schon vorhanden' : 'Gespeichert') : saveLabels[entry.saveState];
+      const saveTone = failedSave(entry) || entry.missing ? 'err' : saved && entry.outcome !== 'duplicate' ? 'info' : 'outline';
+      const saveCell = element('td', undefined, 'intake-save-column');
+      saveCell.append(chip(t(saveLabel), saveTone));
+
+      const screenshot = href ? entry.status?.screenshot : null;
+      const imageCell = element('td');
+      const captureOnPhone = !failedSave(entry) && !entry.missing &&
+        (entry.outcome !== 'duplicate' || screenshot?.state === 'failed');
+      const imageInfo = element('span', undefined, captureOnPhone ? '' : 'intake-desktop-status');
+      if (screenshot) {
+        const imageChips = {
+          queued: ['Wartet', 'outline'], running: ['Läuft', 'info'], available: ['Verfügbar', 'info'],
+          failed: ['Fehlgeschlagen', 'err'], none: ['Kein Auftrag', 'outline'], discarded: ['Verworfen', 'outline'],
+        };
+        const [label, tone] = imageChips[screenshot.state];
+        row.dataset.screenshotState = screenshot.state;
+        imageInfo.append(chip(t(label), tone, t(screenshot.labelKey)));
+      } else {
+        imageInfo.textContent = href ? t('Lädt …') : '—';
       }
-      const actions = element('div', undefined, 'studio-entry-actions');
-      if (entry.findingId && !entry.missing) {
-        const link = element('a', t('Fall öffnen') + ' ↗', 'studio-entry-link');
-        link.href = findingLink(entry.findingId);
-        link.title = t('Fall öffnen');
-        actions.append(link);
+      imageCell.append(imageInfo);
+      if (!captureOnPhone) {
+        const phoneStatus = chip(t(saveLabel), saveTone);
+        phoneStatus.classList.add('intake-phone-status');
+        imageCell.append(phoneStatus);
       }
-      if (['failed', 'unconfirmed'].includes(entry.saveState)) actions.append(retryButton(entry, 'studio-entry-retry'));
-      row.append(main, actions);
+
+      const machine = href ? entry.status?.machine : null;
+      const machineCell = element('td', undefined, 'intake-machine');
+      const machineDetails = [machine?.source && t(machine.source), Number.isFinite(Date.parse(machine?.at)) && i18n.dateTime(new Date(machine.at))].filter(Boolean).join(' · ');
+      if (machine) machineCell.append(chip(t(machine.label), machine.tone, machineDetails));
+      else machineCell.textContent = '—';
+
+      const timeCell = element('td', undefined, 'intake-time');
+      const time = element('time', formatTime(entry.submittedAt));
+      if (Number.isFinite(Date.parse(entry.submittedAt))) {
+        time.dateTime = entry.submittedAt;
+        time.title = i18n.dateTime(new Date(entry.submittedAt));
+      }
+      timeCell.append(time);
+
+      const actions = element('td', undefined, 'intake-row-action');
+      const tools = element('div', undefined, 'intake-row-tools');
+      if (failedSave(entry)) tools.append(retryButton(entry));
+      const details = element('details', undefined, 'intake-row-details');
+      const summary = element('summary', '⋯');
+      summary.setAttribute('aria-label', t('Details zu {host}', { host: domain }));
+      summary.dataset.intakeRowAction = 'details';
+      const info = element('div', undefined, 'intake-row-info');
+      info.append(element('code', entry.url));
+      if (entry.outcome === 'duplicate') info.append(element('p', t('Schon vorhanden')));
+      if (machine) info.append(element('p', [t('Maschine'), t(machine.label), machineDetails].filter(Boolean).join(' · ')));
+      const error = entry.error || screenshot?.error;
+      if (error) info.append(element('p', error, 'intake-row-message'));
+      if (entry.notes) info.append(element('p', t('Notiz') + ': ' + entry.notes));
+      if (screenshot?.state === 'failed') {
+        const evidence = element('a', t('Bildaufnahme öffnen'));
+        evidence.href = href + '#studio-technical-actions-title';
+        evidence.dataset.intakeRowAction = 'evidence';
+        info.append(evidence);
+      }
+      details.append(summary, info);
+      tools.append(details);
+      actions.append(tools);
+      row.append(name, saveCell, imageCell, machineCell, timeCell, actions);
       return row;
     }
 
@@ -370,29 +437,58 @@
 
     function render() {
       renderBatch();
-      const displayed = visibleEntries();
+      const recent = visibleEntries();
       const globalHistory = activitySnapshot ? activitySnapshot.history.scope === 'all' : sessionOnly?.checked === false;
-      if (countLabel) countLabel.textContent = t('Letzte {count}', { count: displayed.length });
-      const emptyState = root.querySelector('[data-intake-empty]');
-      if (emptyState) {
-        emptyState.hidden = displayed.length > 0;
-        const emptyTitle = emptyState.querySelector('p');
-        const emptyHint = emptyState.querySelector('span');
-        if (emptyTitle) emptyTitle.textContent = t(globalHistory ? 'Noch keine Fälle im Bestand' : 'Bereit für die erste URL');
-        if (emptyHint) emptyHint.textContent = t(globalHistory ? 'Neue gespeicherte Fälle erscheinen hier.' : 'Einfügen, Enter. Dein Verlauf erscheint hier.');
-      }
-      const nextSignature = JSON.stringify(displayed);
-      if (nextSignature !== renderedListSignature) {
-        const fragment = document.createDocumentFragment();
-        for (const entry of displayed) fragment.append(studioEntry(entry));
-        list.replaceChildren(fragment);
-        renderedListSignature = nextSignature;
-      }
-      list.setAttribute('aria-label', t(globalHistory ? 'Letzte {count} Einträge' : 'Letzte {count} Eingaben dieser Session', { count: displayed.length }));
+      const failed = recent.filter(failedEntry);
+      const displayed = errorsOnly.checked ? failed : recent;
+      const captured = new Set(recent.filter((entry) => entry.saveState === 'confirmed' && !entry.missing && entry.outcome === 'stored')
+        .map((entry) => entry.findingId));
+      const reviewCount = activitySnapshot?.reviewReadyCount;
+      const capturedCount = globalHistory ? captured.size : Math.max(captured.size, Number(currentSession()?.count) || 0);
+      resultsAll.textContent = t('{count} erfasst', { count: formatNumber(capturedCount) });
+      resultsReview.textContent = Number.isInteger(reviewCount) ? t('{count} prüfen', { count: formatNumber(reviewCount) }) : t('Prüfen');
+      resultsErrors.textContent = t('{count} fehlgeschlagen', { count: formatNumber(failed.length) });
+
+      countLabel.textContent = t('Letzte {count}', { count: displayed.length });
+      table.hidden = displayed.length === 0;
+      emptyState.hidden = displayed.length > 0;
+      emptyState.querySelector('p').textContent = t(errorsOnly.checked ? 'Keine Fehler im Verlauf' : globalHistory ? 'Noch keine Fälle im Bestand' : 'Bereit für die erste URL');
+      emptyState.querySelector('span').textContent = t(errorsOnly.checked ? 'Deaktiviere den Fehlerfilter für alle Einträge.' : globalHistory ? 'Neue gespeicherte Fälle erscheinen hier.' : 'Einfügen, Enter. Dein Verlauf erscheint hier.');
+
+      renderRows(displayed);
       const hint = root.querySelector('[data-intake-history-hint]');
-      if (hint) hint.textContent = t(!activitySnapshot ? 'Der lokale Verlauf bleibt sichtbar, bis die Session geladen werden kann.' : globalHistory
+      hint.textContent = t(!activitySnapshot ? 'Der lokale Verlauf bleibt sichtbar, bis die Session geladen werden kann.' : globalHistory
         ? 'Bis zu 50 Einträge · unabhängig von Session und Alter.'
         : 'Bis zu 50 Eingaben dieser Session · neue Fälle bleiben über Tabs und Neuladen erhalten.');
+    }
+
+    function renderRows(entries) {
+      const focused = document.activeElement;
+      const focusedRow = focused?.closest('[data-intake-entry]');
+      const visibleIds = new Set(entries.map((entry) => entry.localId));
+      for (const [id, { row }] of renderedRows) {
+        if (visibleIds.has(id)) continue;
+        row.remove();
+        renderedRows.delete(id);
+      }
+      entries.forEach((entry, index) => {
+        const signature = JSON.stringify(entry);
+        let view = renderedRows.get(entry.localId);
+        if (view?.signature !== signature) {
+          const row = studioEntry(entry);
+          row.querySelector('details').open = view?.row.querySelector('details').open ?? false;
+          view?.row.replaceWith(row);
+          view = { row, signature };
+          renderedRows.set(entry.localId, view);
+        }
+        if (list.children[index] !== view.row) list.insertBefore(view.row, list.children[index] ?? null);
+      });
+      if (focusedRow && document.activeElement !== focused) {
+        const row = renderedRows.get(focusedRow.dataset.intakeEntry)?.row;
+        const next = row?.querySelector('[data-intake-row-action="' + focused.dataset.intakeRowAction + '"]')
+          ?? row?.querySelector('summary') ?? errorsOnly;
+        next.focus({ preventScroll: true });
+      }
     }
 
     const formatNumber = (value, decimals = 0) => new Intl.NumberFormat(i18n.languageTag || 'de-DE', { maximumFractionDigits: decimals }).format(Math.max(0, Number(value) || 0));
@@ -415,14 +511,7 @@
       const count = Math.max(0, Number(stats.count) || 0);
       const minutes = Number(stats.minutes) || Number(minutesControl?.value) || 15;
       root.querySelector('[data-intake-stat-count]').textContent = formatNumber(count);
-      if (compactSummary) compactSummary.textContent = t('{count} neu · {period}', {
-        count: formatNumber(count),
-        period: stats.period === 'today' ? t('Heute') : stats.period === 'window' ? t('Letzte {minutes} Min', { minutes }) : t('Session'),
-      });
       const milestone = [10, 25, 50, 100].find((goal) => count < goal) || (Math.floor(count / 100) + 1) * 100;
-      const progress = root.querySelector('[data-intake-milestone]');
-      progress.max = milestone;
-      progress.value = count;
       root.querySelector('[data-intake-milestone-label]').textContent = [10, 25, 50, 100].includes(count)
         ? t('{count} geschafft · weiter bis {next}', { count: formatNumber(count), next: formatNumber(milestone) })
         : t('Etappe {count}', { count: formatNumber(milestone) });
@@ -438,9 +527,6 @@
         : t('Noch keine Session');
       endSessionButton.hidden = !active;
       endSessionButton.disabled = activityActionPending || saving;
-      const sessionHint = root.querySelector('[data-intake-session-hint]');
-      sessionHint.hidden = Boolean(active);
-      sessionHint.textContent = t(session ? 'Session abgeschlossen' : 'Startet mit deiner ersten Erfassung');
       root.querySelector('[data-intake-activity-context]').textContent = t(stats.period === 'session'
         ? 'Nur deine URL-Erfassungen · 2 Std. 30 Min. ohne Erfassung trennen Sessions.'
         : 'Gesamter Bestand · inklusive Importe · Tagesgrenze Europe/Berlin.');
@@ -619,7 +705,7 @@
 
     function signature(status) {
       if (!status) return '';
-      return JSON.stringify([status.discarded, status.assessment, status.observation, status.screenshot, status.contactedAt]);
+      return JSON.stringify([status.discarded, status.assessment, status.observation, status.screenshot, status.machine, status.contactedAt]);
     }
 
     function sameStatusPart(first, second) {
@@ -702,7 +788,7 @@
         const data = await response.json();
         if (requestLifecycle !== lifecycle) return;
         if (!response.ok || !Array.isArray(data.findings) || !Array.isArray(data.missingIds)) throw new Error('status unavailable');
-        const statuses = new Map(data.findings.map(normalizeStatus).filter(Boolean).map((status) => [status.id, status]));
+        const statuses = new Map(data.findings.map((finding) => normalizeStatus(finding)).filter(Boolean).map((status) => [status.id, status]));
         const missing = new Set(data.missingIds.filter((id) => ids.includes(id)));
         const currentStatuses = new Map();
         ids.forEach((id) => {
@@ -918,7 +1004,7 @@
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') event.preventDefault();
       });
-      const remove = element('button', t('Entfernen'), 'studio-entry-retry');
+      const remove = element('button', t('Entfernen'), 'lbb-btn lbb-btn--small');
       remove.type = 'button';
       remove.addEventListener('click', () => {
         const index = batchRows.indexOf(row);
@@ -1176,7 +1262,26 @@
       } catch (_) { /* Focus and periodic refresh still synchronize tabs. */ }
     }
     openChannel();
-    history.hidden = false;
+    function setErrorFilter() {
+      persist();
+      render();
+    }
+    errorsOnly.addEventListener('change', setErrorFilter);
+    for (const [link, checked] of [[resultsAll, false], [resultsErrors, true]]) {
+      link.addEventListener('click', () => {
+        errorsOnly.checked = checked;
+        setErrorFilter();
+        history.focus({ preventScroll: true });
+      });
+    }
+    list.addEventListener('keydown', (event) => {
+      const details = event.target.closest('.intake-row-details[open]');
+      if (event.key !== 'Escape' || !details) return;
+      details.open = false;
+      details.querySelector('summary').focus();
+    });
+    refreshButton.addEventListener('click', refreshVisible);
+    root.querySelector('[data-intake-history-actions]').hidden = false;
     form.querySelector('[data-intake-batch-hint]').hidden = false;
     updatePayloadLabel();
     render();

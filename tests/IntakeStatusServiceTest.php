@@ -10,7 +10,9 @@ use App\Entity\ScreenshotJob;
 use App\Repository\RetestRunRepository;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
+use App\Service\CribrumClaimService;
 use App\Service\EvidenceStorageInterface;
+use App\Service\FindingStatusProjection;
 use App\Service\IntakeStatusService;
 use App\Service\UiTranslator;
 use App\Value\FindingReadLabels;
@@ -97,6 +99,7 @@ final class IntakeStatusServiceTest extends DatabaseTestCase
         $storage->expects(self::never())->method('exists');
         $service = new IntakeStatusService(
             $this->entityManager->getConnection(), self::getContainer()->get(RetestRunRepository::class), $storage,
+            self::getContainer()->get(FindingStatusProjection::class),
             self::getContainer()->get(UiTranslator::class),
         );
         foreach (['manual', 'duplicate', 'discarded'] as $kind) {
@@ -168,12 +171,28 @@ final class IntakeStatusServiceTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public function testMachineStatusUsesCurrentA4EvidenceIndependentlyOfTheAssessment(): void
+    {
+        $finding = $this->finding('machine-status');
+        $claims = self::getContainer()->get(CribrumClaimService::class);
+        $claims->apply($finding, 'sql_injection', 'confirmed', false, 'classifier');
+
+        $status = $this->service()->status($finding);
+
+        self::assertNull($status['assessment']['value']);
+        self::assertSame('Bestätigt', $status['machine']['label']);
+        self::assertSame('info', $status['machine']['tone']);
+        self::assertSame('Cribrum', $status['machine']['source']);
+        self::assertNotEmpty($status['machine']['at']);
+    }
+
     private function service(): IntakeStatusService
     {
         return new IntakeStatusService(
             $this->entityManager->getConnection(),
             self::getContainer()->get(RetestRunRepository::class),
             self::getContainer()->get(EvidenceStorageInterface::class),
+            self::getContainer()->get(FindingStatusProjection::class),
             self::getContainer()->get(UiTranslator::class),
         );
     }

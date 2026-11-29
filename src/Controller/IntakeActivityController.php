@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Service\IntakeActivityConflict;
 use App\Service\IntakeActivityService;
+use App\Service\ReviewQueueService;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -20,6 +21,7 @@ final class IntakeActivityController
         private readonly IntakeActivityService $activity,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly UiTranslator $i18n,
+        private readonly ReviewQueueService $reviewQueue,
     ) {
     }
 
@@ -76,7 +78,9 @@ final class IntakeActivityController
     private function snapshot(Request $request): JsonResponse
     {
         [$period, $minutes, $history] = $this->selection($request);
-        return $this->json($this->activity->snapshot($this->activity->browserId($request), $period, $minutes, $history));
+        return $this->json($this->activity->snapshot($this->activity->browserId($request), $period, $minutes, $history) + [
+            'reviewReadyCount' => $this->reviewQueue->readyCount(),
+        ]);
     }
 
     private function selection(Request $request): array

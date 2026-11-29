@@ -1,8 +1,10 @@
 {
   "1440x900": {
     "intake": {
-      "smallTextPercent": 52.17,
-      "bottomBarHeightPx": 64
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47,
+      "intakeRowsRendered": 25,
+      "intakePageHeightPx": 1086
     },
     "review": {
       "reviewImageHeightPx": 643.75,
@@ -34,8 +36,10 @@
   },
   "390x844": {
     "intake": {
-      "smallTextPercent": 65.91,
-      "bottomBarHeightPx": 104
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47,
+      "intakeRowsRendered": 25,
+      "intakePageHeightPx": 1169
     },
     "review": {
       "reviewImageHeightPx": 237.5,

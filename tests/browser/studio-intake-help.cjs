@@ -10,11 +10,13 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('../../playwright-worker/node_modules/playwright');
 
 const root = process.env.STUDIO_BROWSER_ROOT || '';
-assert.match(root, /^\/tmp\/librebugbounty-studio-[a-zA-Z0-9_-]+$/, 'A dedicated isolated fixture root is required');
+assert.equal(path.dirname(root), os.tmpdir(), 'A dedicated isolated fixture root is required');
+assert.match(path.basename(root), /^librebugbounty-studio-[a-zA-Z0-9_-]+$/);
 const base = process.env.STUDIO_BROWSER_BASE || 'http://127.0.0.1:8097';
 const origin = new URL(base).origin;
 const output = process.env.STUDIO_BROWSER_OUTPUT || path.resolve(__dirname, '../../var/211-intake-help-browser');

@@ -17,7 +17,7 @@ const output = process.env.STUDIO_BROWSER_OUTPUT || path.resolve(__dirname, '../
 const preferencesKey = 'librebugbounty.intake.preferences.v1';
 const toggleSelector = '[data-intake-activity-toggle]';
 const detailsSelector = '#intake-activity-details';
-const summarySelector = '[data-intake-compact-summary]';
+const summarySelector = '[data-intake-results-all]';
 
 async function main() {
   await fs.mkdir(output, { recursive: true });
@@ -81,8 +81,8 @@ async function main() {
     for (const selector of ['[data-intake-period]', '[data-intake-minutes]', '[data-intake-stat-count]', '[data-intake-activity-context]']) {
       assert.equal(await page.locator(selector).isVisible(), expanded, selector);
     }
+    assert.equal(await page.locator(summarySelector).isVisible(), true);
     if (!expanded) {
-      assert.equal(await page.locator(summarySelector).isVisible(), true);
       for (const selector of ['[data-intake-session-end]', '[data-intake-session-resume]']) assert.equal(await page.locator(selector).isVisible(), false);
     }
     assert.ok((await page.locator(toggleSelector).innerText()).trim(), 'Toggle has a visible label');
@@ -101,7 +101,7 @@ async function main() {
     assert.equal((await response).status(), 201);
     await page.waitForFunction(() => !document.querySelector('#intake-form').hasAttribute('aria-busy'));
     await page.waitForFunction(() => document.querySelector('[data-intake-stat-count]')?.textContent.trim() === '1');
-    await page.waitForFunction(() => /\b1\b/.test(document.querySelector('[data-intake-compact-summary]')?.textContent || ''));
+    await page.waitForFunction((selector) => /\b1\b/.test(document.querySelector(selector)?.textContent || ''), summarySelector);
   }
 
   async function layout(page, locale, width) {
@@ -109,13 +109,13 @@ async function main() {
     await page.evaluate(() => { document.querySelector('#intake-form details').open = false; window.scrollTo(0, 0); });
     const geometry = await page.evaluate(() => {
       const rect = selector => { const { x, right, height } = document.querySelector(selector).getBoundingClientRect(); return { x, right, height }; };
-      return { width: innerWidth, scrollWidth: document.documentElement.scrollWidth, activity: rect('[data-intake-activity]'), toggle: rect('[data-intake-activity-toggle]'), summary: rect('[data-intake-compact-summary]') };
+      return { width: innerWidth, scrollWidth: document.documentElement.scrollWidth, activity: rect('[data-intake-activity]'), toggle: rect('[data-intake-activity-toggle]'), summary: rect('[data-intake-results-all]') };
     });
     assert.ok(geometry.scrollWidth <= width, `${locale} ${width}: horizontal overflow: ${JSON.stringify(geometry)}`);
     for (const key of ['activity', 'toggle', 'summary']) assert.ok(geometry[key].x >= 0 && geometry[key].right <= width + 1, `${locale} ${width}: ${key} outside viewport`);
     await assertExpanded(page, false);
     await page.screenshot({ path: path.join(output, `intake-collapse-${locale}-${width}.png`), fullPage: true });
-    mark(`${locale.toUpperCase()} ${width}px: compact count, period and accessible toggle fit the viewport`);
+    mark(`${locale.toUpperCase()} ${width}px: result count and accessible toggle fit the viewport`);
   }
 
   try {
@@ -124,9 +124,11 @@ async function main() {
     assert.equal(initial.isolated, true, 'Use the isolated acceptance router');
     assert.deepEqual(initial.counts, { finding: 0, screenshot_job: 0, retest_run: 0, evidence: 0, queued: 0 }, 'Use a fresh fixture');
     const page = await openIntake(context);
+    await assertExpanded(page, false);
+    await page.locator(toggleSelector).click();
     await assertExpanded(page, true);
     const expandedHeight = await page.locator('[data-intake-activity]').evaluate(node => node.getBoundingClientRect().height);
-    mark('Without a saved preference the existing complete statistics remain expanded');
+    mark('Without a saved preference the result bar is visible and session details are collapsed');
 
     await page.locator('#intake-form details').evaluate(node => { node.open = true; });
     await page.locator('#studio-url').fill('https://intake-collapse.example/draft');
@@ -143,9 +145,9 @@ async function main() {
     assert.ok(await page.locator('[data-intake-activity]').evaluate(node => node.getBoundingClientRect().height) < expandedHeight, 'Collapsing reduces the visible statistics');
     assert.deepEqual(await draft(page), before);
     assert.deepEqual(await preferences(page), { sessionOnly: false, period: 'today', minutes: 30, statsExpanded: false });
-    assert.match(await page.locator(summarySelector).innerText(), /heute/i);
+    assert.match(await page.locator(summarySelector).innerText(), /erfasst/i);
     assert.equal(posts.length, 0, 'The toggle and filters do not submit a finding or change the session');
-    mark('Collapse hides detail controls, retains count and selected period, and preserves draft and existing preferences');
+    mark('Collapse hides session controls, keeps the result count visible and preserves the draft and selected filters');
 
     await page.locator(toggleSelector).focus();
     await page.keyboard.press('Enter');
@@ -174,7 +176,7 @@ async function main() {
     await enter(page, 'https://intake-collapse.example/new');
     await assertExpanded(page, false);
     assert.match(await page.locator(summarySelector).innerText(), /\b1\b/);
-    assert.match(await page.locator(summarySelector).innerText(), /heute/i);
+    assert.match(await page.locator(summarySelector).innerText(), /erfasst/i);
     mark('New intake updates the compact count while statistics remain collapsed');
     for (const width of [960, 390, 320]) await layout(page, 'de', width);
     await page.locator(toggleSelector).click();
@@ -188,23 +190,19 @@ async function main() {
     const englishContext = await makeContext('en');
     const english = await openIntake(englishContext);
     assert.equal(await english.locator('html').getAttribute('lang'), 'en');
-    await assertExpanded(english, true);
+    await assertExpanded(english, false);
     await english.evaluate(key => localStorage.setItem(key, JSON.stringify({ sessionOnly: true, period: 'window', minutes: 15 })), preferencesKey);
     await english.reload();
     await ready(english);
-    await assertExpanded(english, true);
+    await assertExpanded(english, false);
     assert.equal(await english.locator('[data-intake-period]').inputValue(), 'window');
     assert.equal(await english.locator('[data-intake-minutes]').inputValue(), '15');
-    mark('Existing preferences without statsExpanded keep statistics expanded and retain their period');
-    await english.locator(toggleSelector).click();
-    await assertExpanded(english, false);
-    assert.match(await english.locator(summarySelector).innerText(), /last 15 min/i);
+    mark('Existing preferences retain their period and default to collapsed session details');
+    assert.match(await english.locator(summarySelector).innerText(), /captured/i);
     for (const width of [960, 390, 320]) await layout(english, 'en', width);
 
     const storageContext = await makeContext('de', true);
     const storage = await openIntake(storageContext);
-    await assertExpanded(storage, true);
-    await storage.locator(toggleSelector).click();
     await assertExpanded(storage, false);
     await enter(storage, 'https://intake-collapse-storage.example/new');
     await assertExpanded(storage, false);

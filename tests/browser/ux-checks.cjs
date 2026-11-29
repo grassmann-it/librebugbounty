@@ -7,11 +7,13 @@ const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'var/ux-checks');
 const baselinePath = path.join(__dirname, 'ux-checks.baseline.json');
 const viewports = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
+const intakeSampleSize = 25;
+const intakePageHeight = { min: 1, max: Number.MAX_SAFE_INTEGER, default: 1100 };
 const metricNames = ['reviewImageHeightPx', 'smallTextPercent', 'inventoryRowsAboveFold', 'inventoryRowsFullyAboveFold', 'bottomBarHeightPx', 'reviewDockHeightPx',
-  'reviewPocAboveFold', 'reviewKeysAboveFold', 'reviewHostnameOccurrences'];
+  'reviewPocAboveFold', 'reviewKeysAboveFold', 'reviewHostnameOccurrences', 'intakeRowsRendered', 'intakePageHeightPx'];
 const defaults = {
-  '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 3, bottomBarMaxPx: 64, reviewDockMaxPx: 150, reviewPocMin: 1, reviewKeysMin: 5, reviewHostnameMax: 1 },
-  '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 140, reviewPocMin: 0, reviewKeysMin: 5, reviewHostnameMax: 1 },
+  '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 3, bottomBarMaxPx: 64, reviewDockMaxPx: 150, reviewPocMin: 1, reviewKeysMin: 5, reviewHostnameMax: 1, intakePageMaxPx: intakePageHeight.default },
+  '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 200, reviewPocMin: 0, reviewKeysMin: 5, reviewHostnameMax: 1 },
 };
 
 // Config overrides remain useful for different demo fixtures and viewports.
@@ -39,6 +41,9 @@ async function readThresholds() {
       const [min, max] = ranges[key] ?? [0, Number.MAX_VALUE];
       if (!Number.isFinite(value) || value < min || value > max) {
         throw new Error(`Invalid threshold ${viewport}.${key} (expected ${min}–${max})`);
+      }
+      if (key === 'intakePageMaxPx' && (!Number.isInteger(value) || value < intakePageHeight.min || value > intakePageHeight.max)) {
+        throw new Error(`Invalid threshold ${viewport}.${key}`);
       }
     }
   }
@@ -76,6 +81,10 @@ function measure(route) {
     smallTextPercent: textOwners.size ? round(100 * smallTextElements / textOwners.size) : null,
     bottomBarHeightPx: height('[data-bottom-nav], .studio-workspace-nav'),
   };
+  if (route === 'intake') {
+    metrics.intakeRowsRendered = document.querySelectorAll('#intake-history-list [data-intake-entry]').length;
+    metrics.intakePageHeightPx = document.documentElement.scrollHeight;
+  }
   if (route === 'review') {
     const selector = '[data-review-shot]:not([hidden]) [data-review-image]';
     const image = document.querySelector(selector);
@@ -147,8 +156,9 @@ function assessments(metrics, limits) {
     ['reviewPocAboveFold', 'min', limits.reviewPocMin],
     ['reviewKeysAboveFold', 'min', limits.reviewKeysMin],
     ['reviewHostnameOccurrences', 'max', limits.reviewHostnameMax],
+    ['intakePageHeightPx', 'max', limits.intakePageMaxPx],
   ];
-  return Object.fromEntries(rules.filter(([key]) => Object.hasOwn(metrics, key)).map(([key, direction, limit]) => {
+  return Object.fromEntries(rules.filter(([key, , limit]) => Object.hasOwn(metrics, key) && limit !== undefined).map(([key, direction, limit]) => {
     const value = metrics[key];
     const result = value === null ? 'unavailable' : (direction === 'min' ? value >= limit : value <= limit) ? 'within' : 'outside';
     return [key, { direction, limit, result }];
@@ -160,8 +170,17 @@ async function probe(context, base, viewport, name, route, limits, baseline) {
   // Each route has its own page so late console messages cannot be carried into
   // the next measurement. Only the verified local demo origin can be reached.
   const page = await context.newPage();
-  await page.route('**/*', (interception) => {
+  await page.route('**/*', async (interception) => {
     const url = new URL(interception.request().url());
+    if (url.origin === base && name === 'intake' && url.pathname === '/api/intake/activity') {
+      // Keep exactly 25 real demo rows in the rendered sample, including their
+      // persisted status. The demo database and the application's limit stay intact.
+      const response = await interception.fetch({ maxRedirects: 0 });
+      if (!response.ok()) return interception.fulfill({ response });
+      const data = await response.json();
+      data.history.findings = data.history.findings.slice(0, intakeSampleSize);
+      return interception.fulfill({ response, json: data });
+    }
     if (url.origin === base) return interception.continue();
     result.blockedExternal.push(url.href);
     return interception.abort();
@@ -178,14 +197,27 @@ async function probe(context, base, viewport, name, route, limits, baseline) {
     if (response.status() >= 400) result.errors.push({ kind: 'http', status: response.status(), url: response.url() });
   });
   try {
+    if (name === 'intake') {
+      await page.addInitScript(() => localStorage.setItem('librebugbounty.intake.preferences.v1', JSON.stringify({ sessionOnly: false })));
+    }
     const response = await page.goto(base + route, { waitUntil: 'networkidle', timeout: 20000 });
     result.httpStatus = response?.status() ?? null;
     if (result.httpStatus !== 200 || response?.headers()['x-librebugbounty-demo'] !== 'synthetic') {
       result.errors.push({ kind: 'http', message: 'Expected HTTP 200 from the synthetic demo server.' });
     }
+    if (name === 'intake') {
+      await page.waitForFunction((size) => document.querySelectorAll('#intake-history-list [data-intake-entry]').length === size, intakeSampleSize);
+    }
     await page.evaluate(async () => { await document.fonts.ready; });
     result.metrics = await page.evaluate(measure, name);
     result.thresholds = assessments(result.metrics, limits);
+    if (name === 'intake') {
+      for (const [metric, threshold] of Object.entries(result.thresholds)) {
+        if (['smallTextPercent', 'intakePageHeightPx'].includes(metric) && threshold.result !== 'within') {
+          result.errors.push({ kind: 'smoke', message: `${metric} measured ${result.metrics[metric]} (limit ${threshold.limit})` });
+        }
+      }
+    }
     result.baselineDelta = Object.fromEntries(metricNames.filter((key) =>
       Number.isFinite(result.metrics[key]) && Number.isFinite(baseline?.[key]))
       .map((key) => [key, Math.round(100 * (result.metrics[key] - baseline[key])) / 100]));

@@ -1,12 +1,12 @@
 <?php
 
 // Dedicated PHP built-in server only; never include this from public/index.php.
-// STUDIO_BROWSER_ROOT must identify a fresh /tmp/librebugbounty-studio-* directory.
+// STUDIO_BROWSER_ROOT must identify a fresh librebugbounty-studio-* directory in the configured temp directory.
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
 $root = (string) getenv('STUDIO_BROWSER_ROOT');
-if (!preg_match('~^/tmp/librebugbounty-studio-[a-zA-Z0-9_-]+$~D', $root)) {
-    throw new RuntimeException('An isolated STUDIO_BROWSER_ROOT under /tmp is required.');
+if (dirname($root) !== rtrim(sys_get_temp_dir(), '/') || !preg_match('~^librebugbounty-studio-[a-zA-Z0-9_-]+$~D', basename($root)) || is_link($root)) {
+    throw new RuntimeException('An isolated STUDIO_BROWSER_ROOT under the configured temp directory is required.');
 }
 foreach ([
     'APP_ENV' => 'dev',

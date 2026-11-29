@@ -110,56 +110,18 @@ async function main() {
         assert.ok(row.x >= 0 && row.right <= width, `${width}: row extends from ${row.x} to ${row.right}`);
       }
       assert.ok(geometry.rows[0].y >= geometry.list.y && geometry.rows[0].bottom <= Math.min(geometry.list.bottom, height), `${width}: newest row is not visible`);
-      const rowActions = await rows.evaluateAll(items => items.map(row => [...row.querySelectorAll('a[href], summary, button')].filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden').length));
-      assert.ok(rowActions.every(count => count > 0), `${width}: each history row needs a visible keyboard action (${rowActions.join(', ')})`);
-      await page.locator('#intake-history-list').focus();
-      const beforeEnd = await page.locator('#intake-history-list').evaluate(list => ({ active: document.activeElement === list, scrollTop: list.scrollTop, scrollHeight: list.scrollHeight, clientHeight: list.clientHeight, overflowY: getComputedStyle(list).overflowY }));
+      const table = page.locator('.intake-table');
+      const focusables = table.locator('tbody :is(a[href], summary, button):visible');
+      assert.ok(await focusables.count() >= geometry.rows.length, `${width}: each history row needs a visible keyboard action`);
+      await table.focus();
       await page.keyboard.press('End');
-      const endFrames = await page.evaluate(async () => {
-        const list = document.querySelector('#intake-history-list');
-        const frames = [];
-        let stableFrames = 0;
-        for (let frame = 0; frame < 90; frame += 1) {
-          await new Promise(resolve => requestAnimationFrame(resolve));
-          frames.push({ frame, scrollTop: list.scrollTop, windowY: scrollY, active: document.activeElement === list });
-          if (list.scrollHeight <= list.clientHeight) break;
-          if (frames.length > 1 && Math.abs(frames.at(-1).scrollTop - frames.at(-2).scrollTop) < 0.01) stableFrames += 1;
-          else stableFrames = 0;
-          if (list.scrollTop > 0 && stableFrames >= 2) break;
-        }
-        return frames;
-      });
-      assert.ok(beforeEnd.active, `${width}: history list did not receive focus before End`);
-      assert.ok(beforeEnd.scrollHeight <= beforeEnd.clientHeight || endFrames.at(-1).scrollTop > 0, `${width}: End did not scroll history; before=${JSON.stringify(beforeEnd)} frames=${JSON.stringify(endFrames.slice(0, 12))} last=${JSON.stringify(endFrames.at(-1))}`);
-      const historyAccess = await page.locator('#intake-history-list').evaluate(list => {
-        const last = list.querySelector('[data-intake-entry]:last-child');
-        const listRect = list.getBoundingClientRect();
-        const rowRect = last.getBoundingClientRect();
-        const result = { after: list.scrollTop, scrollHeight: list.scrollHeight, clientHeight: list.clientHeight, rowTop: rowRect.top, rowBottom: rowRect.bottom, listTop: listRect.top, listBottom: listRect.bottom };
-        list.scrollTop = 0;
-        return result;
-      });
-      if (historyAccess.scrollHeight > historyAccess.clientHeight) {
-        assert.ok(historyAccess.after > 0, `${width}: history is clipped without keyboard scrolling`);
-        assert.ok(historyAccess.rowTop >= historyAccess.listTop - 1 && historyAccess.rowBottom <= Math.min(historyAccess.listBottom, height) + 1, `${width}: oldest row cannot be scrolled into view; ${JSON.stringify(historyAccess)}`);
-      }
-      const focusables = page.locator('#intake-history-list [data-intake-entry] a[href], #intake-history-list [data-intake-entry] summary, #intake-history-list [data-intake-entry] button');
-      const focusableCount = await focusables.count();
-      assert.equal(focusableCount, rowActions.reduce((total, count) => total + count, 0), `${width}: only visible history actions may be tested for Tab access`);
-      await page.locator('#intake-history-list').focus();
-      for (let index = 0; index < focusableCount; index += 1) {
+      await rows.last().locator('summary').waitFor({ state: 'visible' });
+      await table.focus();
+      for (const action of await focusables.all()) {
         await page.keyboard.press('Tab');
-        const access = await focusables.nth(index).evaluate(node => {
-          const list = node.closest('#intake-history-list');
-          const item = node.getBoundingClientRect();
-          const viewport = list.getBoundingClientRect();
-          return { focused: document.activeElement === node, top: item.top, bottom: item.bottom, listTop: viewport.top, listBottom: viewport.bottom, clipped: list.scrollHeight > list.clientHeight };
-        });
-        assert.ok(access.focused, `${width}: history action ${index + 1} is skipped by Tab`);
-        // Native focus scrolling rounds fractional CSS coordinates, as the End-key check above does.
-        if (access.clipped) assert.ok(access.top >= access.listTop - 1 && access.bottom <= Math.min(access.listBottom, height) + 1, `${width}: focused history action ${index + 1} is clipped; ${JSON.stringify(access)}`);
+        assert.equal(await action.evaluate(node => document.activeElement === node), true, `${width}: skipped a history action`);
       }
-      await page.evaluate(() => { document.querySelector('#intake-history-list').scrollTop = 0; window.scrollTo(0, 0); });
+      await page.evaluate(() => window.scrollTo(0, 0));
     }
     if (screenshot) await page.screenshot({ path: path.join(output, `studio-${width}x${height}.png`), fullPage: true });
     mark(`${width}×${height}: input/action visible, no horizontal overflow${width >= 640 ? ', history rows accessible' : ''}`);
@@ -215,6 +177,7 @@ async function main() {
     await migrationPage.evaluate(() => window.dispatchEvent(new Event('focus')));
     await migrationPage.waitForFunction(() => document.querySelector('[data-intake-history-filter]')?.hidden === false);
     await expectHistoryCount(migrationPage, 1);
+    await migrationPage.locator('#intake-history-list summary').click();
     const migrationText = await migrationPage.locator('[data-intake]').innerText();
     for (const expected of ['Die Eingabe wurde nicht gespeichert.', 'http://127.0.0.1/failed']) {
       assert.ok(migrationText.includes(expected), `Migrated German history must contain: ${expected}`);
@@ -332,7 +295,10 @@ async function main() {
     await page.locator('#intake-form [name="_token"]').evaluate((node) => { node.value = 'invalid-token'; });
     await submitUrl(urls[0], 403);
     assert.equal(await rows.first().getAttribute('data-save-state'), 'failed');
+    await rows.first().locator('summary').press('Enter');
     assert.match(await rows.first().innerText(), /abgelaufen|ungültig/);
+    await rows.first().locator('summary').press('Escape');
+    assert.equal(await rows.first().locator('summary').evaluate(node => node === document.activeElement && !node.parentElement.open), true);
     await page.locator('#intake-form [name="_token"]').evaluate((node, value) => { node.value = value; }, validToken);
     mark('HTTP 403 CSRF failure is visible');
 
@@ -351,6 +317,56 @@ async function main() {
     assert.equal(posts.length, postCount, 'Unconfirmed request must never auto retry');
     assert.equal(await url.inputValue(), urls[0]);
     await page.unroute('**/api/findings');
+
+    const screenshotId = await rows.evaluateAll((items) => {
+      const ids = items.map((row) => row.dataset.findingId).filter(Boolean);
+      return ids.find((id, index) => ids.indexOf(id) === index && ids.lastIndexOf(id) === index);
+    });
+    assert.ok(screenshotId, 'Use a stored case with one visible receipt');
+    const showCaptureFailure = (status) => {
+      if (status.id !== screenshotId) return;
+      status.screenshot = { ...status.screenshot, state: 'failed', labelKey: 'Screenshot fehlgeschlagen', error: 'Lokale Browser-Abnahme' };
+      status.machine = { label: 'Bestätigt', tone: 'info', source: 'Cribrum', at: '2026-11-25T10:00:00Z' };
+    };
+    const refresh = async () => {
+      const activity = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/intake/activity');
+      await page.locator('[data-intake-refresh]').click();
+      assert.equal((await activity).status(), 200);
+    };
+    await page.route('**/api/intake/activity?*', async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.history.findings.forEach((finding) => showCaptureFailure(finding.status));
+      await route.fulfill({ response, json: data });
+    });
+    await page.route('**/api/findings/status?*', async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.findings.forEach(showCaptureFailure);
+      await route.fulfill({ response, json: data });
+    });
+    await refresh();
+    const captureFailure = rows.and(page.locator('[data-finding-id="' + screenshotId + '"][data-screenshot-state="failed"]'));
+    await captureFailure.waitFor();
+    assert.match(await captureFailure.locator('.intake-machine .lbb-badge--info').textContent(), /Bestätigt/);
+    assert.equal(await page.locator('[data-intake-results-errors]').innerText(), '4 fehlgeschlagen');
+    await page.locator('[data-intake-results-errors]').click();
+    assert.equal(await page.locator('[data-intake-errors-only]').isChecked(), true);
+    assert.equal(await rows.count(), 4);
+    assert.equal(await rows.and(page.locator('[data-save-state="failed"]')).count(), 2);
+    assert.equal(await rows.and(page.locator('[data-save-state="unconfirmed"]')).count(), 1);
+    assert.equal(await rows.and(page.locator('[data-screenshot-state="failed"]')).count(), 1);
+    await page.locator('[data-intake-results-all]').click();
+    assert.equal(await page.locator('[data-intake-errors-only]').isChecked(), false);
+    assert.ok(await rows.count() > 4);
+    assert.equal(await url.inputValue(), urls[0]);
+    assert.equal(posts.length, postCount);
+    await page.unroute('**/api/intake/activity?*');
+    await page.unroute('**/api/findings/status?*');
+    await refresh();
+    await captureFailure.waitFor({ state: 'hidden' });
+    mark('Result links filter save failures, unconfirmed requests and failed captures; Refresh updates chips without submitting the draft');
+
     await rows.first().locator('button').click();
     assert.equal(await url.evaluate((node) => node === document.activeElement), true);
     assert.equal(posts.length, postCount, 'Retry button only restores the form');
@@ -442,6 +458,7 @@ async function main() {
     })).catch(() => ({ diagnostic: 'Page unavailable' })));
     throw error;
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
     await browser.close();
   }
 }

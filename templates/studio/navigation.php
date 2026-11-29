@@ -1,9 +1,17 @@
+<?php
+$reviewReadyCount = ($view ?? null) instanceof \App\Dto\ReviewQueueView
+    ? $view->counts['ready'] : ($request ?? null)?->attributes->get('studio_review_ready_count')?->__invoke();
+?>
 <footer class="lbb-product-footer">
   <div class="lbb-product-bar">
     <nav class="studio-workspace-nav" aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">
       <?php foreach ($workspaceGroups as $group => [$href, $label]): ?>
         <a href="<?= $escape($href) ?>" data-shortcut-action="nav.<?= $escape($group) ?>"<?= $workspaceGroup === $group ? ' aria-current="true"' : '' ?>>
           <span><?= $escape($label) ?></span>
+          <?php if ($group === 'review' && $reviewReadyCount !== null): ?>
+            <span class="lbb-footer-count" data-studio-review-ready-count="<?= $reviewReadyCount ?>" aria-hidden="true"><?= $escape((string) $reviewReadyCount) ?></span>
+            <span class="lbb-visually-hidden"><?= $escape($t('nav.review_ready', ['count' => $reviewReadyCount])) ?></span>
+          <?php endif; ?>
           <kbd data-shortcut-hint="nav.<?= $escape($group) ?>" hidden></kbd>
         </a>
       <?php endforeach; ?>
