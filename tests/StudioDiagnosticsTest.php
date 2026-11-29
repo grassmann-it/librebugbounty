@@ -2,6 +2,7 @@
 
 namespace App\Tests;
 
+use App\Dto\RetestResultData;
 use App\Entity\Finding;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
@@ -9,6 +10,7 @@ use App\Service\EvidenceStorageInterface;
 use App\Service\FindingDetailService;
 use App\Service\FindingProblemCauseNormalizer;
 use App\Service\FindingProblemService;
+use App\Service\RetestService;
 use App\Service\ScreenshotComparisonService;
 use App\Service\StoredImageInspector;
 use App\Service\SettingsService;
@@ -139,8 +141,8 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         self::assertCount(4, array_unique(array_column($view['rows'], 'id')));
         self::assertContains($this->fixture['recovered'], array_column($view['rows'], 'id'));
         $affected = array_values(array_filter($view['rows'], fn (array $r): bool => $r['id'] === $this->fixture['affected']))[0];
-        self::assertStringContainsString('failure 3', $affected['problems']['screenshot']['message']);
-        self::assertStringContainsString('failure 2', $affected['problems']['technical']['message']);
+        self::assertSame('Die Aufnahme konnte nicht abgeschlossen werden.', $affected['problems']['screenshot']['message']);
+        self::assertSame('Die technische Prüfung konnte nicht abgeschlossen werden.', $affected['problems']['technical']['message']);
         self::assertArrayNotHasKey('missing', $affected['problems']);
         $response = $this->request('/errors');
         self::assertSame(200, $response->getStatusCode());
@@ -214,6 +216,63 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         self::assertSame(1, $xpath->query('//*[@data-error-cause="http-status"]//p[.="HTTP 403"]')->length);
         self::assertSame(0, $xpath->query('//*[@data-error-cause="http-status"]//*[@data-error-log]')->length);
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function testKindCauseAndBulkRecoveryMatchTheSameProblem(): void
+    {
+        $db = $this->entityManager->getConnection();
+        $id = $this->fixture['affected'];
+        $db->update('screenshot_job', ['error_message' => 'page.goto: Timeout 45000ms exceeded'], ['finding_id' => $id, 'status' => 'failed']);
+        $db->update('retest_run', ['error_message' => 'net::ERR_CERT_DATE_INVALID'], ['finding_id' => $id]);
+        $service = self::getContainer()->get(FindingProblemService::class);
+
+        $technical = $service->get(['kind' => 'technical', 'q' => 'fixture']);
+        self::assertSame(['tls'], array_keys($technical['groups']));
+        self::assertSame(1, $technical['groups']['tls']['count']);
+        self::assertSame([$id], array_column($technical['rows'], 'id'));
+        self::assertSame(['technical'], array_keys($technical['rows'][0]['problems']));
+        self::assertSame(0, $service->get(['kind' => 'technical', 'cause' => 'timeout'])['total']);
+        self::assertSame(1, $service->get(['kind' => 'screenshot', 'cause' => 'timeout'])['total']);
+
+        $archived = $this->fixture['archived'];
+        $finding = $this->entityManager->find(Finding::class, $archived);
+        $failed = (new \App\Entity\RetestRun())->setFinding($finding)->setResult('error')->setErrorMessage('net::ERR_CERT_DATE_INVALID');
+        $this->entityManager->persist($failed);
+        $this->entityManager->flush();
+        $recovery = self::getContainer()->get(\App\Service\MissingImageRecoveryService::class);
+        $tls = $service->get(['cause' => 'tls']);
+        self::assertSame(2, $tls['groups']['tls']['count']);
+        self::assertContains($archived, array_column($tls['rows'], 'id'));
+        self::assertSame(['queued' => 0, 'alreadyActive' => 0, 'skipped' => 0], $recovery->recover(['cause' => 'tls']));
+    }
+
+    public function testNavigationAndCallLogSecretsAreAbsentFromStoredDiagnosticsAndEntireHtml(): void
+    {
+        $db = $this->entityManager->getConnection();
+        $id = $this->fixture['technical'];
+        $finding = $this->entityManager->find(Finding::class, $id);
+        $secretUrl = 'https://diagnostics.invalid/report?ticket=FIXTURE_QUERY_SECRET';
+        $log = "page.goto: net::ERR_CERT_DATE_INVALID at ".$secretUrl."\nCall log:\n  navigating to ".$secretUrl."\nAuthorization: Bearer FIXTURE_BEARER_SECRET";
+        $run = self::getContainer()->get(RetestService::class)->recordBrowserResult($finding, new RetestResultData(
+            'error', finalUrl: $secretUrl, errorMessage: $log,
+            raw: ['classificationReason' => $log, 'callLog' => $log, 'screenshotCaptureError' => $log, 'consoleLogs' => ['FIXTURE_CONSOLE_SECRET']],
+        ));
+        $stored = $db->fetchAssociative('SELECT error_message, raw_result FROM retest_run WHERE id=?', [$run->getId()]);
+        self::assertSame('tls', $stored['error_message']);
+        self::assertSame('tls', json_decode($stored['raw_result'], true)['screenshotCaptureError']);
+        self::assertStringNotContainsString('FIXTURE_', $stored['raw_result']);
+
+        // Seed the same strings as retained data from before sanitization.
+        $db->update('retest_run', ['error_message' => $log, 'raw_result' => json_encode(['callLog' => $log, 'screenshotCaptureError' => $log])], ['id' => $run->getId()]);
+        $db->update('screenshot_job', ['error_message' => $log, 'capture_metadata' => json_encode(['navigationError' => $log])], ['finding_id' => $this->fixture['affected'], 'status' => 'failed']);
+        $db->update('finding', ['url' => $secretUrl], ['id' => $this->fixture['archived']]);
+        $this->entityManager->clear();
+        foreach (['/errors', '/findings/'.$id, '/findings/'.$this->fixture['affected']] as $path) {
+            $response = $this->request($path);
+            self::assertSame(200, $response->getStatusCode());
+            self::assertStringNotContainsString('FIXTURE_', $response->getContent(), $path);
+        }
+        self::assertSame(2, $this->xpath($this->request('/errors?cause=tls'))->query('//*[@data-error-log]//pre[.="TLS oder Zertifikat"]')->length);
     }
 
     public function testMalformedFiltersAndPostRequestsCannotTriggerWork(): void

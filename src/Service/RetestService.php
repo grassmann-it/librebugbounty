@@ -225,13 +225,18 @@ final class RetestService
         $run->setHttpStatus($result->httpStatus);
         $run->setFinalUrl($result->finalUrl);
         $run->setObservedEvidence($result->observedEvidence ?? $result->dialogText);
-        $run->setErrorMessage($result->errorMessage);
+        $normalizer = new FindingProblemCauseNormalizer();
+        $fallback = 'Die technische Prüfung konnte nicht abgeschlossen werden.';
+        $run->setErrorMessage($result->errorMessage === null ? null
+            : $normalizer->safeMessage($result->errorMessage, $fallback, $result->httpStatus));
         $stalePoc = $finding->getPocUrl() !== $expectedPocUrl || $finding->getPocRevision() !== $expectedPocRevision;
         $staleContext = $expectedFindingContext !== null && $this->captureContext($finding) !== $expectedFindingContext;
         $connection = $this->entityManager->getConnection();
         $deferred = !$recovery && ReviewDispositionService::isDeferred($connection, $finding->getId());
         $blocked = !$recovery && !(new FindingWorkPolicy($connection))->checksAllowed($finding);
-        $raw = $result->raw;
+        // Browser logs and page/response excerpts can contain secrets. Keep
+        // proof events and structured capture details without the raw logs.
+        $raw = BrowserDiagnostics::details($result->raw) + array_intersect_key($result->raw, ['dialogEvents' => true, 'hookedDialogEvents' => true]);
         unset($raw['inconclusiveTransition'], $raw['reviewResult']);
         $run->setRawResult(array_merge($raw, [
             // Only a context pinned before dispatch is trusted; a worker cannot supply it.

@@ -146,9 +146,9 @@ final class ReviewDispositionService
                 timeoutMs: min(120000, max(1000, $timeoutMs)), screenshot: true, headless: false,
             ));
         } catch (\Throwable $error) {
-            $this->logger->error('Scheduled review check failed: {exception}', ['exception' => $error]);
-            $result = new RetestResultData(RetestResult::ERROR,
-                errorMessage: (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die technische Prüfung konnte nicht abgeschlossen werden.'));
+            $message = (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die technische Prüfung konnte nicht abgeschlossen werden.');
+            $this->logger->error('Scheduled review check failed: {reason}', ['reason' => $message, 'exceptionClass' => $error::class]);
+            $result = new RetestResultData(RetestResult::ERROR, errorMessage: $message);
         }
         return $this->complete($claim, $finding, $result);
     }

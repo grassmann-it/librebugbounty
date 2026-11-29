@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Value\FindingProblemCause;
+use App\Value\FindingReadLabels;
 use Doctrine\DBAL\Connection;
 
 /** One read-only row per case, independently of its number of historical jobs. */
@@ -82,12 +83,10 @@ final class FindingProblemService
         }
         $counts = array_fill_keys(self::KINDS, 0);
         $selected = [];
-        $causeFilter = $filter['cause'] ?? null;
         foreach ($byId as $row) {
             if ($row['problems'] === []) continue;
             ++$counts['all'];
             foreach (array_keys($row['problems']) as $kind) ++$counts[$kind];
-            if ($filter['kind'] !== 'all' && !isset($row['problems'][$filter['kind']])) continue;
             if ($filter['q'] !== '' && !str_contains(mb_strtolower($row['hostname'].' '.$row['url'].' '.$row['original_url'].' '.$row['title']), mb_strtolower($filter['q']))) continue;
             foreach ($row['problems'] as $kind => $problem) {
                 $cause = match ($kind) {
@@ -95,9 +94,21 @@ final class FindingProblemService
                     'technical' => $this->normalizer->normalize($problem['message'], $row['run_http_status']),
                     default => $this->normalizer->normalize($problem['message']),
                 };
-                $row['problems'][$kind]['cause'] = $cause->value;
+                if (($filter['kind'] !== 'all' && $filter['kind'] !== $kind)
+                    || (isset($filter['cause']) && $filter['cause'] !== $cause->value)) {
+                    unset($row['problems'][$kind]);
+                    continue;
+                }
+                if ($kind !== 'missing' && trim($problem['message'] ?? '') !== '') {
+                    $problem['message'] = $cause === FindingProblemCause::OTHER ? match ($kind) {
+                        'screenshot' => FindingReadLabels::captureError($problem['message']),
+                        default => 'Die technische Prüfung konnte nicht abgeschlossen werden.',
+                    } : $cause->value;
+                }
+                $row['problems'][$kind] = $problem + ['cause' => $cause->value];
             }
-            if ($causeFilter !== null && !in_array($causeFilter, array_column($row['problems'], 'cause'), true)) continue;
+            if ($row['problems'] === []) continue;
+            unset($row['job_error'], $row['run_error']);
             $row['latestAt'] = max(array_column($row['problems'], 'at'));
             $selected[] = $row;
         }
@@ -108,7 +119,7 @@ final class FindingProblemService
         $rows = $paginate ? array_slice($selected, ($filter['page'] - 1) * $filter['pageSize'], $filter['pageSize']) : $selected;
         return $filter + [
             'rows' => $rows,
-            'groups' => $this->groupByCause($selected, $rows, $causeFilter),
+            'groups' => $this->groupByCause($selected, $rows),
             'counts' => $counts,
             'total' => $total,
             'pages' => $pages,
@@ -117,17 +128,14 @@ final class FindingProblemService
     }
 
     /** Count each case once per cause across the filter, while listing only cases on this page. */
-    private function groupByCause(array $selected, array $rows, ?string $causeFilter): array
+    private function groupByCause(array $selected, array $rows): array
     {
         $pageIds = array_fill_keys(array_column($rows, 'id'), true);
         $groups = [];
         foreach ($selected as $row) {
             $byCause = [];
             foreach ($row['problems'] as $kind => $problem) {
-                $cause = $problem['cause'];
-                if ($causeFilter === null || $cause === $causeFilter) {
-                    $byCause[$cause][$kind] = $problem;
-                }
+                $byCause[$problem['cause']][$kind] = $problem;
             }
             foreach ($byCause as $cause => $problems) {
                 $groups[$cause] ??= ['count' => 0, 'rows' => []];

@@ -145,7 +145,7 @@ final class InteractiveCaptureService
                 ->setStatus(ScreenshotJobStatus::AVAILABLE)
                 ->setCapturedAt($capturedAt)
                 ->setScreenshotPath($stored->relativePath)
-                ->setCaptureMetadata(array_replace($this->metadata($result, $context), $this->proofMetadata($finding, $result, $context, $selection, $expectedCandidateId), [
+                ->setCaptureMetadata(array_replace(BrowserDiagnostics::captureMetadata($this->metadata($result, $context)), $this->proofMetadata($finding, $result, $context, $selection, $expectedCandidateId), [
                     'sha256' => $stored->sha256,
                     'pocUrl' => $selection['mode'] === 'keep' ? $context['start_url'] : $selection['url'],
                     'queuedPocRevision' => $selection['revision'] + ($selection['mode'] !== 'keep' && $selection['url'] !== $context['start_url'] ? 1 : 0),

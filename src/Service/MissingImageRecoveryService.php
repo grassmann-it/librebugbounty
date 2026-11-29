@@ -17,15 +17,16 @@ final class MissingImageRecoveryService
     ) {}
 
     /** @return array{queued: int, alreadyActive: int, skipped: int} */
-    public function recover(array $query, ?string $id = null, ?string $url = null, ?int $revision = null): array
+    public function recover(array $query, ?string $id = null, ?string $url = null, ?int $revision = null, ?string $urlHash = null): array
     {
         $result = ['queued' => 0, 'alreadyActive' => 0, 'skipped' => 0];
         // Same filters as the overview, across all result pages. Never trust posted IDs.
         foreach ($this->problems->get($query, false)['rows'] as $row) {
             if (!isset($row['problems']['missing']) || ($id !== null && $id !== $row['id'])) continue;
-            $outcome = (function () use ($row, $url, $revision): string {
+            $outcome = (function () use ($row, $url, $revision, $urlHash): string {
                 $current = $this->connection->fetchAssociative('SELECT COALESCE(poc_url, url) AS url, poc_revision, status, manual_assessment FROM finding WHERE id = ?', [$row['id']]);
-                if (!$current || $current['url'] !== ($url ?? $row['url'])
+                $expectedHash = $urlHash ?? hash('sha256', $url ?? $row['url']);
+                if (!$current || hash('sha256', $current['url']) !== $expectedHash
                     || (int) $current['poc_revision'] !== ($revision ?? (int) $row['poc_revision'])
                     || in_array($current['status'], ['discarded', 'duplicate'], true) || $current['manual_assessment'] === 'discarded'
                     || ReviewDispositionService::isDeferred($this->connection, $row['id'])) return 'skipped';

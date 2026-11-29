@@ -30,11 +30,15 @@ final class MissingImageRecoveryController
             $filter = $this->problems->parse($input);
             $id = $input['finding'] ?? null;
             $url = $input['pocUrl'] ?? null;
+            $urlHash = $input['pocUrlHash'] ?? null;
             $revision = $input['pocRevision'] ?? null;
-            if ($id !== null && (!is_string($id) || !Uuid::isValid($id) || !is_string($url) || !is_string($revision) || !ctype_digit($revision))) {
+            if ($id !== null && (!is_string($id) || !Uuid::isValid($id)
+                || ($urlHash === null ? !is_string($url) : !is_string($urlHash) || !preg_match('/^[a-f0-9]{64}$/D', $urlHash))
+                || !is_string($revision) || !ctype_digit($revision))) {
                 throw new \InvalidArgumentException('Ungültiges Formular. Bitte lade die Seite neu.');
             }
-            $result = $this->recovery->recover(array_map(strval(...), $filter), $id, $id !== null ? $url : null, $id !== null ? (int) $revision : null);
+            $result = $this->recovery->recover(array_map(strval(...), $filter), $id, $id !== null && $urlHash === null ? $url : null,
+                $id !== null ? (int) $revision : null, $id !== null ? $urlHash : null);
         } catch (\InvalidArgumentException $error) {
             return $this->errorPage->render($request, 400, $error->getMessage(), '/errors', 'Zur Fehlerübersicht');
         }

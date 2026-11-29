@@ -150,7 +150,8 @@ final class MissingImageRecoveryTest extends DatabaseTestCase
             self::assertSame(403, self::$kernel->handle(Request::create($endpoint, 'POST', $input))->getStatusCode());
         }
         preg_match('/name="_token" value="([^"]+)"/', $response->getContent(), $match);
-        $input = ['_token' => html_entity_decode($match[1]), 'kind' => 'missing', 'q' => 'recovery', 'pageSize' => '10', 'page' => '1', 'finding' => $finding->getId(), 'pocUrl' => $finding->getUrl(), 'pocRevision' => '0'];
+        self::assertMatchesRegularExpression('/name="pocUrlHash" value="'.hash('sha256', $finding->getUrl()).'"/', $response->getContent());
+        $input = ['_token' => html_entity_decode($match[1]), 'kind' => 'missing', 'q' => 'recovery', 'pageSize' => '10', 'page' => '1', 'finding' => $finding->getId(), 'pocUrlHash' => hash('sha256', $finding->getUrl()), 'pocRevision' => '0'];
         $post = Request::create($endpoint, 'POST', $input);
         $post->setSession($session);
         $response = self::$kernel->handle($post);

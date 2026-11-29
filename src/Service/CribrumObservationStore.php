@@ -62,12 +62,16 @@ final class CribrumObservationStore
             ],
         ];
         foreach ([
-            'error' => 'error',
             'rawHtmlBytesReported' => 'rawHtmlBytes',
             'domTextBytesReported' => 'domTextBytes',
         ] as $metadataKey => $sourceKey) {
             $value = $observation[$sourceKey] ?? null;
             if ($value !== null) $metadata[$metadataKey] = $value;
+        }
+        if (isset($trusted['error'])) {
+            $metadata['error'] = (new FindingProblemCauseNormalizer())->safeMessage(
+                $trusted['error'], 'Die technische Prüfung konnte nicht abgeschlossen werden.', $trusted['httpStatus'],
+            );
         }
 
         $retainedRaw = $raw;

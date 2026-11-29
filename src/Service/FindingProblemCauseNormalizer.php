@@ -44,9 +44,9 @@ final class FindingProblemCauseNormalizer
         };
     }
 
-    public function safeMessage(string $message, string $fallback): string
+    public function safeMessage(string $message, string $fallback, ?int $httpStatus = null): string
     {
-        $cause = $this->normalize($message);
+        $cause = $this->normalize($message, $httpStatus);
 
         return $cause === FindingProblemCause::OTHER ? $fallback : $cause->value;
     }

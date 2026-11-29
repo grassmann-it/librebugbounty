@@ -240,7 +240,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
                         ->setFinishedAt(new \DateTimeImmutable())
                         ->setErrorMessage(null)
                         ->setScreenshotPath($stored->relativePath)
-                        ->setCaptureMetadata(array_merge($job->getCaptureMetadata() ?? [], $result->metadata, [
+                        ->setCaptureMetadata(array_merge($job->getCaptureMetadata() ?? [], BrowserDiagnostics::captureMetadata($result->metadata), [
                             'proofContext' => $proofContext,
                             'queuedPocRevision' => $this->jobPocRevision($job),
                             'captureDispositionRevision' => (int) ($job->getCaptureMetadata()['captureDispositionRevision'] ?? 0),
@@ -297,8 +297,8 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
             if ($error instanceof FindingFormException) {
                 $failureMessage = $error->getMessage();
             } else {
-                $this->logger?->error('Screenshot capture failed: {exception}', ['exception' => $error]);
                 $failureMessage = (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die Aufnahme konnte nicht abgeschlossen werden.');
+                $this->logger?->error('Screenshot capture failed: {reason}', ['reason' => $failureMessage, 'exceptionClass' => $error::class]);
             }
             if ($storedPath !== null) {
                 try {

@@ -204,11 +204,12 @@ final class ReviewService
 
             return $this->browserRetestTransport->decode($response);
         } catch (\Throwable $error) {
-            $this->logger?->error('Review browser check failed: {exception}', ['exception' => $error]);
+            $message = (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die technische Prüfung konnte nicht abgeschlossen werden.');
+            $this->logger?->error('Review browser check failed: {reason}', ['reason' => $message, 'exceptionClass' => $error::class]);
 
             return new RetestResultData(
                 result: RetestResult::ERROR,
-                errorMessage: (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die technische Prüfung konnte nicht abgeschlossen werden.'),
+                errorMessage: $message,
                 raw: [
                     'browser' => $request->browser,
                     'exceptionClass' => $error::class,

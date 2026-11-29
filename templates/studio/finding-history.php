@@ -1,4 +1,5 @@
 <?php
+use App\Service\BrowserDiagnostics;
 use App\Service\StudioExportProfileService;
 use App\Value\FindingReadLabels;
 ?>
@@ -79,7 +80,7 @@ use App\Value\FindingReadLabels;
               <?php if ($view->screenshotJobs === []): ?><p class="studio-detail-hint"><?= $escape($t('Noch kein Auftrag aufgezeichnet.')) ?></p><?php endif; ?>
               <ol class="studio-record-list">
                 <?php foreach ($view->screenshotJobs as $job): ?>
-                  <?php $metadata = $job->getCaptureMetadata() ?? []; $provenance = StudioExportProfileService::captureProvenance($metadata); ?>
+                  <?php $metadata = $job->getCaptureMetadata() ?? []; $provenance = StudioExportProfileService::captureProvenance($metadata); $diagnostic = BrowserDiagnostics::details($metadata); ?>
                   <li class="studio-record">
                     <div class="studio-record-heading"><strong class="studio-status" data-tone="<?= $escape($jobTone($job->getStatus())) ?>"><?= $escape($jobLabel($job->getStatus())) ?></strong><code><?= $escape($job->getId()) ?></code></div>
                     <?php if ($provenance !== null): ?><strong data-interactive-capture><?= $escape($t('Interaktive Aufnahme')) ?></strong><?php endif; ?>
@@ -94,7 +95,7 @@ use App\Value\FindingReadLabels;
                     <?php if ($job->getErrorMessage() !== null): ?><p class="studio-record-error"><?= $escape($t(FindingReadLabels::captureError($job->getErrorMessage()))) ?></p><?php endif; ?>
                     <?php if ($provenance === null && ($metadata['challengeDetected'] ?? false) === true): ?><p class="studio-challenge-notice"><?= $escape($t('Browser-Schutz erkannt · {state} · {seconds} Sekunden gewartet.', ['state' => $t(($metadata['challengeCleared'] ?? false) === true ? 'beendet' : 'weiterhin aktiv'), 'seconds' => $formatNumber(max(0, (int) ($metadata['challengeWaitedMs'] ?? 0)) / 1000, 1)])) ?></p><?php endif; ?>
                     <?php if ($provenance !== null): ?><?php $renderProvenance($provenance, $job->getStatus() === 'available' && $job->getScreenshotPath() !== null); ?><?php endif; ?>
-                    <?php if ($metadata !== []): ?><details class="studio-detail-fold"><summary><?= $escape($t('Aufnahmedetails')) ?></summary><pre><?= $escape(json_encode($metadata, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre></details><?php endif; ?>
+                    <?php if ($diagnostic !== []): ?><details class="studio-detail-fold"><summary><?= $escape($t('Aufnahmedetails')) ?></summary><pre><?= $escape(json_encode($diagnostic, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre></details><?php endif; ?>
                   </li>
                 <?php endforeach; ?>
               </ol>
@@ -120,7 +121,7 @@ use App\Value\FindingReadLabels;
               <?php if ($view->runs === []): ?><p class="studio-detail-hint"><?= $escape($t('Noch keine technische Beobachtung aufgezeichnet.')) ?></p><?php endif; ?>
               <ol class="studio-record-list">
                 <?php foreach ($view->runs as $run): ?>
-                  <?php $transition = $run->getRawResult()['inconclusiveTransition'] ?? null; ?>
+                  <?php $transition = $run->getRawResult()['inconclusiveTransition'] ?? null; $diagnostic = BrowserDiagnostics::details($run->getRawResult() ?? []); ?>
                   <li class="studio-record">
                     <div class="studio-record-heading"><strong><?= $escape($t(FindingReadLabels::observation($run->getResult()))) ?></strong><code><?= $escape($run->getId()) ?></code></div>
                     <?php if (($transition['decision'] ?? null) === 'fixed'): ?>
@@ -129,11 +130,11 @@ use App\Value\FindingReadLabels;
                       <p class="studio-detail-hint"><?= $escape($t('Uneindeutiger Retest nach manueller Bestätigung. Das bisherige Urteil bleibt bis zur manuellen Prüfung bestehen.')) ?></p>
                     <?php endif; ?>
                     <dl class="studio-record-data"><dt><?= $escape($t('Modus')) ?></dt><dd><?= $escape($run->getMode()) ?></dd><dt><?= $escape($t('Begonnen')) ?></dt><dd><?= $escape($formatTime($run->getStartedAt())) ?></dd><dt><?= $escape($t('Abgeschlossen')) ?></dt><dd><?= $escape($formatTime($run->getFinishedAt())) ?></dd><dt>HTTP</dt><dd><?= $escape($run->getHttpStatus() !== null ? (string) $run->getHttpStatus() : $t('Nicht aufgezeichnet')) ?></dd></dl>
-                    <?php if ($run->getFinalUrl() !== null): ?><p class="studio-detail-hint"><?= $escape($t('Letzte URL')) ?>: <code><?= $escape($run->getFinalUrl()) ?></code></p><?php endif; ?>
+                    <?php if ($run->getFinalUrl() !== null): ?><p class="studio-detail-hint"><?= $escape($t('Letzte URL')) ?>: <code><?= $escape(BrowserDiagnostics::displayUrl($run->getFinalUrl())) ?></code></p><?php endif; ?>
                     <?php if ($run->getObservedEvidence() !== null): ?><pre><?= $escape($run->getObservedEvidence()) ?></pre><?php endif; ?>
                     <?php if ($run->getScreenshotPath() !== null): ?><p class="studio-detail-hint"><?= $escape($t('Aufnahmedatei')) ?>: <code><?= $escape($run->getScreenshotPath()) ?></code></p><?php endif; ?>
                     <?php if ($run->getErrorMessage() !== null): ?><p class="studio-record-error"><?= $escape($t('Die technische Prüfung konnte nicht abgeschlossen werden.')) ?></p><?php endif; ?>
-                    <?php if ($run->getRawResult() !== null): ?><details class="studio-detail-fold"><summary><?= $escape($t('Laufdetails')) ?></summary><pre><?= $escape(json_encode($run->getRawResult(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre></details><?php endif; ?>
+                    <?php if ($diagnostic !== []): ?><details class="studio-detail-fold"><summary><?= $escape($t('Laufdetails')) ?></summary><pre><?= $escape(json_encode($diagnostic, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre></details><?php endif; ?>
                   </li>
                 <?php endforeach; ?>
               </ol>

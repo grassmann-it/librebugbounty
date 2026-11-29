@@ -82,6 +82,7 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
           <?php if ($cause === \App\Value\FindingProblemCause::MISSING_IMAGE->value): ?>
           <form method="post" action="/errors/missing-images/recover" data-recovery-filtered>
             <?php $recoveryFields(); ?>
+            <?php if ($activeCause === null): ?><input type="hidden" name="cause" value="<?= $escape($cause) ?>"><?php endif; ?>
             <button class="studio-list-button" type="submit"><?= $escape($t('Fehlende Bilder der gefilterten Fälle neu aufnehmen')) ?></button>
             <p class="studio-list-hint"><?= $escape($t('Gilt für alle Ergebnisse des aktuellen Filters, über alle Seiten. Die Aufnahme erfolgt über die vorhandene Queue.')) ?></p>
           </form>
@@ -90,7 +91,7 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
           <details class="studio-error-case" data-error-case="<?= $escape($row['id']) ?>">
             <summary><?= $escape($row['hostname']) ?> · <?= $escape($row['title']) ?></summary>
             <header><a href="<?= $escape($detailPath) ?>" data-error-detail><?= $escape($t('Fall öffnen')) ?></a><span><?= $escape($t(\App\Value\FindingReadLabels::assessment($row['manual_assessment'], null))) ?> · <?= $escape($row['status']) ?></span></header>
-            <code><?= $escape($row['url']) ?></code>
+            <code><?= $escape(\App\Service\BrowserDiagnostics::displayUrl($row['url'])) ?></code>
             <ul>
               <?php foreach ($row['problems'] as $kind => $problem): ?>
               <li data-problem-kind="<?= $escape($kind) ?>"><strong><?= $escape($t($labels[$kind])) ?></strong> · <?= $escape($kind === 'missing' ? $t('Ablage') : $t('Zeitpunkt')) ?>: <?= $escape($formatTime($problem['at'] !== null ? new \DateTimeImmutable($problem['at']) : null)) ?>
@@ -100,7 +101,7 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
                 <form method="post" action="/errors/missing-images/recover" data-recovery-one>
                   <?php $recoveryFields(); ?>
                   <input type="hidden" name="finding" value="<?= $escape($row['id']) ?>">
-                  <input type="hidden" name="pocUrl" value="<?= $escape($row['url']) ?>">
+                  <input type="hidden" name="pocUrlHash" value="<?= $escape(hash('sha256', $row['url'])) ?>">
                   <input type="hidden" name="pocRevision" value="<?= $escape($row['poc_revision']) ?>">
                   <button class="studio-list-button" type="submit"<?= !$row['recovery_allowed'] || in_array($row['job_status'], ['queued', 'running'], true) ? ' disabled' : '' ?>><?= $escape($t(!$row['recovery_allowed'] ? 'Aufnahme gesperrt oder zurückgestellt.' : (in_array($row['job_status'], ['queued', 'running'], true) ? 'Aufnahme bereits eingereiht.' : 'Fehlendes Bild neu aufnehmen'))) ?></button>
                 </form>
@@ -111,7 +112,7 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
                 <?php if ($problem['message'] !== null && trim($problem['message']) !== ''): ?>
                 <details class="studio-error-log" data-error-log>
                   <summary><?= $escape($t('Fehlerdetails anzeigen')) ?></summary>
-                  <pre><?= $escape($t($kind === 'screenshot' ? \App\Value\FindingReadLabels::captureError($problem['message']) : 'Die technische Prüfung konnte nicht abgeschlossen werden.')) ?></pre>
+                  <pre><?= $escape($causeLabels[$problem['message']] ?? $t($problem['message'])) ?></pre>
                 </details>
                 <?php else: ?><p><?= $escape($t('Keine Fehlermeldung aufgezeichnet.')) ?></p><?php endif; ?>
                 <a href="<?= $escape($detailPath.'#verlauf') ?>"><?= $escape($t('Verlauf öffnen')) ?></a>
