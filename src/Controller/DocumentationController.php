@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Service\DocumentationService;
 use App\Service\StudioErrorPage;
+use App\Service\StudioView;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -40,11 +41,7 @@ final class DocumentationController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $i18nJson = $this->i18n->browserCatalogJson();
 
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/documentation.php';
-        $html = ob_get_clean();
-
-        return new Response($html, Response::HTTP_OK, [
+        return StudioView::response('documentation', get_defined_vars(), Response::HTTP_OK, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'Cache-Control' => 'no-store',
             'X-Content-Type-Options' => 'nosniff',

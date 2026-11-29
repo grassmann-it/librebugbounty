@@ -101,7 +101,7 @@
 .review-source-label h4 { margin: 0; }
 .review-copy { padding: 3px 7px; border: 1px solid #465772; border-radius: 3px; background: #2a3749; color: #b5ccef; font-size: 9px !important; cursor: pointer; }
 .review-copy:hover { border-color: var(--studio-blue); }
-[data-studio-review] .review-code { display: block; min-width: 0; max-width: 100%; margin: 0; padding: 9px 10px; border: 1px solid #344355; border-radius: 4px; background: #141b24; color: #c4d4eb; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+[data-studio-review] .review-code { display: block; min-width: 0; max-width: 100%; margin: 0; padding: 9px 10px; border: 1px solid #344355; border-radius: 4px; background: #141b24; color: #c4d4eb; font-family: var(--font-mono); font-size: 10px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .review-absent { margin: 0; color: #8e9bad; font-size: 11px; }
 .review-copy-status { margin: 0 0 10px; color: var(--studio-green); font-size: 10px; overflow-wrap: anywhere; }
 .review-copy-status:empty { display: none; }

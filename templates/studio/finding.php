@@ -85,30 +85,23 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
         return $value;
     }
 };
-?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#121416">
-  <title><?= $escape($finding->getDomain()->getHostname()) ?> · <?= $escape($t('Fall')) ?> · <?= $escape(\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-  <link rel="stylesheet" href="/css/studio-detail.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-detail.css'), 0, 16) ?>">
-  <link rel="stylesheet" href="/css/studio-history.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-history.css'), 0, 16) ?>">
-  <link rel="stylesheet" href="/css/studio-follow-up.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-follow-up.css'), 0, 16) ?>">
-  <link rel="stylesheet" href="/css/studio-recovery.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-recovery.css'), 0, 16) ?>">
-  <script src="/js/i18n.js" defer></script>
-  <script src="/js/studio-detail.js" defer></script>
-</head>
-<body data-studio data-studio-detail>
-  <div class="studio-shell studio-detail-shell">
-    <header class="studio-header">
-      <?php require __DIR__.'/brand.php'; ?>
-      <div class="studio-header-tools"><?php require __DIR__.'/language.php'; ?></div>
-    </header>
 
+$pageTitle = $finding->getDomain()->getHostname().' · '.$t('Fall').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
+$activeWorkspace = 'finding';
+$shellClass = 'studio-detail-shell';
+$bodyAttributes = ['data-studio-detail' => true];
+ob_start();
+?>
+<link rel="stylesheet" href="/css/studio-detail.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-detail.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-history.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-history.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-follow-up.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-follow-up.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-recovery.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-recovery.css'), 0, 16) ?>">
+<script src="/js/i18n.js" defer></script>
+<script src="/js/studio-detail.js" defer></script>
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
     <main class="studio-detail-workspace" id="studio-detail-main">
       <div class="studio-case-heading">
         <div class="studio-case-title">
@@ -442,9 +435,6 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
         </details>
       </section>
     </main>
-
-    <?php $activeWorkspace = 'finding'; require __DIR__.'/navigation.php'; ?>
-  </div>
-  <script id="studio-i18n" type="application/json"><?= $i18nJson ?></script>
-</body>
-</html>
+<?php
+$pageContent = ob_get_clean();
+require __DIR__.'/layout.php';

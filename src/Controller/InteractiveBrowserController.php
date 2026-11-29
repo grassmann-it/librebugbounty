@@ -9,6 +9,7 @@ use App\Service\InteractiveBrowserLeaseService;
 use App\Service\ReviewQueueService;
 use App\Service\ReviewTrail;
 use App\Service\StudioErrorPage;
+use App\Service\StudioView;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -44,9 +45,7 @@ final class InteractiveBrowserController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $csrfToken = $interactiveCsrfToken = $this->csrf->getToken('review_interactive_'.$id)->getValue();
         $returnPath = $this->returnPath($request->query->get('return_to'));
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/review-novnc.php';
-        return new Response(ob_get_clean(), 200, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        return StudioView::response('review-novnc', get_defined_vars());
     }
 
     #[Route('/review/{id}/interactive/status', name: 'studio_review_novnc_status', methods: ['GET'])]

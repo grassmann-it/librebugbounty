@@ -124,7 +124,7 @@
 .studio-record-error, .studio-detail-error { color: var(--studio-red) !important; }
 .studio-record-error { margin: 10px 0 0; padding-left: 9px; border-left: 2px solid #af727c; }
 [data-studio-detail] pre { max-width: 100%; margin: 12px 0 0; padding: 10px 12px; border: 1px solid #354052; border-radius: 4px; background: #13181f; color: #b6c7df; font-size: 10px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-[data-studio-detail] code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+[data-studio-detail] code { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .studio-detail-context { cursor: default; }
 .studio-detail-context:hover { background: #1d232b; }
 

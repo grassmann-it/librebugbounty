@@ -60,6 +60,9 @@ final class StudioEnglishLocaleTest extends DatabaseTestCase
                 $path,
             );
             self::assertSame('en', $xpath->evaluate('string(/html/@lang)'), $path);
+            self::assertSame('width=device-width, initial-scale=1', $xpath->evaluate('string(/html/head/meta[@name="viewport"]/@content)'), $path);
+            self::assertSame('#121416', $xpath->evaluate('string(/html/head/meta[@name="theme-color"]/@content)'), $path);
+            self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]')->length, $path);
             self::assertSame(AppInfo::RELEASE_NAME, trim($xpath->evaluate('string(//*[contains(concat(" ", normalize-space(@class), " "), " studio-brand-tag ")])')), $path);
             self::assertStringContainsString(AppInfo::RELEASE_NAME, $xpath->evaluate('string(//title)'), $path);
             $visibleText = $this->visibleText($xpath);

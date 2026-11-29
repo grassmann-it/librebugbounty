@@ -57,7 +57,7 @@
 .studio-finding-domain { display: block; max-width: 100%; color: #e2eaf6 !important; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .studio-finding-domain:hover { color: var(--studio-blue) !important; }
 .studio-finding-title { margin: 3px 0; color: #b6c1ce; font-size: 11px; overflow-wrap: anywhere; }
-.studio-finding-url { margin: 4px 0 5px; overflow: hidden; color: #94a4b7; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.studio-finding-url { margin: 4px 0 5px; overflow: hidden; color: #94a4b7; font-family: var(--font-mono); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .studio-finding-record-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; margin: 0; color: #9eabbd; font-size: 10px; overflow-wrap: anywhere; }
 .studio-finding-record-meta code { font-size: 9px; }
 .studio-finding-history { margin-top: 6px; color: #9eacbd; font-size: 10px; }

@@ -99,27 +99,19 @@ $localizeServiceText = static function (string $text) use ($t, $formatDate, $loc
 };
 $payload = json_encode($view, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 $isEmpty = array_sum(array_map(static fn (string $metric): int => $view['kpis'][$metric]['count'], $mainMetrics)) === 0;
-?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#121416">
-  <title><?= $escape($t('Statistiken')) ?> · <?= $escape(\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-  <link rel="stylesheet" href="/css/studio-statistics.css">
-  <script src="/js/i18n.js" defer></script>
-  <script src="/js/statistics.js" defer></script>
-</head>
-<body data-studio data-statistics>
-  <div class="studio-shell">
-    <header class="studio-header">
-      <?php require __DIR__.'/brand.php'; ?>
-      <div class="studio-header-tools"><?php require __DIR__.'/language.php'; ?></div>
-    </header>
 
+$pageTitle = $t('Statistiken').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
+$activeWorkspace = 'statistics';
+$bodyAttributes = ['data-statistics' => true];
+ob_start();
+?>
+<link rel="stylesheet" href="/css/studio-statistics.css">
+<script src="/js/i18n.js" defer></script>
+<script src="/js/statistics.js" defer></script>
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
     <main class="stat-main" id="statistics">
       <div class="stat-content">
         <div class="stat-heading">
@@ -281,10 +273,11 @@ $isEmpty = array_sum(array_map(static fn (string $metric): int => $view['kpis'][
         <div class="stat-definitions"><p><?= $escape($t('Gemeldet = neue Fälle im Eingang')) ?> · <?= $escape($t('Kontaktiert = Fälle mit gespeicherter Kontaktmarkierung')) ?> · <?= $escape($t('Behoben = aufgezeichnete manuelle Behebung.')) ?></p><details><summary><?= $escape($t('Zählweise und verfügbare Historie')) ?></summary><ul><li><?= $escape($t('Jeder Fall zählt je Schritt höchstens einmal. Gemeldet zählt den Eingang, Kontaktiert die Kontaktmarkierung und Behoben die erste manuelle Behebung.')) ?></li><li><?= $escape($t('Aktivitäten bleiben im Rückblick erhalten, solange ihre Fälle gespeichert sind; verworfene Fälle und Duplikate gehören zum Rückblick.')) ?></li><li><?= $escape($t('Historische Behebungen ohne bekanntes Datum erscheinen nicht im Verlauf.')) ?></li><?php foreach ($view['notes'] as $note): ?><li><?= $escape($localizeServiceText($note)) ?></li><?php endforeach; ?></ul></details></div>
       </div>
     </main>
-
-    <?php $activeWorkspace = 'statistics'; require __DIR__.'/navigation.php'; ?>
-  </div>
-  <script id="studio-i18n" type="application/json"><?= $i18nJson ?></script>
-  <script id="statistics-data" type="application/json"><?= $payload ?></script>
-</body>
-</html>
+<?php
+$pageContent = ob_get_clean();
+ob_start();
+?>
+<script id="statistics-data" type="application/json"><?= $payload ?></script>
+<?php
+$pageEnd = ob_get_clean();
+require __DIR__.'/layout.php';

@@ -9,6 +9,7 @@ use App\Service\FindingListService;
 use App\Service\FindingNavigation;
 use App\Service\StatisticsService;
 use App\Service\StudioErrorPage;
+use App\Service\StudioView;
 use App\Service\UiTranslator;
 use App\Service\ScreenshotComparisonService;
 use App\Service\FindingProblemService;
@@ -69,14 +70,7 @@ final class StudioController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
 
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/intake.php';
-        $html = ob_get_clean();
-
-        return new Response($html, Response::HTTP_OK, [
-            'Content-Type' => 'text/html; charset=UTF-8',
-            'Cache-Control' => 'no-store',
-        ]);
+        return StudioView::response('intake', get_defined_vars());
     }
 
     #[Route(path: '/intake/help', name: 'studio_intake_help', methods: ['GET'])]
@@ -89,13 +83,7 @@ final class StudioController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
 
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/intake-help-page.php';
-
-        return new Response(ob_get_clean(), Response::HTTP_OK, [
-            'Content-Type' => 'text/html; charset=UTF-8',
-            'Cache-Control' => 'no-store',
-        ]);
+        return StudioView::response('intake-help-page', get_defined_vars());
     }
 
     #[Route(path: '/studio', name: 'studio_alias', methods: ['GET'])]
@@ -125,11 +113,7 @@ final class StudioController
         $recordRecentView = !array_key_exists('page', $query) && $message === null && $error === null
             && $viewQuery !== ['scope' => 'active'];
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($this->csrf->getToken($tokenId)->getValue()).'">';
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/inventory.php';
-        $html = ob_get_clean();
-
-        return new Response($html, Response::HTTP_OK, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        return StudioView::response('inventory', get_defined_vars());
     }
 
     #[Route(path: '/statistics', name: 'studio_statistics', methods: ['GET'])]
@@ -145,11 +129,7 @@ final class StudioController
         $languageReturnPath = $request->getRequestUri();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/statistics.php';
-        $html = ob_get_clean();
-
-        return new Response($html, Response::HTTP_OK, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        return StudioView::response('statistics', get_defined_vars());
     }
 
     #[Route(path: '/errors', name: 'studio_errors', methods: ['GET'])]
@@ -163,9 +143,8 @@ final class StudioController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
         $languageReturnPath = $request->getRequestUri();
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/errors.php';
-        return new Response(ob_get_clean(), Response::HTTP_OK, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        $csrfToken = $this->csrf->getToken('missing_image_recovery')->getValue();
+        return StudioView::response('errors', get_defined_vars());
     }
 
     #[Route(path: '/studio/statistics', name: 'studio_statistics_alias', methods: ['GET'])]
@@ -251,14 +230,7 @@ final class StudioController
             default => $request->getRequestUri(),
         };
 
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/finding.php';
-        $html = ob_get_clean();
-
-        return new Response($html, $status, [
-            'Content-Type' => 'text/html; charset=UTF-8',
-            'Cache-Control' => 'no-store',
-        ]);
+        return StudioView::response('finding', get_defined_vars(), $status);
     }
 
     private function intakeHelpDialogExample(string $marker): string

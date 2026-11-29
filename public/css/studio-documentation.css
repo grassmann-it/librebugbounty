@@ -33,7 +33,7 @@
 .studio-doc-prose ol { padding-left: 24px; }
 .studio-doc-prose li { margin: 7px 0; }
 .studio-doc-prose li::marker { color: var(--studio-blue); }
-.studio-doc-prose code { padding: 2px 5px; border-radius: 3px; background: #10151b; color: #c0daff; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; }
+.studio-doc-prose code { padding: 2px 5px; border-radius: 3px; background: #10151b; color: #c0daff; font-family: var(--font-mono); font-size: .88em; }
 .studio-doc-prose pre { max-width: 100%; overflow-x: auto; padding: 16px; border: 1px solid #364150; border-radius: 5px; background: #10151b; line-height: 1.6; }
 .studio-doc-prose pre code { padding: 0; background: transparent; overflow-wrap: normal; }
 .studio-doc-prose table { display: block; max-width: 100%; margin: 20px 0; overflow-x: auto; border-collapse: collapse; font-size: 12px; line-height: 1.6; }

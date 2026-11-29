@@ -5,18 +5,12 @@
 /** @var string $returnPath */
 /** @var callable $escape */
 /** @var callable $t */
+
+$pageTitle = $t('Interaktiv prüfen').' · '.$finding->getDomain()->getHostname();
+$standalone = true;
+ob_start();
 ?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title><?= $escape($t('Interaktiv prüfen')) ?> · <?= $escape($finding->getDomain()->getHostname()) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-</head>
-<body data-studio>
-  <main class="interactive-shell novnc-shell">
+<main class="interactive-shell novnc-shell">
     <header class="interactive-header">
       <div>
         <p class="studio-eyebrow"><?= $escape($t('Interaktiv prüfen')) ?></p>
@@ -31,5 +25,6 @@
     </header>
     <?php require __DIR__.'/review-novnc-panel.php'; ?>
   </main>
-</body>
-</html>
+<?php
+$pageContent = ob_get_clean();
+require __DIR__.'/layout.php';

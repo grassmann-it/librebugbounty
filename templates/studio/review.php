@@ -121,38 +121,46 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
         $unavailableEvidence[$id] = true;
     }
 }
-?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#121416">
-  <title><?= $escape($t('Review')) ?> · <?= $escape(\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-  <link rel="stylesheet" href="/css/studio-review.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review.css'), 0, 16) ?>">
-  <link rel="stylesheet" href="/css/studio-review-focus.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-focus.css'), 0, 16) ?>">
-  <link rel="stylesheet" href="/css/studio-review-queue.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-queue.css'), 0, 16) ?>">
-  <link rel="stylesheet" href="/css/studio-recovery.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-recovery.css'), 0, 16) ?>">
-  <script src="/js/i18n.js" defer></script>
-  <script src="/js/studio-review-viewer.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-viewer.js'), 0, 16) ?>" defer></script>
-  <script src="/js/studio-review-preload.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-preload.js'), 0, 16) ?>" defer></script>
-  <script src="/js/studio-review-queue.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-queue.js'), 0, 16) ?>" defer></script>
-  <script src="/js/studio-review.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review.js'), 0, 16) ?>" defer></script>
-  <script type="module" src="/js/studio-review-novnc.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-novnc.js'), 0, 16) ?>"></script>
-</head>
-<body data-studio data-studio-review data-review-trail="<?= $escape($reviewTrailId) ?>" data-review-decision-delay="<?= $reviewDecisionDelaySeconds ?>" data-review-preload-count="<?= $reviewPreloadCount ?>" data-total="<?= $view->total ?>" data-remaining="<?= $view->remaining ?>" data-current-id="<?= $escape($finding?->getId() ?? '') ?>">
-  <div data-review-preloads="<?= $escape(json_encode($view->preloadImages, JSON_THROW_ON_ERROR)) ?>" class="studio-shell studio-review-shell<?= $finding !== null || $reviewBackAvailable ? ' review-has-card' : '' ?><?= $canKeep ? ' review-has-notice' : '' ?><?= $finding !== null && $view->claims !== [] ? ' review-has-claims' : '' ?>">
-    <header class="studio-header">
-      <?php require __DIR__.'/brand.php'; ?>
-      <div class="studio-header-tools">
-        <button type="button" class="review-focus-toggle review-button" data-review-focus-toggle data-shortcut-action="review.focus" aria-pressed="false" aria-controls="review-main" hidden><span data-review-focus-label><?= $escape($t('Fokusmodus')) ?></span><kbd data-shortcut-hint="review.focus" hidden>F</kbd></button>
-        <a class="studio-header-link" href="/findings"><?= $escape($t('Zum Bestand')) ?> <span aria-hidden="true">↗</span></a>
-        <?php require __DIR__.'/language.php'; ?>
-      </div>
-    </header>
 
+$pageTitle = $t('Review').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
+$activeWorkspace = 'review';
+$shellClass = 'studio-review-shell'
+    .($finding !== null || $reviewBackAvailable ? ' review-has-card' : '')
+    .($canKeep ? ' review-has-notice' : '')
+    .($finding !== null && $view->claims !== [] ? ' review-has-claims' : '');
+$shellAttributes = ['data-review-preloads' => json_encode($view->preloadImages, JSON_THROW_ON_ERROR)];
+$collapsibleNavigation = true;
+$bodyAttributes = [
+    'data-studio-review' => true,
+    'data-review-trail' => $reviewTrailId,
+    'data-review-decision-delay' => $reviewDecisionDelaySeconds,
+    'data-review-preload-count' => $reviewPreloadCount,
+    'data-total' => $view->total,
+    'data-remaining' => $view->remaining,
+    'data-current-id' => $finding?->getId() ?? '',
+];
+ob_start();
+?>
+<link rel="stylesheet" href="/css/studio-review.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-review-focus.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-focus.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-review-queue.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-queue.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-recovery.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-recovery.css'), 0, 16) ?>">
+<script src="/js/i18n.js" defer></script>
+<script src="/js/studio-review-viewer.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-viewer.js'), 0, 16) ?>" defer></script>
+<script src="/js/studio-review-preload.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-preload.js'), 0, 16) ?>" defer></script>
+<script src="/js/studio-review-queue.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-queue.js'), 0, 16) ?>" defer></script>
+<script src="/js/studio-review.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review.js'), 0, 16) ?>" defer></script>
+<script type="module" src="/js/studio-review-novnc.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-novnc.js'), 0, 16) ?>"></script>
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
+<button type="button" class="review-focus-toggle review-button" data-review-focus-toggle data-shortcut-action="review.focus" aria-pressed="false" aria-controls="review-main" hidden><span data-review-focus-label><?= $escape($t('Fokusmodus')) ?></span><kbd data-shortcut-hint="review.focus" hidden>F</kbd></button>
+        <a class="studio-header-link" href="/findings"><?= $escape($t('Zum Bestand')) ?> <span aria-hidden="true">↗</span></a>
+<?php
+$pageTools = ob_get_clean();
+ob_start();
+?>
     <main class="review-workspace" id="review-main" tabindex="-1">
       <div class="review-content">
         <div class="review-overview">
@@ -435,10 +443,10 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
         </div>
       </div>
     </details>
-    <details class="review-navigation" open data-review-navigation>
-      <summary><?= $escape($t('Navigation')) ?></summary>
-      <?php $activeWorkspace = 'review'; require __DIR__.'/navigation.php'; ?>
-    </details>
+<?php
+$pageContent = ob_get_clean();
+ob_start();
+?>
     <button type="button" class="review-chrome-toggle review-button" data-review-chrome-toggle data-shortcut-action="review.controls" aria-pressed="false" hidden><span data-review-chrome-label><?= $escape($t('Bedienelemente ausblenden')) ?></span><kbd data-shortcut-hint="review.controls" hidden>H</kbd></button>
     <?php if ($finding !== null): ?>
     <div class="review-image-tools" data-review-image-tools hidden>
@@ -452,8 +460,11 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
     </div>
     </div>
     <?php endif; ?>
+<?php
+$afterNavigation = ob_get_clean();
+ob_start();
+?>
     <div class="review-network-status" role="status" tabindex="-1" data-review-network hidden><span data-review-network-message></span> <a href="<?= $escape('/review?'.http_build_query(['trail' => $reviewTrailId, 'kind' => $view->kind, 'images' => $view->images], '', '&', PHP_QUERY_RFC3986)) ?>" data-review-recover hidden><?= $escape($t('Aktualisieren')) ?> ↻</a></div>
-  </div>
-  <script id="studio-i18n" type="application/json"><?= $i18nJson ?></script>
-</body>
-</html>
+<?php
+$pageStatus = ob_get_clean();
+require __DIR__.'/layout.php';

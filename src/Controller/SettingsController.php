@@ -6,6 +6,7 @@ use App\AppInfo;
 use App\Service\RecheckScheduleService;
 use App\Service\SettingsService;
 use App\Service\ShortcutSettings;
+use App\Service\StudioView;
 use App\Service\SystemHealthService;
 use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
@@ -251,18 +252,8 @@ final class SettingsController
             $updateCsrfToken = $this->csrf->getToken('release_check')->getValue();
         }
 
-        ob_start();
-        if ($request->query->getString('fragment') === '1') {
-            require $utilityTemplate;
-        } else {
-            require dirname(__DIR__, 2).'/templates/studio/utility.php';
-        }
-        $html = ob_get_clean();
-
-        return new Response($html, Response::HTTP_OK, [
-            'Content-Type' => 'text/html; charset=UTF-8',
-            'Cache-Control' => 'no-store',
-        ]);
+        $template = $request->query->getString('fragment') === '1' ? $utility.'-content' : 'utility';
+        return StudioView::response($template, get_defined_vars());
     }
 
     /** @param array<string, string> $errors */
@@ -299,13 +290,6 @@ final class SettingsController
         $query = $request->query->all();
         $restrictionError = is_string($query['error'] ?? null) ? $query['error'] : null;
 
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/settings.php';
-        $html = ob_get_clean();
-
-        return new Response($html, $status, [
-            'Content-Type' => 'text/html; charset=UTF-8',
-            'Cache-Control' => 'no-store',
-        ]);
+        return StudioView::response('settings', get_defined_vars(), $status);
     }
 }

@@ -27,7 +27,7 @@ final class StudioNotFoundSubscriber implements EventSubscriberInterface
         if (!$event->isMainRequest() || !$error instanceof NotFoundHttpException
             || !$error->getPrevious() instanceof ResourceNotFoundException
             || $request->getPreferredFormat() !== 'html'
-            || preg_match('~^/(?:api|internal|artifacts|css|js|docs/images)(?:/|$)~', $request->getPathInfo())) {
+            || preg_match('~^/(?:api|internal|artifacts|css|fonts|js|docs/images)(?:/|$)~', $request->getPathInfo())) {
             return;
         }
 

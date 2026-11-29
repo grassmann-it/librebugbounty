@@ -15,7 +15,6 @@ $activeCause = $problems['cause'] ?? null;
 $listQuery = array_intersect_key($problems, array_flip(['kind', 'q', 'page', 'pageSize', 'cause']));
 $errorUrl = static fn (array $query): string => '/errors?'.http_build_query($query, '', '&', PHP_QUERY_RFC3986);
 $returnPath = $errorUrl($listQuery);
-$csrfToken = $this->csrf->getToken('missing_image_recovery')->getValue();
 $recoveryFields = static function () use ($listQuery, $csrfToken, $escape): void {
     foreach ($listQuery + ['_token' => $csrfToken] as $name => $value) {
         echo '<input type="hidden" name="'.$escape($name).'" value="'.$escape($value).'">';
@@ -23,24 +22,19 @@ $recoveryFields = static function () use ($listQuery, $csrfToken, $escape): void
 };
 $pageUrl = static fn (int $page): string => $errorUrl(array_replace($listQuery, ['page' => $page]));
 $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQuery, ['cause' => $cause, 'page' => 1]));
+
+$pageTitle = $t('Fehlerübersicht').' · '.\App\AppInfo::NAME;
+$activeWorkspace = 'inventory';
+$shellClass = 'studio-list-shell';
+$bodyAttributes = ['data-studio-errors' => true];
+ob_start();
 ?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title><?= $escape($t('Fehlerübersicht')) ?> · <?= $escape(\App\AppInfo::NAME) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-  <link rel="stylesheet" href="/css/studio-inventory.css">
-  <link rel="stylesheet" href="/css/studio-errors.css">
-</head>
-<body data-studio data-studio-errors>
-  <div class="studio-shell studio-list-shell">
-    <header class="studio-header">
-      <?php require __DIR__.'/brand.php'; ?>
-      <div class="studio-header-tools"><?php require __DIR__.'/language.php'; ?></div>
-    </header>
+<link rel="stylesheet" href="/css/studio-inventory.css">
+<link rel="stylesheet" href="/css/studio-errors.css">
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
     <main class="studio-list-main">
       <div class="studio-list-heading"><div><p class="studio-eyebrow"><?= $escape($t('Betriebsübersicht')) ?></p><h1><?= $escape($t('Fehlerübersicht')) ?></h1></div><a class="studio-list-button" href="/status"><?= $escape($t('Status & Gesundheit')) ?></a></div>
       <p class="studio-list-hint"><?= $escape($t('Aufnahme-, Bilddatei- und technische Fehler je Fall, einschließlich Archiv. Fehler sind keine Schwachstellenbewertung; ältere Fehler bleiben im Verlauf.')) ?></p>
@@ -133,7 +127,6 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
         </nav>
       </section>
     </main>
-    <?php $activeWorkspace = 'inventory'; require __DIR__.'/navigation.php'; ?>
-  </div>
-</body>
-</html>
+<?php
+$pageContent = ob_get_clean();
+require __DIR__.'/layout.php';

@@ -1,22 +1,17 @@
 <?php
 $pageUrl = static fn (int $number, ?string $filter = null): string => '/settings/cribrum/rule-review?'.http_build_query(['status' => $filter ?? $status, 'page' => $number]);
+
+$pageTitle = $t('Regelprüfliste').' · '.\App\AppInfo::NAME;
+$activeWorkspace = 'settings';
+$shellClass = 'rule-review-shell';
+$bodyAttributes = ['data-rule-review' => true];
+ob_start();
 ?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title><?= $escape($t('Regelprüfliste')) ?> · <?= $escape(\App\AppInfo::NAME) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-  <link rel="stylesheet" href="/css/studio-rule-review.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-rule-review.css'), 0, 16) ?>">
-</head>
-<body data-studio data-rule-review>
-  <div class="studio-shell rule-review-shell">
-    <header class="studio-header">
-      <?php require __DIR__.'/brand.php'; ?>
-      <div class="studio-header-tools"><?php require __DIR__.'/language.php'; ?></div>
-    </header>
+<link rel="stylesheet" href="/css/studio-rule-review.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-rule-review.css'), 0, 16) ?>">
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
     <main class="rule-review-main">
       <header class="rule-review-heading">
         <div><p class="studio-eyebrow">Cribrum</p><h1><?= $escape($t('Regelprüfliste')) ?></h1></div>
@@ -51,7 +46,7 @@ $pageUrl = static fn (int $number, ?string $filter = null): string => '/settings
           <a class="rule-review-evidence" href="<?= $escape($casePath) ?>"><?= $escape($t('Fall und gespeicherte Belege öffnen')) ?> →</a>
           <?php if ($status === 'pending'): ?>
           <form method="post" action="/settings/cribrum/rule-review/<?= $escape($row['id']) ?>">
-            <input type="hidden" name="_token" value="<?= $escape($this->csrf->getToken('cribrum_rule_review_'.$row['id'])->getValue()) ?>">
+            <input type="hidden" name="_token" value="<?= $escape($ruleToken($row['id'])) ?>">
             <input type="hidden" name="revision" value="<?= $escape($row['revision']) ?>">
             <label for="rule-note-<?= $escape($row['id']) ?>"><?= $escape($t('Prüfnotiz (optional)')) ?></label>
             <textarea id="rule-note-<?= $escape($row['id']) ?>" name="note" rows="2" maxlength="2000"></textarea>
@@ -68,8 +63,6 @@ $pageUrl = static fn (int $number, ?string $filter = null): string => '/settings
       </nav>
       <?php endif; ?>
     </main>
-    <?php $activeWorkspace = 'settings'; require __DIR__.'/navigation.php'; ?>
-  </div>
-  <script id="studio-i18n" type="application/json"><?= $i18nJson ?></script>
-</body>
-</html>
+<?php
+$pageContent = ob_get_clean();
+require __DIR__.'/layout.php';

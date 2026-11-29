@@ -28,25 +28,18 @@ $hasSelectionFilters = ($filter->cribrumCodes ?? []) !== [] || ($filter->extraFi
 $isFirstStart = $view->stats['active']['count'] + $view->stats['discarded']['count'] === 0;
 $isArchivedOnly = !$isFirstStart && $view->stats['active']['count'] === 0 && $filter->scope === 'active' && !$hasSelectionFilters;
 $eventLabels = ['reported' => 'Gemeldet (Ingest)', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals manuell bestätigt', 'fixed' => 'Erstmals manuell behoben'];
-?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#121416">
-  <title><?= $escape($t('Bestand')) ?> · <?= $escape(\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-  <link rel="stylesheet" href="/css/studio-inventory.css">
-</head>
-<body data-studio data-studio-list>
-  <div class="studio-shell studio-list-shell">
-    <header class="studio-header">
-      <?php require __DIR__.'/brand.php'; ?>
-      <div class="studio-header-tools"><?php require __DIR__.'/language.php'; ?></div>
-    </header>
 
+$pageTitle = $t('Bestand').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
+$activeWorkspace = 'inventory';
+$shellClass = 'studio-list-shell';
+$bodyAttributes = ['data-studio-list' => true];
+ob_start();
+?>
+<link rel="stylesheet" href="/css/studio-inventory.css">
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
     <main class="studio-list-main" id="findings">
       <div class="studio-list-heading">
         <div><p class="studio-eyebrow"><?= $escape($t('Bestand')) ?></p><h1><?= $escape($t('Fälle')) ?></h1></div>
@@ -294,11 +287,12 @@ $eventLabels = ['reported' => 'Gemeldet (Ingest)', 'sent' => 'Erstmals versendet
         <p class="studio-list-hint"><?= $escape($t('Screenshot-Aufträge im aktiven Bestand: {queued} vorgemerkt · {running} laufen · {failed} fehlgeschlagen.', ['queued' => $formatNumber($view->screenshotStats['queued']), 'running' => $formatNumber($view->screenshotStats['running']), 'failed' => $formatNumber($view->screenshotStats['failed'])])) ?></p>
       </details>
     </main>
-
-    <?php $activeWorkspace = 'inventory'; require __DIR__.'/navigation.php'; ?>
-  </div>
-  <script id="studio-i18n" type="application/json"><?= $i18nJson ?></script>
-  <script src="/js/i18n.js" defer></script>
+<?php
+$pageContent = ob_get_clean();
+ob_start();
+?>
+<script src="/js/i18n.js" defer></script>
   <script src="/js/studio-inventory-views.js" defer></script>
-</body>
-</html>
+<?php
+$pageEnd = ob_get_clean();
+require __DIR__.'/layout.php';

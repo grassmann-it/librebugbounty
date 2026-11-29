@@ -16,6 +16,7 @@ use App\Service\ReviewTrail;
 use App\Service\SettingsService;
 use App\Service\StudioErrorPage;
 use App\Service\StudioRequestOrigin;
+use App\Service\StudioView;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -966,11 +967,7 @@ final class ReviewController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $csrfToken = $this->csrf->getToken('review_interactive_'.$finding->getId())->getValue();
         $returnQueryString = http_build_query($returnQuery, '', '&', PHP_QUERY_RFC3986);
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/review-interactive.php';
-        $html = ob_get_clean();
-
-        return new Response($html, Response::HTTP_OK, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        return StudioView::response('review-interactive', get_defined_vars());
     }
 
     private function navigationParameters(Request $request): array
@@ -1069,12 +1066,8 @@ final class ReviewController
         $lastReviewedId = $view->lastReviewedId;
         $selectedEvidenceId = $view->selectedEvidenceId;
         $interactiveCsrfToken = $view->detail === null ? '' : $this->csrf->getToken('review_interactive_'.$view->detail->finding->getId())->getValue();
-        ob_start();
         $checksAllowed = $view->detail === null || $this->workPolicy->checksAllowed($view->detail->finding);
-        require dirname(__DIR__, 2).'/templates/studio/review.php';
-        $html = ob_get_clean();
-
-        return new Response($html, $status, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        return StudioView::response('review', get_defined_vars(), $status);
     }
 
     private function reviewError(Request $request, string $message, int $status): Response

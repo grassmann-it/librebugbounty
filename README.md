@@ -466,3 +466,9 @@ Proudly vibe-coded.
 LibreBugBounty is free software licensed under the
 [GNU General Public License v3.0 or later](LICENSE). Copyright © 2026 Tom
 Graßmann IT+Media.
+
+### Third-Party
+
+The self-hosted [Oxanium](public/fonts/Oxanium-OFL.txt) and
+[IBM Plex Sans and IBM Plex Mono](public/fonts/IBMPlex-LICENSE.txt) fonts are
+distributed under the SIL Open Font License 1.1.

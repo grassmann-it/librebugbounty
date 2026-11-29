@@ -6,6 +6,7 @@ use App\Entity\Finding;
 use App\Entity\HttpObservation;
 use App\Service\ObservationDiagnostics;
 use App\Service\StudioErrorPage;
+use App\Service\StudioView;
 use App\Service\UiTranslator;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -50,14 +51,12 @@ final class ObservationDiagnosticsController
             $selected = $observations[0] ?? null;
         }
         $diagnostic = $selected === null ? null : $this->diagnostics->inspect($selected);
-        $t = fn (string $key): string => $this->i18n->trans($key);
+        $t = fn (string $key, array $parameters = []): string => $this->i18n->trans($key, $parameters);
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $json = static fn (mixed $value): string => json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '';
         $locale = $this->i18n->locale();
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/observation-diagnostics.php';
-        return new Response(ob_get_clean(), 200, [...$headers, 'Content-Type' => 'text/html; charset=UTF-8',
-            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+        return StudioView::response('observation-diagnostics', get_defined_vars(), 200, [...$headers, 'Content-Type' => 'text/html; charset=UTF-8',
+            'Content-Security-Policy' => "default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
         ]);
     }
 }

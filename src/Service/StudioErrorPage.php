@@ -30,10 +30,7 @@ final class StudioErrorPage
         });
         $languageReturnPath = $request->isMethodSafe() ? $request->getRequestUri() : $backPath;
 
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/error-page.php';
-
-        return new Response(ob_get_clean(), $status, [
+        return StudioView::response('error-page', get_defined_vars(), $status, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'Cache-Control' => 'no-store',
             'X-Content-Type-Options' => 'nosniff',

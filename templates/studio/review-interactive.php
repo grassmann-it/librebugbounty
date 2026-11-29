@@ -50,19 +50,17 @@ $messages = [
     'textLimit' => $t('Gib zwischen 1 und 10000 UTF-8-Bytes ein.'),
     'unknown' => $currentLabels['unknown'],
 ];
+
+$pageTitle = $t('Interaktive Aufnahme').' · '.substr($finding->getId(), 0, 8);
+$standalone = true;
+ob_start();
 ?>
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title><?= $escape($t('Interaktive Aufnahme')) ?> · <?= $escape(substr($finding->getId(), 0, 8)) ?></title>
-  <?php require __DIR__.'/styles.php'; ?>
-  <link rel="stylesheet" href="/css/studio-review-interactive.css">
-</head>
-<body data-studio>
-  <main class="interactive-shell" data-remaining-ms="<?= $remainingMs ?>">
+<link rel="stylesheet" href="/css/studio-review-interactive.css">
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
+<main class="interactive-shell" data-remaining-ms="<?= $remainingMs ?>">
     <header class="interactive-header">
       <div>
         <p class="studio-eyebrow"><?= $escape($t('Interaktive Aufnahme')) ?></p>
@@ -293,5 +291,6 @@ $messages = [
       window.addEventListener('pageshow', event => { if (event.persisted) expire(); });
     })();
   </script>
-</body>
-</html>
+<?php
+$pageContent = ob_get_clean();
+require __DIR__.'/layout.php';

@@ -1,8 +1,16 @@
-<!doctype html>
-<html lang="<?= $escape($locale) ?>">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?= $escape($t('Observation-Diagnostik')) ?></title>
-<style>body{font:16px system-ui;max-width:1100px;margin:2rem auto;padding:0 1rem;background:#111820;color:#e3eaf2}a{color:#8fcaff}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1b2734;padding:1rem}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #536170;padding:.5rem;overflow-wrap:anywhere}summary{cursor:pointer;margin:1rem 0}.diagnostic-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.8rem;margin:1rem 0}.diagnostic-summary article{border:1px solid #536170;border-radius:.5rem;background:#1b2734;padding:.8rem}.diagnostic-summary h3{margin:.1rem 0 .5rem;font-size:1rem}.diagnostic-summary p{margin:.3rem 0}.diagnostic-note{border-left:3px solid #8fcaff;padding:.5rem .8rem;background:#1b2734}.diagnostic-raw{border-top:1px solid #536170;margin-top:1.3rem;padding-top:.5rem}.diagnostic-shadow{color:#ffdb8d}</style></head>
-<body><main>
+<?php
+
+$pageTitle = $t('Observation-Diagnostik');
+$activeWorkspace = 'finding';
+$languageReturnPath = $request->getRequestUri();
+ob_start();
+?>
+<link rel="stylesheet" href="/css/studio-observation-diagnostics.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-observation-diagnostics.css'), 0, 16) ?>">
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
+<main class="lbb-diagnostics">
 <a href="/findings/<?= $escape(rawurlencode($id)) ?>"><?= $escape($t('Zurück zum Fall')) ?></a>
 <h1><?= $escape($t('Observation-Diagnostik')) ?></h1>
 <p><?= $escape($t('Nur lokale Artefakte und gespeicherter Aufnahmekontext. Die Diagnose ändert keine Claims oder gespeicherten Ergebnisse.')) ?></p>
@@ -36,4 +44,7 @@ $shadowCount = count(array_filter($diagnostic['rules'], static fn (array $rule):
 <h3><?= $escape($t('Fehler')) ?></h3><pre data-diagnostic-errors><?= $escape($json([...$diagnostic['errors'], ...$diagnostic['active']['diagnostics']])) ?></pre>
 </section>
 <?php endif; ?>
-</main></body></html>
+</main>
+<?php
+$pageContent = ob_get_clean();
+require __DIR__.'/layout.php';

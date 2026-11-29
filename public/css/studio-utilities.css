@@ -154,7 +154,7 @@
 .studio-health-fleet .studio-health-workers li[data-worker-state="stale"],
 .studio-health-fleet .studio-health-workers li[data-browser-state="unavailable"] { border-color: #805157; }
 .studio-health-fleet .studio-health-workers li > div { display: grid; gap: 4px; }
-.studio-health-worker-identity strong { color: #d4deeb; font: 600 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.studio-health-worker-identity strong { color: #d4deeb; font: 600 12px var(--font-mono); }
 .studio-health-worker-identity .studio-health-worker-seen { color: #9dabbc; font-size: 10px; line-height: 1.5; }
 .studio-health-worker-signals { font-size: 10px; line-height: 1.4; }
 .studio-health-worker-signals [data-state="ok"] { color: var(--studio-green); }

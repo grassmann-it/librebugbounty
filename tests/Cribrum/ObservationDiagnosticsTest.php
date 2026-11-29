@@ -60,7 +60,13 @@ final class ObservationDiagnosticsTest extends DatabaseTestCase
         self::assertStringNotContainsString('<img src=x onerror=alert(1)>', $response->getContent());
         self::assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $response->getContent());
         self::assertStringContainsString('core / 2026.10.19 /', $response->getContent());
-        self::assertTrue($response->headers->has('Content-Security-Policy'));
+        self::assertStringContainsString("default-src 'none'", $response->headers->get('Content-Security-Policy'));
+        self::assertStringContainsString("style-src 'self'; font-src 'self'", $response->headers->get('Content-Security-Policy'));
+        $document = new \DOMDocument();
+        @$document->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($document);
+        self::assertSame('width=device-width, initial-scale=1', $xpath->evaluate('string(/html/head/meta[@name="viewport"]/@content)'));
+        self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]/a[@href="/findings"]')->length);
         $other = (new Finding())->setTitle('Diagnostics fixture')->setType('xss')->setDomain($observation->getFinding()->getDomain())->setUrl('https://other.test/')->setPocUrl('https://other.test/', 1);
         $this->entityManager->persist($other);
         $this->entityManager->flush();

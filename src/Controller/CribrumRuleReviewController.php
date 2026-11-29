@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Service\CribrumRuleReviewService;
 use App\Service\StudioErrorPage;
+use App\Service\StudioView;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -68,8 +69,7 @@ final class CribrumRuleReviewController
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $formatTime = fn (?\DateTimeInterface $at, bool $seconds = false): string => $this->i18n->formatDateTime($at, $seconds);
         $i18nJson = $this->i18n->browserCatalogJson();
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/rule-review.php';
-        return new Response((string) ob_get_clean(), $available ? $httpStatus : 503, ['Cache-Control' => 'no-store']);
+        $ruleToken = fn (string $id): string => $this->csrf->getToken('cribrum_rule_review_'.$id)->getValue();
+        return StudioView::response('rule-review', get_defined_vars(), $available ? $httpStatus : 503, ['Cache-Control' => 'no-store']);
     }
 }

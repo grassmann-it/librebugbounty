@@ -27,7 +27,7 @@
 .studio-settings-form label { display: grid; gap: 3px; margin-top: 8px; color: #e0e6ed; font-size: 13px; font-weight: 600; }
 .studio-settings-form label span { color: var(--studio-muted); font-size: 11px; font-weight: 400; }
 .studio-settings-form input,
-.studio-settings-form select { width: 100%; min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--c-control); border-radius: 5px; background: #131619; color: var(--studio-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.studio-settings-form select { width: 100%; min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--c-control); border-radius: 5px; background: #131619; color: var(--studio-text); font-family: var(--font-mono); }
 .studio-settings-form select { font-family: inherit; }
 .studio-settings-form input:focus,
 .studio-settings-form select:focus { outline: none; border-color: var(--studio-blue); box-shadow: 0 0 0 2px #6aa7ff24; }

@@ -6,6 +6,7 @@ use App\Dto\FindingReadFilter;
 use App\Repository\FindingReadRepository;
 use App\Service\StudioExportProfileService;
 use App\Service\StudioErrorPage;
+use App\Service\StudioView;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -40,11 +41,7 @@ final class StudioExportController
         $formatDate = fn (\DateTimeInterface|string $date): string => $this->i18n->formatDate($date);
         $formatNumber = fn (int|float $value, int $decimals = 0): string => $this->i18n->formatNumber($value, $decimals);
         $i18nJson = $this->i18n->browserCatalogJson();
-        ob_start();
-        require dirname(__DIR__, 2).'/templates/studio/export.php';
-        $html = ob_get_clean();
-
-        return new Response($html, Response::HTTP_OK, ['Content-Type' => 'text/html; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        return StudioView::response('export', get_defined_vars());
     }
 
     #[Route(path: '/export/download', name: 'studio_export_download', methods: ['GET'])]
