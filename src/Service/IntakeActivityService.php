@@ -143,10 +143,10 @@ final class IntakeActivityService
         )', [$cutoff]);
     }
 
-    public function change(string $browserId, string $action, string $sessionId, ?string $expectedActiveSessionId, int $expectedGeneration, ?\DateTimeImmutable $now = null): void
+    public function change(string $browserId, string $action, string $sessionId, ?string $expectedActiveSessionId, int $expectedGeneration, ?\DateTimeImmutable $now = null, bool $confirmedMerge = false): void
     {
         $timestamp = ($now ?? new \DateTimeImmutable())->getTimestamp();
-        $this->connection->transactional(function () use ($browserId, $action, $sessionId, $expectedActiveSessionId, $expectedGeneration, $timestamp): void {
+        $this->connection->transactional(function () use ($browserId, $action, $sessionId, $expectedActiveSessionId, $expectedGeneration, $timestamp, $confirmedMerge): void {
             // Acquire the SQLite writer lock before checking the tab's binding.
             $this->connection->executeStatement('UPDATE intake_browser SET generation = generation WHERE id = ?', [$browserId]);
             $browser = $this->browser($browserId);
@@ -159,10 +159,18 @@ final class IntakeActivityService
                 if (($active['id'] ?? null) !== $expectedActiveSessionId || $resumable === null || $resumable['id'] !== $sessionId) {
                     throw new IntakeActivityConflict();
                 }
-                $current = $this->current($browser);
-                if ($current !== null && $current['id'] !== $sessionId) {
-                    $this->connection->executeStatement('UPDATE intake_session_entry SET session_id = ? WHERE session_id = ? AND browser_id = ?', [$sessionId, $current['id'], $browserId]);
-                    $this->connection->delete('intake_session', ['id' => $current['id'], 'browser_id' => $browserId]);
+                if ($active !== null) {
+                    $firstFindingId = $this->connection->fetchOne(
+                        'SELECT finding_id FROM intake_session_entry WHERE session_id = ? AND browser_id = ? ORDER BY rowid LIMIT 1',
+                        [$active['id'], $browserId],
+                    ) ?: null;
+                    if (!$confirmedMerge && $firstFindingId !== null) {
+                        throw new IntakeActivityConflict();
+                    }
+                    $this->connection->executeStatement('UPDATE intake_session_entry SET session_id = ? WHERE session_id = ? AND browser_id = ?', [$sessionId, $active['id'], $browserId]);
+                    $this->connection->update('intake_session', [
+                        'merged_into' => $sessionId, 'merged_at' => $timestamp, 'merged_first_finding_id' => $firstFindingId,
+                    ], ['id' => $active['id']]);
                 }
                 $this->connection->executeStatement('UPDATE intake_session SET ended_at = NULL, end_reason = NULL, last_activity_at = ? WHERE id = ? AND browser_id = ?', [$timestamp, $sessionId, $browserId]);
                 $this->connection->executeStatement('UPDATE intake_browser SET current_session_id = ? WHERE id = ?', [$sessionId, $browserId]);
@@ -173,15 +181,95 @@ final class IntakeActivityService
         });
     }
 
+    /** @return array{olderCount: int, newerCount: int, newerId: ?string} */
+    public function splitSession(string $sessionId, \DateTimeImmutable $at, bool $apply = false): array
+    {
+        $cut = $at->getTimestamp();
+        $split = function () use ($sessionId, $cut, $apply): array {
+            $session = $this->connection->fetchAssociative('SELECT * FROM intake_session WHERE id = ? AND merged_into IS NULL', [$sessionId]);
+            if (!$session) {
+                throw new \DomainException('Session not found. Use the ID of the resulting session for a merge.');
+            }
+            $browserId = $session['browser_id'];
+            // A recorded origin also gives us an ordering when captures share
+            // the split second. Keep a case ID in the ledger across maintenance.
+            $origin = $this->connection->fetchAssociative(
+                'SELECT s.id, e.rowid AS first_row
+                 FROM intake_session s
+                 LEFT JOIN intake_session_entry e ON e.finding_id = s.merged_first_finding_id AND e.session_id = ?
+                 WHERE s.merged_into = ? AND s.browser_id = ? AND s.started_at = ?
+                 ORDER BY e.rowid IS NULL, e.rowid, s.rowid LIMIT 1',
+                [$sessionId, $sessionId, $browserId, $cut],
+            ) ?: [];
+            $original = $origin['id'] ?? null;
+            $firstRow = (int) ($origin['first_row'] ?? 0);
+            $groups = $this->connection->fetchAllAssociativeIndexed(
+                'SELECT (recorded_at, rowid) >= (?, ?) AS newer, COUNT(*) AS count, MAX(recorded_at) AS last_at
+                FROM intake_session_entry WHERE session_id = ? AND browser_id = ? GROUP BY newer',
+                [$cut, $firstRow, $sessionId, $browserId],
+            );
+            $older = $groups[0] ?? null;
+            $newer = $groups[1] ?? null;
+            if ($older === null || $newer === null) {
+                throw new \DomainException('Choose a split time with cases on both sides of the boundary.');
+            }
+            $plan = ['olderCount' => (int) $older['count'], 'newerCount' => (int) $newer['count'], 'newerId' => $original];
+            if (!$apply) {
+                return $plan;
+            }
+
+            $newerId = $original ?? Uuid::v7()->toRfc4122();
+            $newerState = [
+                'last_activity_at' => $session['last_activity_at'],
+                'ended_at' => $session['ended_at'],
+                'end_reason' => $session['end_reason'],
+            ];
+            if ($original !== null) {
+                $this->connection->update('intake_session', $newerState + [
+                    'merged_into' => null, 'merged_at' => null, 'merged_first_finding_id' => null,
+                ], ['id' => $newerId]);
+            } else {
+                $this->connection->insert('intake_session', $newerState + [
+                    'id' => $newerId, 'browser_id' => $browserId, 'started_at' => $cut, 'continuation_of' => $sessionId,
+                ]);
+            }
+            $this->connection->executeStatement(
+                'UPDATE intake_session_entry SET session_id = ? WHERE session_id = ? AND browser_id = ? AND (recorded_at, rowid) >= (?, ?)',
+                [$newerId, $sessionId, $browserId, $cut, $firstRow],
+            );
+            $this->connection->executeStatement(
+                'UPDATE intake_session SET merged_into = ?
+                 WHERE merged_into = ? AND browser_id = ? AND (started_at, COALESCE((
+                    SELECT rowid FROM intake_session_entry WHERE finding_id = intake_session.merged_first_finding_id
+                 ), 0)) >= (?, CAST(? AS INTEGER))',
+                [$newerId, $sessionId, $browserId, $cut, $firstRow],
+            );
+            $this->connection->update('intake_session', [
+                'last_activity_at' => $older['last_at'], 'ended_at' => $older['last_at'], 'end_reason' => 'split',
+            ], ['id' => $sessionId]);
+            $this->connection->executeStatement(
+                'UPDATE intake_browser SET generation = generation + 1,
+                    current_session_id = CASE WHEN current_session_id = ? THEN ? ELSE current_session_id END
+                 WHERE id = ?',
+                [$sessionId, $newerId, $browserId],
+            );
+            $plan['newerId'] = $newerId;
+            return $plan;
+        };
+
+        return $apply ? $this->connection->transactional($split) : SqliteConnection::readTransactional($this->connection, $split);
+    }
+
     public function snapshot(?string $browserId, string $period = 'session', int $minutes = 15, string $history = 'session', ?\DateTimeImmutable $now = null): array
     {
         if (!in_array($period, ['session', 'today', 'window'], true) || !in_array($minutes, self::MINUTES, true) || !in_array($history, ['session', 'all'], true)) {
             throw new \InvalidArgumentException('Invalid intake activity selection.');
         }
         $timestamp = ($now ?? new \DateTimeImmutable())->getTimestamp();
+        $dayStart = (new \DateTimeImmutable('@'.$timestamp))->setTimezone(new \DateTimeZone('Europe/Berlin'))->setTime(0, 0)->getTimestamp();
         // A read transaction keeps generation, counters and rows coherent;
         // nothing here creates a browser/session or renews its activity clock.
-        return SqliteConnection::readTransactional($this->connection, function () use ($browserId, $period, $minutes, $history, $timestamp): array {
+        return SqliteConnection::readTransactional($this->connection, function () use ($browserId, $period, $minutes, $history, $timestamp, $dayStart): array {
             $browser = $browserId !== null ? $this->browser($browserId) : null;
             [$active, $resumable] = $this->sessions($browser, $timestamp);
             $display = $active ?? $resumable;
@@ -191,7 +279,8 @@ final class IntakeActivityService
                 'scopeId' => $browserId,
                 'activeSession' => $active !== null ? $this->sessionView($active, $timestamp) : null,
                 'resumableSession' => $resumable !== null ? $this->sessionView($resumable, $timestamp) : null,
-                'stats' => $this->stats($browserId, $display, $period, $minutes, $timestamp),
+                'personalTodayCount' => $browser === null ? 0 : $this->count('browser_id = ?', [$browserId], $dayStart, $timestamp, true),
+                'stats' => $this->stats($browserId, $display, $period, $minutes, $timestamp, $dayStart),
                 'history' => [
                     'scope' => $history,
                     'findings' => $this->history($history, $display),
@@ -220,7 +309,7 @@ final class IntakeActivityService
         if ($current === null) { return [null, null]; }
         if ($current['ended_at'] !== null || $this->idle($current, $timestamp)) { return [null, $current]; }
         $previous = $this->connection->fetchAssociative(
-            'SELECT * FROM intake_session WHERE browser_id = ? AND id <> ? ORDER BY started_at DESC, rowid DESC LIMIT 1',
+            'SELECT * FROM intake_session WHERE browser_id = ? AND id <> ? AND merged_into IS NULL ORDER BY started_at DESC, rowid DESC LIMIT 1',
             [$browser['id'], $current['id']],
         ) ?: null;
         return [$current, $previous];
@@ -245,20 +334,21 @@ final class IntakeActivityService
         ];
     }
 
-    private function stats(?string $browserId, ?array $session, string $period, int $minutes, int $timestamp): array
+    private function stats(?string $browserId, ?array $session, string $period, int $minutes, int $timestamp, int $dayStart): array
     {
         $unit = $minutes * 60;
         $anchor = $timestamp;
         $where = 'browser_id = ?';
         $parameters = [$browserId ?? ''];
         if ($period === 'session') {
-            $view = $session !== null ? $this->sessionView($session, $timestamp) : null;
-            $anchor = $view !== null && $view['endedAt'] !== null ? (new \DateTimeImmutable($view['endedAt']))->getTimestamp() : $timestamp;
+            if ($session !== null) {
+                $anchor = (int) ($session['ended_at'] ?? ($this->idle($session, $timestamp) ? $session['last_activity_at'] : $timestamp));
+            }
             $start = $session !== null ? (int) $session['started_at'] : $timestamp;
             $where .= ' AND session_id = ?';
             $parameters[] = $session['id'] ?? '';
         } elseif ($period === 'today') {
-            $start = (new \DateTimeImmutable('@'.$timestamp))->setTimezone(new \DateTimeZone('Europe/Berlin'))->setTime(0, 0)->getTimestamp();
+            $start = $dayStart;
         } else {
             $start = $timestamp - $unit;
         }
@@ -331,7 +421,16 @@ final class IntakeActivityService
             $finding = $this->findings->find($row['id']);
             if (!$finding instanceof Finding) { continue; }
             $date = is_numeric($row['recorded_at']) ? (int) $row['recorded_at'] : (new \DateTimeImmutable($row['recorded_at']))->getTimestamp();
-            $result[] = ['id' => $finding->getId(), 'url' => $finding->getUrl(), 'detailUrl' => '/findings/'.$finding->getId(), 'createdAt' => $this->date($date), 'status' => $this->status->status($finding)];
+            $result[] = [
+                'id' => $finding->getId(),
+                'url' => $finding->getUrl(),
+                'detailUrl' => '/findings/'.$finding->getId(),
+                'createdAt' => $this->date($date),
+                'status' => $this->status->status($finding),
+                'payload' => $finding->getExpectedEvidence(),
+                'notes' => $finding->getPrivateNotes(),
+                'declaredType' => $finding->getType() === 'xss' ? 'reflected_xss' : $finding->getType(),
+            ];
         }
         return $result;
     }

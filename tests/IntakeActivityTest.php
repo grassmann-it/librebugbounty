@@ -9,6 +9,9 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\Tools\SchemaTool;
 use Psr\Log\NullLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -35,7 +38,12 @@ final class IntakeActivityTest extends DatabaseTestCase
     public function testReadsDoNotStartOrRenewActivityAndGlobalLegacyIntakesStayOutsidePersonalSession(): void
     {
         $now = new \DateTimeImmutable('2026-10-18T12:00:00Z');
-        $import = $this->intake->createFinding('https://import.example.test/old');
+        $import = $this->intake->createIntakeFinding(
+            'https://import.example.test/old',
+            expectedEvidence: 'Stored marker',
+            privateNotes: 'Stored note',
+            declaredType: 'information_disclosure',
+        )->finding;
         $this->entityManager->getConnection()->executeStatement('UPDATE finding SET submitted_at = ? WHERE id = ?', ['2026-10-18 11:55:00', $import->getId()]);
         $before = $this->rows();
         $empty = $this->activity->snapshot($this->browser, now: $now);
@@ -46,6 +54,9 @@ final class IntakeActivityTest extends DatabaseTestCase
         $global = $this->activity->snapshot($this->browser, 'today', 15, 'all', $now);
         self::assertSame(1, $global['stats']['count']);
         self::assertSame($import->getId(), $global['history']['findings'][0]['id']);
+        self::assertSame('Stored marker', $global['history']['findings'][0]['payload']);
+        self::assertSame('Stored note', $global['history']['findings'][0]['notes']);
+        self::assertSame('information_disclosure', $global['history']['findings'][0]['declaredType']);
         self::assertSame([], $global['history']['sessionUrls']);
 
         $receipt = $this->capture('https://import.example.test/old', $now);
@@ -104,13 +115,106 @@ final class IntakeActivityTest extends DatabaseTestCase
         $state = $this->activity->snapshot($this->browser, now: $now->modify('+161 minutes'));
         self::assertSame(1, $state['stats']['count']);
         self::assertSame($first['sessionId'], $state['resumableSession']['id']);
-        $this->activity->change($this->browser, 'resume', $first['sessionId'], $second['sessionId'], $state['sessionGeneration'], $now->modify('+161 minutes'));
+        $beforeMerge = $this->rows();
+        try {
+            $this->activity->change($this->browser, 'resume', $first['sessionId'], $second['sessionId'], $state['sessionGeneration'], $now->modify('+161 minutes'));
+            self::fail('A populated current session requires explicit merge confirmation.');
+        } catch (IntakeActivityConflict) {
+            self::assertSame($beforeMerge, $this->rows());
+        }
+        $this->activity->change($this->browser, 'resume', $first['sessionId'], $second['sessionId'], $state['sessionGeneration'], $now->modify('+161 minutes'), confirmedMerge: true);
         $merged = $this->activity->snapshot($this->browser, now: $now->modify('+161 minutes'));
         self::assertSame($first['sessionId'], $merged['activeSession']['id']);
+        self::assertNull($merged['resumableSession']);
         self::assertSame(2, $merged['stats']['count']);
-        self::assertSame(1, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM intake_session'));
+        $source = $this->entityManager->getConnection()->fetchAssociative('SELECT * FROM intake_session WHERE id = ?', [$second['sessionId']]);
+        self::assertSame($first['sessionId'], $source['merged_into']);
+        self::assertSame($first['sessionId'], $source['continuation_of']);
+        self::assertSame($now->modify('+161 minutes')->getTimestamp(), $source['merged_at']);
         $this->expectException(IntakeActivityConflict::class);
         $this->activity->change($this->browser, 'end', $first['sessionId'], null, $first['generation'], $now->modify('+162 minutes'));
+    }
+
+    public function testSplitCommandPreviewsAndRestoresMergedSessionsWithoutMovingCasesFromOtherBrowsers(): void
+    {
+        $now = new \DateTimeImmutable('2026-10-18T12:00:00Z');
+        $first = $this->capture('https://split.example.test/first', $now);
+        $second = $this->capture('https://split.example.test/second', $now->modify('+160 minutes'));
+        $this->activity->change($this->browser, 'resume', $first['sessionId'], $second['sessionId'], $second['generation'], $now->modify('+161 minutes'), confirmedMerge: true);
+        $thirdStart = $now->modify('+320 minutes');
+        $third = $this->capture('https://split.example.test/third', $thirdStart);
+        $this->activity->change($this->browser, 'resume', $first['sessionId'], $third['sessionId'], $third['generation'], $now->modify('+321 minutes'), confirmedMerge: true);
+        $postMerge = $this->capture('https://split.example.test/post-merge', $now->modify('+322 minutes'));
+        $browser = $this->browser;
+        $otherBrowser = str_repeat('a', 64);
+        $this->browser = $otherBrowser;
+        $other = $this->capture('https://split.example.test/other-browser', $thirdStart);
+        $this->browser = $browser;
+
+        $command = new CommandTester((new Application(self::$kernel))->find('app:intake:session-split'));
+        $arguments = ['--session' => $first['sessionId'], '--at' => '2026-10-18T19:20:00+02:00'];
+        $before = $this->rows();
+        self::assertSame(Command::INVALID, $command->execute([...$arguments, '--at' => '2026-10-18T19:20:00']));
+        self::assertSame(Command::FAILURE, $command->execute([...$arguments, '--at' => '2026-10-18T10:00Z']));
+        self::assertSame(Command::SUCCESS, $command->execute($arguments));
+        self::assertStringContainsString('Dry run', $command->getDisplay());
+        self::assertStringContainsString('Back up the SQLite database', $command->getDisplay());
+        self::assertStringContainsString($third['sessionId'].' receives 2 case(s)', $command->getDisplay());
+        self::assertSame($before, $this->rows());
+
+        self::assertSame(Command::SUCCESS, $command->execute($arguments + ['--apply' => true]));
+        $state = $this->activity->snapshot($browser, now: $now->modify('+323 minutes'));
+        self::assertSame($postMerge['generation'] + 1, $state['sessionGeneration']);
+        self::assertSame($third['sessionId'], $state['activeSession']['id']);
+        self::assertSame(2, $state['resumableSession']['count']);
+        self::assertSame([$postMerge['result']->finding->getId(), $third['result']->finding->getId()], array_column($state['history']['findings'], 'id'));
+
+        // Split the older, now historical part without changing the active session.
+        $plan = $this->activity->splitSession($first['sessionId'], $now->modify('+160 minutes'), apply: true);
+        self::assertSame(['olderCount' => 1, 'newerCount' => 1, 'newerId' => $second['sessionId']], $plan);
+        $state = $this->activity->snapshot($browser, now: $now->modify('+323 minutes'));
+        self::assertSame($third['sessionId'], $state['activeSession']['id']);
+        self::assertSame($second['sessionId'], $state['resumableSession']['id']);
+        self::assertSame(1, $state['resumableSession']['count']);
+        $otherState = $this->activity->snapshot($otherBrowser, now: $now->modify('+323 minutes'));
+        self::assertSame($other['sessionId'], $otherState['activeSession']['id']);
+        self::assertSame(1, $otherState['activeSession']['count']);
+    }
+
+    public function testSplitCanRecoverLegacyMergeWithoutStoredProvenance(): void
+    {
+        $start = new \DateTimeImmutable('2026-10-18T12:00:00Z');
+        $first = $this->capture('https://legacy-split.example.test/first', $start);
+        $second = $this->capture('https://legacy-split.example.test/second', $start->modify('+10 minutes'));
+        $cut = $start->modify('+5 minutes');
+        self::assertSame($first['sessionId'], $second['sessionId']);
+        self::assertSame(['olderCount' => 1, 'newerCount' => 1, 'newerId' => null], $this->activity->splitSession($first['sessionId'], $cut));
+        $plan = $this->activity->splitSession($first['sessionId'], $cut, apply: true);
+        $state = $this->activity->snapshot($this->browser, now: $start->modify('+11 minutes'));
+        self::assertIsString($plan['newerId']);
+        self::assertSame($plan['newerId'], $state['activeSession']['id']);
+        self::assertSame($first['sessionId'], $state['resumableSession']['id']);
+        self::assertSame([$second['result']->finding->getId()], array_column($state['history']['findings'], 'id'));
+    }
+
+    public function testRecordedMergeCanBeSplitWhenSeveralSessionsStartInTheSameSecond(): void
+    {
+        $now = new \DateTimeImmutable('2026-10-18T12:00:00Z');
+        $first = $this->capture('https://same-second.example.test/first', $now);
+        $this->activity->change($this->browser, 'end', $first['sessionId'], null, $first['generation'], $now);
+        $second = $this->capture('https://same-second.example.test/second', $now);
+        $this->activity->change($this->browser, 'resume', $first['sessionId'], $second['sessionId'], $second['generation'], $now, confirmedMerge: true);
+        $this->activity->change($this->browser, 'end', $first['sessionId'], null, $second['generation'] + 1, $now);
+        $third = $this->capture('https://same-second.example.test/third', $now);
+        $this->activity->change($this->browser, 'resume', $first['sessionId'], $third['sessionId'], $third['generation'], $now, confirmedMerge: true);
+
+        self::assertSame(['olderCount' => 1, 'newerCount' => 2, 'newerId' => $second['sessionId']],
+            $this->activity->splitSession($first['sessionId'], $now, apply: true));
+        self::assertSame(['olderCount' => 1, 'newerCount' => 1, 'newerId' => $third['sessionId']],
+            $this->activity->splitSession($second['sessionId'], $now, apply: true));
+        $state = $this->activity->snapshot($this->browser, now: $now);
+        self::assertSame($third['sessionId'], $state['activeSession']['id']);
+        self::assertSame([$third['result']->finding->getId()], array_column($state['history']['findings'], 'id'));
     }
 
     public function testIntakeBeforeIdleBoundaryRenewsTimerButSnapshotsAndReviewDoNot(): void
@@ -294,10 +398,13 @@ final class IntakeActivityTest extends DatabaseTestCase
         foreach (['intake_session_entry', 'intake_session', 'intake_browser'] as $table) { $db->executeStatement('DROP TABLE '.$table); }
         require_once dirname(__DIR__).'/migrations/Version20261018000000.php';
         $migration = new \DoctrineMigrations\Version20261018000000($db, new NullLogger());
-        $migration->up(new Schema());
-        $db->transactional(function () use ($migration, $db): void {
-            foreach ($migration->getSql() as $sql) { $db->executeStatement($sql->getStatement(), $sql->getParameters(), $sql->getTypes()); }
-        });
+        require_once dirname(__DIR__).'/migrations/Version20261129120000.php';
+        foreach ([$migration, new \DoctrineMigrations\Version20261129120000($db, new NullLogger())] as $step) {
+            $step->up(new Schema());
+            $db->transactional(function () use ($step, $db): void {
+                foreach ($step->getSql() as $sql) { $db->executeStatement($sql->getStatement(), $sql->getParameters(), $sql->getTypes()); }
+            });
+        }
         self::assertSame($before, $db->fetchAllAssociative('SELECT rowid,* FROM finding'));
         foreach (['intake_session_entry', 'intake_session', 'intake_browser'] as $table) { self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM '.$table)); }
         $diff = (new SchemaTool($this->entityManager))->getUpdateSchemaSql($this->entityManager->getMetadataFactory()->getAllMetadata());

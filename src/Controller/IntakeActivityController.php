@@ -56,15 +56,17 @@ final class IntakeActivityController
             $sessionId = $parameters['sessionId'] ?? null;
             $expected = $parameters['expectedActiveSessionId'] ?? null;
             $generation = $parameters['expectedSessionGeneration'] ?? null;
+            $confirmedMerge = $parameters['confirmedMerge'] ?? false;
             if (!in_array($action, ['end', 'resume'], true) || !is_string($sessionId) || !Uuid::isValid($sessionId)
                 || ($expected !== null && (!is_string($expected) || !Uuid::isValid($expected)))
                 || !(is_int($generation) && $generation >= 0)
+                || !is_bool($confirmedMerge)
                 || ($action === 'resume' && !array_key_exists('expectedActiveSessionId', $parameters))) {
                 throw new \InvalidArgumentException();
             }
             $browser = $this->activity->browserId($request);
             if ($browser === null) { throw new IntakeActivityConflict(); }
-            $this->activity->change($browser, $action, Uuid::fromString($sessionId)->toRfc4122(), $expected !== null ? Uuid::fromString($expected)->toRfc4122() : null, $generation);
+            $this->activity->change($browser, $action, Uuid::fromString($sessionId)->toRfc4122(), $expected !== null ? Uuid::fromString($expected)->toRfc4122() : null, $generation, confirmedMerge: $confirmedMerge);
             return $this->snapshot($request);
         } catch (IntakeActivityConflict) {
             return $this->error('Die Erfassungssession hat sich inzwischen geändert. Bitte aktualisiere die Anzeige.', 409);
