@@ -167,6 +167,7 @@ final class SettingsController
     ): Response {
         $savedShortcuts ??= $this->shortcuts->bindings();
         $shortcutBindings ??= $savedShortcuts;
+        $invalidShortcuts = $this->shortcuts->invalidBindings();
         $setup = $this->checklist->steps();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $locale = $this->i18n->locale();

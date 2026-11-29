@@ -70,6 +70,25 @@ final class ShortcutSettings
         'nav.settings' => 'Einstellungen',
     ];
 
+    /** Ctrl+Shift letters without a Chromium/Firefox default on Linux and Windows. */
+    private const SAFE_CTRL_SHIFT_LETTERS = ['F', 'L'];
+
+    /**
+     * macOS default system shortcuts (⌘ = Meta, ⌃ = Ctrl, ⌥ = Alt). The OS consumes
+     * them before the browser, so a binding would never fire and could trigger a
+     * screenshot, Spotlight, app switching, quitting or hiding instead. Entries use
+     * the canonical modifier order and are checked before the key whitelist, so keys
+     * the editor does not offer (Tab) stay explicitly reserved as well.
+     */
+    private const MACOS_SYSTEM_BINDINGS = [
+        'Shift+Meta+3', 'Shift+Meta+4', 'Shift+Meta+5', 'Shift+Meta+6',
+        'Ctrl+Shift+Meta+3', 'Ctrl+Shift+Meta+4', 'Ctrl+Shift+Meta+5', 'Ctrl+Shift+Meta+6',
+        'Meta+Space', 'Alt+Meta+Space', 'Ctrl+Space', 'Ctrl+Alt+Space', 'Ctrl+Meta+Space',
+        'Meta+Tab', 'Shift+Meta+Tab', 'Meta+Q', 'Shift+Meta+Q', 'Alt+Shift+Meta+Q', 'Ctrl+Meta+Q',
+        'Meta+W', 'Alt+Meta+W', 'Meta+H', 'Alt+Meta+H', 'Meta+M', 'Alt+Meta+M',
+        'Ctrl+Meta+F', 'Alt+Meta+D', 'Shift+Meta+/', 'Meta+.',
+    ];
+
     private const ADDED_DEFAULTS = [
         'review.menu', 'review.details', 'review.controls', 'review.copy', 'review.quick_defer',
         'nav.intake', 'nav.review', 'nav.status',
@@ -84,13 +103,45 @@ final class ShortcutSettings
     /** @return array<string, string> */
     public function bindings(): array
     {
+        return $this->load()[0];
+    }
+
+    /**
+     * Saved bindings that a newer rule rejects (e.g. a macOS system shortcut).
+     * They are disabled on load instead of discarding the whole profile.
+     *
+     * @return array<string, array{value: string, reason: string}>
+     */
+    public function invalidBindings(): array
+    {
+        return $this->load()[1];
+    }
+
+    /** @return array{array<string, string>, array<string, array{value: string, reason: string}>} */
+    private function load(): array
+    {
         try {
             $stored = json_decode($this->settings->getString('ui.shortcuts', '{}'), true, 16, JSON_THROW_ON_ERROR);
+            if (!is_array($stored) || array_diff_key($stored, self::DEFAULTS) !== []) {
+                return [self::DEFAULTS, []];
+            }
+            // A single binding that became invalid only disables that action;
+            // every other saved choice keeps its meaning.
+            $invalid = [];
+            foreach ($stored as $action => $value) {
+                if (!is_string($value)) return [self::DEFAULTS, []];
+                try {
+                    $stored[$action] = self::normalize($value);
+                } catch (\InvalidArgumentException $error) {
+                    $invalid[$action] = ['value' => $value, 'reason' => $error->getMessage()];
+                    $stored[$action] = '';
+                }
+            }
             // Older settings forms saved empty bindings for all navigation
             // actions. Keep those explicit choices and any custom bindings.
-            return self::validate($stored);
+            return [self::validate($stored), $invalid];
         } catch (\InvalidArgumentException|\JsonException) {
-            return self::DEFAULTS;
+            return [self::DEFAULTS, []];
         }
     }
 
@@ -152,14 +203,17 @@ final class ShortcutSettings
         $parts = explode('+', $value);
         $key = array_pop($parts);
         if (strlen($key) === 1) $key = strtoupper($key);
-        if (!preg_match('~^(?:[A-Z0-9./]|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Space)$~D', $key)) {
-            throw new \InvalidArgumentException('Verwende Buchstaben, Ziffern, Pfeiltasten, Enter oder Space mit optionalen Modifikatortasten.');
-        }
         if (count($parts) !== count(array_unique($parts)) || array_diff($parts, ['Ctrl', 'Alt', 'Shift', 'Meta']) !== []) {
             throw new \InvalidArgumentException('Ungültige Tastenkürzel.');
         }
         $modifiers = array_values(array_intersect(['Ctrl', 'Alt', 'Shift', 'Meta'], $parts));
         $binding = implode('+', [...$modifiers, $key]);
+        if (in_array($binding, self::MACOS_SYSTEM_BINDINGS, true)) {
+            throw new \InvalidArgumentException('Diese Tastenkombination ist unter macOS vom System belegt.');
+        }
+        if (!preg_match('~^(?:[A-Z0-9./]|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Space)$~D', $key)) {
+            throw new \InvalidArgumentException('Verwende Buchstaben, Ziffern, Pfeiltasten, Enter oder Space mit optionalen Modifikatortasten.');
+        }
         // AltGr is text entry on many keyboards, never a workspace command.
         if (in_array('Ctrl', $modifiers, true) && in_array('Alt', $modifiers, true)) {
             throw new \InvalidArgumentException('Ctrl+Alt ist für AltGr-Texteingaben reserviert.');
@@ -168,7 +222,11 @@ final class ShortcutSettings
             throw new \InvalidArgumentException('Diese Tastenkombination ist für die Befehlspalette reserviert.');
         }
         if (in_array('Ctrl', $modifiers, true) || in_array('Meta', $modifiers, true)) {
-            if (!in_array('Shift', $modifiers, true) || in_array($key, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'], true)) {
+            // Ctrl+Shift letters are mostly browser commands (tabs, devtools, Unicode
+            // input); only the few without a default in Chromium/Firefox stay free.
+            $letter = strlen($key) === 1 && ctype_alpha($key);
+            $safeLetter = $binding === 'Ctrl+Shift+'.$key && in_array($key, self::SAFE_CTRL_SHIFT_LETTERS, true);
+            if (!in_array('Shift', $modifiers, true) || ($letter && !$safeLetter)) {
                 throw new \InvalidArgumentException('Diese Tastenkombination ist für Browser oder Texteingabe reserviert.');
             }
         }

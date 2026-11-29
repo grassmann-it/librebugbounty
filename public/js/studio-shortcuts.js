@@ -25,7 +25,7 @@
   const refresh = (scope = document) => {
     scope.querySelectorAll('[data-shortcut-hint]').forEach(node => {
       const value = label(node.dataset.shortcutHint);
-      node.textContent = value;
+      node.textContent = value === 'Enter' && node.hasAttribute('data-shortcut-compact') ? '↵' : value;
       node.hidden = !value;
     });
     scope.querySelectorAll('[data-shortcut-action]').forEach(node => {
@@ -61,11 +61,16 @@
       } catch (_) { /* Keep the current bindings if an incomplete response arrives. */ }
     },
   };
-  const protectedTarget = target => isEditingTarget(target) || Boolean(target.closest?.(
-    'button, a, summary, [role="slider"], [role="grid"], [data-review-novnc], canvas, iframe'
+  // Text entry, embedded remote screens and arrow-key widgets always keep their keys.
+  // Links, buttons and summaries only claim plain keys (Enter, Space, letters):
+  // a Ctrl/Alt/Meta navigation chord must still work while one of them is focused.
+  const protectedTarget = (target, modified) => isEditingTarget(target) || Boolean(target.closest?.(
+    modified ? '[role="slider"], [role="grid"], [data-review-novnc], canvas, iframe'
+      : 'button, a, summary, [role="slider"], [role="grid"], [data-review-novnc], canvas, iframe'
   ));
   document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]') || protectedTarget(event.target) || window.getSelection()?.toString()) return;
+    const modified = event.ctrlKey || event.altKey || event.metaKey;
+    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]') || protectedTarget(event.target, modified) || window.getSelection()?.toString()) return;
     const action = Object.keys(bindings).find(action => action.startsWith('nav.') && bindings[action] && bindings[action] === fromEvent(event));
     if (!action) return;
     const selector = `[data-shortcut-action="${action}"]`;

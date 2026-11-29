@@ -12,14 +12,26 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" id="main" class="rule-review-main">
+    <main id="main" tabindex="-1" class="rule-review-main">
       <header class="rule-review-heading">
         <div><p class="studio-eyebrow">Cribrum</p><h1><?= $escape($t('Regelprüfliste')) ?></h1></div>
         <a href="/review"><?= $escape($t('Zurück zum Review')) ?> →</a>
       </header>
-      <p class="rule-review-intro"><?= $escape($t('Beim Review abgewählte Vorschläge sind hier zur Prüfung vorgemerkt. Öffne den Fall und prüfe den gespeicherten Beleg zur auslösenden Regel.')) ?></p>
+      <p class="rule-review-intro"><?= $escape($t('Hier stehen abgewählte Vorschläge und Hinweise auf übersehene SQL-Fehler. Öffne den gespeicherten Beleg, um die Einordnung zu prüfen.')) ?></p>
       <p class="rule-review-intro"><?= $escape($t('Der Regelhinweis ist noch ungeprüft. Regeln bleiben aktiv; eine erledigte Prüfung ändert weder Regeln noch Fallbewertungen.')) ?></p>
       <?php if ($error !== null): ?><p role="alert" class="rule-review-error"><?= $escape($error) ?></p><?php endif; ?>
+      <?php
+      // A failed submission always hands the typed note back. When its hint is no
+      // longer an open row (resolved in another tab), show it on its own so it survives.
+      $draftInRow = $draft !== null && $status === 'pending' && in_array($draft['id'], array_column($result['rows'] ?? [], 'id'), true);
+      if ($error !== null && $draft !== null && $draft['note'] !== '' && !$draftInRow): ?>
+      <div class="rule-review-draft" data-rule-review-draft="<?= $escape($draft['id']) ?>">
+        <label for="rule-note-draft"><?= $escape($t('Nicht gespeicherte Prüfnotiz')) ?></label>
+        <p class="rule-review-intro"><?= $escape($t('Deine Prüfnotiz wurde nicht gespeichert. Kopiere sie, bevor du die Seite neu lädst.')) ?></p>
+        <textarea id="rule-note-draft" rows="3" readonly autofocus><?= $escape($draft['note']) ?></textarea>
+      </div>
+      <?php endif; ?>
+      <?php if ($resolved && $error === null): ?><p role="status" class="lbb-note rule-review-notice"><?= $escape($t('Regelhinweis als geprüft gespeichert.')) ?></p><?php endif; ?>
       <?php if (!$available): ?><p role="alert"><?= $escape($t('Die Regelprüfliste benötigt das aktuelle Datenbankschema. Bitte das lokale Upgrade abschließen.')) ?></p><?php else: ?>
       <nav class="rule-review-tabs" aria-label="<?= $escape($t('Prüfstatus')) ?>">
         <?php foreach (['pending' => 'Zur Prüfung', 'reviewed' => 'Geprüft'] as $value => $label): ?>
@@ -28,14 +40,15 @@ ob_start();
       </nav>
       <p class="rule-review-count"><?= $escape($t('{count} Regelhinweise', ['count' => $result['total']])) ?></p>
       <?php if ($result['rows'] === []): ?><p class="rule-review-empty"><?= $escape($t('Keine Regelhinweise in dieser Auswahl.')) ?></p><?php endif; ?>
-      <div class="rule-review-list">
+      <div class="rule-review-list" id="rule-review-list">
       <?php foreach ($result['rows'] as $row):
         $casePath = '/findings/'.rawurlencode($row['finding_id']).'?'.http_build_query(['return_to' => $pageUrl($page)]);
         $claimCode = preg_replace('/^(?:claim|component|observation):/', '', $row['claim']);
         $claimLabel = \App\Value\CribrumBadgeCatalog::entry($claimCode, $locale)['label'];
+        $ruleTitle = $row['rule_id'] ?: $t('Regelzuordnung offen');
       ?>
         <article class="rule-review-card" data-rule-review-id="<?= $escape($row['id']) ?>">
-          <header><div><span class="rule-review-claim"><?= $escape($claimLabel) ?></span><h2><?= $escape($row['rule_id'] ?: $t('Regelzuordnung offen')) ?></h2></div><span class="rule-review-status"><?= $escape($t($status === 'pending' ? 'Ungeprüfter Hinweis' : 'Geprüft')) ?></span></header>
+          <header><div><span class="rule-review-claim"><?= $escape($claimLabel) ?></span><h2><?= $escape($ruleTitle) ?></h2></div><span class="rule-review-status"><?= $escape($t($status === 'pending' ? 'Ungeprüfter Hinweis' : 'Geprüft')) ?></span></header>
           <a class="rule-review-case" href="<?= $escape($casePath) ?>"><?= $escape($row['poc_url'] ?: $row['url']) ?></a>
           <dl>
             <div><dt><?= $escape($t('Klassifikator')) ?></dt><dd><?= $escape($row['classifier_version']) ?></dd></div>
@@ -48,8 +61,10 @@ ob_start();
           <form method="post" action="/settings/cribrum/rule-review/<?= $escape($row['id']) ?>">
             <input type="hidden" name="_token" value="<?= $escape($ruleToken($row['id'])) ?>">
             <input type="hidden" name="revision" value="<?= $escape($row['revision']) ?>">
+            <input type="hidden" name="page" value="<?= (int) $page ?>">
             <label for="rule-note-<?= $escape($row['id']) ?>"><?= $escape($t('Prüfnotiz (optional)')) ?></label>
-            <textarea id="rule-note-<?= $escape($row['id']) ?>" name="note" rows="2" maxlength="2000"></textarea>
+            <?php $draftNote = ($draft['id'] ?? null) === $row['id'] ? $draft['note'] : ''; ?>
+            <textarea id="rule-note-<?= $escape($row['id']) ?>" name="note" rows="2" maxlength="2000"<?= $draftNote !== '' ? ' autofocus' : '' ?>><?= $escape($draftNote) ?></textarea>
             <button type="submit"><?= $escape($t('Prüfung als erledigt markieren')) ?></button>
           </form>
           <?php elseif (is_string($row['note'] ?? null) && $row['note'] !== ''): ?><p class="rule-review-note"><?= nl2br($escape($row['note'])) ?></p><?php endif; ?>

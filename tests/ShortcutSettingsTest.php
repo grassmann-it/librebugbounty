@@ -37,15 +37,15 @@ final class ShortcutSettingsTest extends DatabaseTestCase
     {
         $settings = self::getContainer()->get(SettingsService::class);
         $shortcuts = self::getContainer()->get(ShortcutSettings::class);
-        self::assertFalse($settings->isPasteSubmitEnabled());
+        self::assertTrue($settings->isPasteSubmitEnabled());
         self::assertSame(ShortcutSettings::DEFAULTS, $shortcuts->bindings());
         $bindings = ShortcutSettings::validate(['review.fixed' => 'A', 'nav.inventory' => 'Alt+Shift+B']);
-        $settings->save(['ui.shortcuts' => json_encode($bindings), 'intake.paste_submit' => '1']);
+        $settings->save(['ui.shortcuts' => json_encode($bindings), 'intake.paste_submit' => '0']);
         self::assertSame(302, $this->request('/settings', 'POST', ['default_payload' => 'MARKER', 'review_timeout_ms' => '45000', '_token' => $this->token()])->getStatusCode());
         self::assertSame($bindings, $shortcuts->bindings());
-        self::assertTrue($settings->isPasteSubmitEnabled());
+        self::assertFalse($settings->isPasteSubmitEnabled());
         $html = $this->request('/')->getContent();
-        self::assertStringContainsString('data-intake-paste-submit="1"', $html);
+        self::assertStringContainsString('data-intake-paste-submit="0"', $html);
         self::assertStringContainsString('"nav.inventory":"Alt+Shift+B"', $html);
         self::assertStringContainsString('"review.fixed":"A"', $html);
         $doc = new \DOMDocument();
@@ -129,6 +129,79 @@ final class ShortcutSettingsTest extends DatabaseTestCase
             self::getContainer()->get(SettingsService::class)->save(['ui.shortcuts' => $corrupt]);
             self::assertSame(ShortcutSettings::DEFAULTS, self::getContainer()->get(ShortcutSettings::class)->bindings());
         }
+    }
+
+    public function testOnlyBrowserFreeCtrlShiftLettersAreAccepted(): void
+    {
+        self::assertSame('Ctrl+Shift+F', ShortcutSettings::validate(['nav.inventory' => 'Ctrl+Shift+f'])['nav.inventory']);
+        self::assertSame('Ctrl+Shift+L', ShortcutSettings::validate(['nav.settings' => 'Ctrl+Shift+L'])['nav.settings']);
+        foreach (['Ctrl+Shift+B', 'Ctrl+Shift+U', 'Meta+Shift+F', 'Ctrl+Meta+Shift+F'] as $binding) {
+            try {
+                ShortcutSettings::validate(['nav.inventory' => $binding]);
+                self::fail($binding.' must stay reserved.');
+            } catch (\InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testMacOsSystemShortcutsAreRejectedInAnyModifierOrder(): void
+    {
+        // ⌘⇧3/4/5/6 screenshots (⌃ variants copy to clipboard), ⌘Space/⌃Space Spotlight and input
+        // source, ⌘Tab app switcher, ⌘Q/⌘W/⌘H/⌘M quit/close/hide/minimise, ⌃⌘Q lock screen.
+        $system = ['Meta+Shift+3', 'Shift+Meta+4', 'Meta+Shift+5', 'Meta+Shift+6', 'Ctrl+Meta+Shift+3', 'Meta+Ctrl+Shift+4', 'Ctrl+Shift+Meta+5',
+            'Meta+Space', 'Ctrl+Space', 'Meta+Alt+Space', 'Ctrl+Meta+Space', 'Meta+Tab', 'Meta+Shift+Tab', 'Meta+q', 'Meta+Shift+Q', 'Meta+W', 'Meta+Alt+W',
+            'Meta+H', 'Meta+Alt+H', 'Meta+M', 'Meta+Alt+M', 'Ctrl+Meta+Q', 'Meta+Ctrl+q', 'Ctrl+Meta+F', 'Meta+Alt+D', 'Meta+Shift+/', 'Meta+.'];
+        foreach ($system as $binding) {
+            try {
+                ShortcutSettings::validate(['nav.inventory' => $binding]);
+                self::fail($binding.' is a macOS system shortcut.');
+            } catch (\InvalidArgumentException $error) {
+                self::assertSame('Diese Tastenkombination ist unter macOS vom System belegt.', $error->getMessage(), $binding);
+            }
+        }
+        self::assertSame('Shift+Meta+7', ShortcutSettings::validate(['nav.inventory' => 'Meta+Shift+7'])['nav.inventory']);
+        self::assertSame('Ctrl+Shift+Meta+2', ShortcutSettings::validate(['nav.inventory' => 'Meta+Ctrl+Shift+2'])['nav.inventory']);
+    }
+
+    public function testSavedProfileKeepsValidBindingsWhenOneBecomesInvalid(): void
+    {
+        // A live profile saved before ⌘⇧3 was reserved: ← skips, Enter marks fixed.
+        $live = array_replace(ShortcutSettings::DEFAULTS, ['review.fixed' => 'Enter', 'review.skip' => 'ArrowLeft', 'nav.intake' => 'Shift+Meta+3']);
+        $settings = self::getContainer()->get(SettingsService::class);
+        $settings->save(['ui.shortcuts' => json_encode($live, JSON_THROW_ON_ERROR)]);
+        $shortcuts = self::getContainer()->get(ShortcutSettings::class);
+
+        $expected = array_replace($live, ['nav.intake' => '']);
+        self::assertSame($expected, $shortcuts->bindings());
+        self::assertSame(['nav.intake' => ['value' => 'Shift+Meta+3', 'reason' => 'Diese Tastenkombination ist unter macOS vom System belegt.']], $shortcuts->invalidBindings());
+        self::assertStringContainsString('"review.skip":"ArrowLeft"', $this->request('/review')->getContent());
+
+        $doc = new \DOMDocument();
+        @$doc->loadHTML($this->request('/settings')->getContent());
+        $xpath = new \DOMXPath($doc);
+        $hint = $xpath->query('//*[@data-shortcut-invalid="nav.intake"]');
+        self::assertSame(1, $hint->length);
+        self::assertStringContainsString('Shift+Meta+3', $hint->item(0)->textContent);
+        self::assertStringContainsString('unter macOS vom System belegt', $hint->item(0)->textContent);
+        $submitted = [];
+        foreach ($xpath->query('//input[starts-with(@name, "shortcut_bindings[")]') as $input) {
+            $submitted[substr($input->getAttribute('name'), 18, -1)] = $input->getAttribute('value');
+        }
+        self::assertSame($expected, $submitted);
+
+        // Saving the form unchanged keeps every valid legacy binding.
+        $parameters = ['default_payload' => 'MARKER', 'review_timeout_ms' => '45000', 'shortcut_bindings' => $submitted, '_token' => $this->token()];
+        self::assertSame(302, $this->request('/settings', 'POST', $parameters)->getStatusCode());
+        self::assertSame($expected, json_decode($settings->getString('ui.shortcuts', '{}'), true, 16, JSON_THROW_ON_ERROR));
+        self::assertSame([], $shortcuts->invalidBindings());
+
+        // A new entry of the reserved shortcut is still refused without touching the profile.
+        $parameters['shortcut_bindings']['nav.intake'] = 'Meta+Shift+3';
+        $response = $this->request('/settings', 'POST', $parameters);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertStringContainsString('Diese Tastenkombination ist unter macOS vom System belegt.', $response->getContent());
+        self::assertSame($expected, $shortcuts->bindings());
     }
 
     public function testBothPaletteBindingsArePublishedAndReserved(): void
