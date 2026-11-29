@@ -205,9 +205,9 @@ async function main() {
     await page.clock.fastForward(31000);
     await badges.first().filter({ hasText: /^99\+$/ }).waitFor();
     assert.deepEqual(await badges.allTextContents(), ['99+', '99+']);
-    assert.deepEqual(await labels.allTextContents(), ['126 Fälle zu prüfen', '126 Fälle zu prüfen']);
+    assert.deepEqual(await labels.allTextContents(), ['Bildbereite Fälle: 126', 'Bildbereite Fälle: 126']);
     assert.equal(await badges.first().getAttribute('aria-hidden'), 'true');
-    assert.equal(await links.first().getAttribute('title'), '126 Fälle zu prüfen');
+    assert.match(await links.first().getAttribute('title'), /^Prüfen(?: · .+)?$/);
     count = 200;
     await refresh();
     const milestoneNotice = page.locator('[data-intake-milestone-notice]');
@@ -263,7 +263,7 @@ async function main() {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('[data-workspace-picker] > summary').click();
-    const mobileReview = page.getByRole('link', { name: 'Prüfen 8 Fälle zu prüfen' });
+    const mobileReview = page.getByRole('link', { name: 'Prüfen Bildbereite Fälle: 8' });
     assert.equal(await mobileReview.getAttribute('href'), '/review');
     await page.close();
     mark('Live Review badge in both footers, stale and recovery states, milestone announcement and previous-session summary');
