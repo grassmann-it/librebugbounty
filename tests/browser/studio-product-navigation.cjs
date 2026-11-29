@@ -7,8 +7,71 @@ const { chromium } = require('../../playwright-worker/node_modules/playwright');
 
 const base = new URL(process.env.STUDIO_BROWSER_BASE);
 const output = process.env.STUDIO_BROWSER_OUTPUT;
+const todayCountPath = '/api/intake/activity?view=today-count';
 assert.equal(base.hostname, '127.0.0.1');
 assert.ok(output);
+
+async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
+  await open('/');
+  const badge = page.locator('[data-footer-count="intake"]');
+  assert.equal(await badge.isVisible(), false);
+  const todayCount = async () => {
+    const response = await page.request.get(new URL(todayCountPath, base).href);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()['cache-control'], /no-store/);
+    const data = await response.json();
+    assert.deepEqual(Object.keys(data), ['count']);
+    return data.count;
+  };
+  const initialToday = await todayCount();
+  const prefix = 'https://intake-counter.example.test/' + width + '-' + locale + '-' + colorScheme;
+  await page.locator('#studio-url').fill(prefix + '-session');
+  await page.locator('#intake-form button[type="submit"]').click();
+  await badge.waitFor();
+  const sessionDescription = locale === 'de' ? '1 in dieser Session' : '1 in this session';
+  assert.equal(await badge.innerText(), '1');
+  assert.equal(await badge.getAttribute('title'), sessionDescription);
+
+  const imported = await page.locator('#intake-form').evaluate(async (form, url) => {
+    const data = new FormData(form);
+    data.set('url', url);
+    const response = await fetch('/api/findings', { method: 'POST', body: data });
+    return response.status;
+  }, prefix + '-import');
+  assert.equal(imported, 201);
+  assert.equal(await todayCount(), initialToday + 2);
+
+  const today = initialToday + 2;
+  const todayDescription = today + (locale === 'de' ? ' heute' : ' today');
+  const waitForBadge = title => page.locator('[data-footer-count="intake"][title="' + title + '"]').waitFor();
+  const selectPeriod = async period => {
+    await page.locator('[data-intake-pace-toggle]').click();
+    await page.locator('[data-intake-period="' + period + '"]').click();
+  };
+  await selectPeriod('today');
+  await waitForBadge(todayDescription);
+  assert.equal(await badge.innerText(), String(today));
+  assert.equal(await page.getByRole('link', { name: (locale === 'de' ? 'Erfassen' : 'Intake') + ' ' + todayDescription, exact: true }).count(), 1);
+
+  const requests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/intake/activity') requests.push(request.url());
+  });
+  await open('/inbox');
+  await waitForBadge(todayDescription);
+  assert.deepEqual(requests, [new URL(todayCountPath, base).href]);
+  assert.equal((await page.locator('.lbb-product-bar').boundingBox()).height, 60);
+  assert.equal(await page.locator('.lbb-product-bar').evaluate(node => node.scrollWidth), width);
+
+  await open('/');
+  await waitForBadge(todayDescription);
+  await selectPeriod('session');
+  await waitForBadge(sessionDescription);
+  requests.length = 0;
+  await open('/inbox');
+  await waitForBadge(sessionDescription);
+  assert.deepEqual(requests, []);
+}
 
 (async () => {
   const fixture = await fetch(new URL('/__demo/fixtures', base));
@@ -69,7 +132,7 @@ assert.ok(output);
       assert.equal(await intakeLink.isVisible(), true);
       assert.equal(await page.locator('[data-studio-header] [data-shortcut-action="nav.intake"]').count(), 0);
       assert.equal(await intakeLink.getAttribute('href'), '/#studio-url');
-      assert.equal((await intakeLink.innerText()).trim(), locale === 'de' ? 'Erfassen' : 'Add');
+      assert.equal((await intakeLink.innerText()).trim(), locale === 'de' ? 'Erfassen' : 'Intake');
       assert.equal(await bar.locator('[data-shortcut-action="nav.export"]').getAttribute('href'), '/export');
 
       const bounds = await bar.boundingBox();
@@ -158,6 +221,7 @@ assert.ok(output);
       await page.locator('dialog [data-utility-content="status"]').waitFor();
       await page.keyboard.press('Escape');
       assert.equal(await status.evaluate(node => node === document.activeElement), true);
+      await verifyIntakeCounter(page, open, width, locale, colorScheme);
       assert.deepEqual(errors, []);
       await context.close();
       console.log('PASS Studio navigation, inbox and shortcuts at ' + width + ' px in ' + colorScheme + ' (' + locale + ')');

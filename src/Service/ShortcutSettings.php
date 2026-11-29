@@ -61,7 +61,7 @@ final class ShortcutSettings
         'inventory.copy' => 'Bestand: PoC-URL kopieren',
         'inventory.menu' => 'Bestand: Fallmenü öffnen',
         'inventory.search' => 'Bestand: Suche fokussieren',
-        'nav.intake' => 'Erfassen',
+        'nav.intake' => 'nav.intake',
         'nav.review' => 'Prüfen',
         'nav.inventory' => 'Bestand',
         'nav.statistics' => 'Statistiken',

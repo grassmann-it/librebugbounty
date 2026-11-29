@@ -32,7 +32,7 @@ $workspaceGroup = match ($workspace) {
 };
 
 $workspaceGroups = [
-    'intake' => ['/#studio-url', $t('Erfassen'), 'plus', 'nav.intake'],
+    'intake' => ['/#studio-url', $t('nav.intake'), 'plus', 'nav.intake'],
     'review' => [$reviewPath, $t('Prüfen'), 'check-circle', 'nav.review'],
     'inbox' => [\App\Service\WorkInbox::PATH, $t('inbox.title'), 'inbox'],
     'cases' => [$workbasket ? '/findings' : $inventoryPath, $t('Fälle'), 'review', 'nav.inventory'],

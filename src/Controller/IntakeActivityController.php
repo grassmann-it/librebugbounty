@@ -29,6 +29,9 @@ final class IntakeActivityController
     public function show(Request $request): JsonResponse
     {
         try {
+            if (($request->query->all()['view'] ?? null) === 'today-count') {
+                return $this->json(['count' => $this->activity->todayCount()]);
+            }
             return $this->snapshot($request);
         } catch (\InvalidArgumentException) {
             return $this->error('Die Auswahl für die Erfassungssession ist ungültig.', 422);

@@ -2,10 +2,12 @@
 
 namespace App\EventSubscriber;
 
+use App\Service\IntakeActivityService;
 use App\Service\ReviewQueueService;
 use App\Service\SettingsService;
 use Doctrine\DBAL\Exception\DriverException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
@@ -14,6 +16,7 @@ final class StudioShellSubscriber implements EventSubscriberInterface
     public function __construct(
         private readonly ReviewQueueService $reviews,
         private readonly SettingsService $settings,
+        private readonly IntakeActivityService $intake,
     ) {
     }
 
@@ -35,6 +38,16 @@ final class StudioShellSubscriber implements EventSubscriberInterface
             // The shell is also used while the database is being upgraded.
         }
         $request->attributes->set('studio_review_ready_count', $this->reviewFooterCount(...));
+        $request->attributes->set('studio_intake_session_count', fn (): int => $this->intakeFooterCount($request));
+    }
+
+    private function intakeFooterCount(Request $request): int
+    {
+        try {
+            return $this->intake->activeSessionCount($this->intake->browserId($request));
+        } catch (DriverException) {
+            return 0;
+        }
     }
 
     private function reviewFooterCount(): ?int

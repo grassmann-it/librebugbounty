@@ -33,6 +33,7 @@ $themeColors = ['light' => '#f4f5f6', 'dark' => '#0d0f11'];
     <link rel="stylesheet" href="/css/studio-utilities.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-utilities.css'), 0, 16) ?>">
     <script src="/js/studio-utilities.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-utilities.js'), 0, 16) ?>" defer></script>
     <script src="/js/studio-palette.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-palette.js'), 0, 16) ?>" defer></script>
+    <script src="/js/studio-intake-count.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-intake-count.js'), 0, 16) ?>" defer></script>
   <?php endif; ?>
   <?= $pageHead ?? '' ?>
 </head>

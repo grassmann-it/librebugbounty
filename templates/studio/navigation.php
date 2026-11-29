@@ -1,9 +1,11 @@
 <?php
 $reviewReadyCount = $workspace === 'review' && ($view ?? null) instanceof \App\Dto\ReviewQueueView
     ? $view->counts['ready'] : ($request ?? null)?->attributes->get('studio_review_ready_count')?->__invoke();
+$intakeCount = ($request ?? null)?->attributes->get('studio_intake_session_count')?->__invoke() ?? 0;
+$intakeCountLabel = $intakeCount > 0 ? $t('nav.intake_session_count', ['count' => $intakeCount]) : '';
 $activeProductGroup = $workspace === 'export' ? 'export' : $workspaceGroup;
 $pickerGroups = array_diff(array_keys($workspaceGroups), ['intake', 'export']);
-$productLink = static function (string $group) use ($workspaceGroups, $workspace, $activeProductGroup, $reviewReadyCount, $navigationShortcut, $escape, $icon, $t): void {
+$productLink = static function (string $group) use ($workspaceGroups, $workspace, $activeProductGroup, $reviewReadyCount, $intakeCount, $intakeCountLabel, $navigationShortcut, $escape, $icon, $t): void {
     [$href, $label, $glyph] = $workspaceGroups[$group];
     $shortcut = $workspaceGroups[$group][3] ?? null;
     $filteredExport = $group === 'export' && $workspace === 'inventory';
@@ -15,6 +17,9 @@ $productLink = static function (string $group) use ($workspaceGroups, $workspace
         <?php if ($group === 'review'): ?>
           <span class="lbb-footer-count" data-footer-count="review" data-studio-review-ready-count="<?= $escape($reviewReadyCount) ?>" aria-hidden="true"<?= $reviewReadyCount === null ? ' hidden' : '' ?>><?= $escape($reviewReadyCount > 99 ? '99+' : $reviewReadyCount) ?></span>
           <span class="lbb-visually-hidden" data-footer-count-label="review"<?= $reviewReadyCount === null ? ' hidden' : '' ?>><?= $reviewReadyCount === null ? '' : $escape($t('nav.review_ready', ['count' => $reviewReadyCount])) ?></span>
+        <?php elseif ($group === 'intake'): ?>
+          <span class="lbb-footer-count" data-footer-count="intake" aria-hidden="true" title="<?= $escape($intakeCountLabel) ?>"<?= $intakeCount === 0 ? ' hidden' : '' ?>><?= $intakeCount > 99 ? '99+' : $intakeCount ?></span>
+          <span class="lbb-visually-hidden" data-footer-count-label="intake" data-session-label="<?= $escape($t('nav.intake_session_count')) ?>" data-today-label="<?= $escape($t('nav.intake_today_count')) ?>"<?= $intakeCount === 0 ? ' hidden' : '' ?>><?= $escape($intakeCountLabel) ?></span>
         <?php endif; ?>
         </span>
       </a>

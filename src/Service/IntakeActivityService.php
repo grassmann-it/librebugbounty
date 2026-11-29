@@ -260,13 +260,35 @@ final class IntakeActivityService
         return $apply ? $this->connection->transactional($split) : SqliteConnection::readTransactional($this->connection, $split);
     }
 
+    public function activeSessionCount(?string $browserId): int
+    {
+        if ($browserId === null) {
+            return 0;
+        }
+        $timestamp = time();
+
+        return SqliteConnection::readTransactional($this->connection, function () use ($browserId, $timestamp): int {
+            $session = $this->current($this->browser($browserId));
+            return $session === null || $session['ended_at'] !== null || $this->idle($session, $timestamp)
+                ? 0 : $this->sessionCount($session['id']);
+        });
+    }
+
+    public function todayCount(): int
+    {
+        $timestamp = time();
+        $dayStart = $this->dayStart($timestamp);
+
+        return $this->globalCounts($dayStart, $dayStart, $dayStart, $dayStart, $timestamp)[0];
+    }
+
     public function snapshot(?string $browserId, string $period = 'session', int $minutes = 15, string $history = 'session', ?\DateTimeImmutable $now = null): array
     {
         if (!in_array($period, ['session', 'today', 'window'], true) || !in_array($minutes, self::MINUTES, true) || !in_array($history, ['session', 'all'], true)) {
             throw new \InvalidArgumentException('Invalid intake activity selection.');
         }
         $timestamp = ($now ?? new \DateTimeImmutable())->getTimestamp();
-        $dayStart = (new \DateTimeImmutable('@'.$timestamp))->setTimezone(new \DateTimeZone('Europe/Berlin'))->setTime(0, 0)->getTimestamp();
+        $dayStart = $this->dayStart($timestamp);
         // A read transaction keeps generation, counters and rows coherent;
         // nothing here creates a browser/session or renews its activity clock.
         return SqliteConnection::readTransactional($this->connection, function () use ($browserId, $period, $minutes, $history, $timestamp, $dayStart): array {
@@ -289,6 +311,11 @@ final class IntakeActivityService
                 ],
             ];
         });
+    }
+
+    private function dayStart(int $timestamp): int
+    {
+        return (new \DateTimeImmutable('@'.$timestamp))->setTimezone(new \DateTimeZone('Europe/Berlin'))->setTime(0, 0)->getTimestamp();
     }
 
     private function browser(string $id): ?array
@@ -328,10 +355,15 @@ final class IntakeActivityService
             'id' => $session['id'], 'startedAt' => $this->date((int) $session['started_at']),
             'lastActivityAt' => $this->date((int) $session['last_activity_at']),
             'endedAt' => $session['ended_at'] !== null || $idle ? $this->date($end) : null,
-            'count' => (int) $this->connection->fetchOne('SELECT COUNT(*) FROM intake_session_entry WHERE session_id = ?', [$session['id']]),
+            'count' => $this->sessionCount($session['id']),
             'durationSeconds' => max(0, $end - (int) $session['started_at']),
             'state' => $idle ? 'idle' : ($session['ended_at'] !== null ? 'ended' : 'active'),
         ];
+    }
+
+    private function sessionCount(string $sessionId): int
+    {
+        return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM intake_session_entry WHERE session_id = ?', [$sessionId]);
     }
 
     private function stats(?string $browserId, ?array $session, string $period, int $minutes, int $timestamp, int $dayStart): array

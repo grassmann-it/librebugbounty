@@ -934,6 +934,9 @@
       delete activity.dataset.stale;
       activityNotice.textContent = '';
       updateReviewBadge(data.reviewReadyCount);
+      if (data.stats.period === pacePeriod) {
+        window.LibreBugBountyIntakeCount?.(pacePeriod === 'today' ? data.stats.count : active?.count ?? 0, pacePeriod);
+      }
       const session = active || data.resumableSession;
       activityEntries = data.history.findings.filter((finding) => findingLink(finding.id)).map((finding) => {
         const current = rememberStatus(finding.id, normalizeStatus(finding.status), false, statusRead);
