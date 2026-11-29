@@ -86,6 +86,7 @@ final class FindingService
         ?string $privateNotes = null,
         ?callable $onResult = null,
         ?string $declaredType = null,
+        ?callable $aroundCreate = null,
     ): FindingCreateResult {
         return $this->createFindingResult(
             url: $url,
@@ -93,7 +94,38 @@ final class FindingService
             privateNotes: $privateNotes,
             onResult: $onResult,
             type: $declaredType,
+            aroundCreate: $aroundCreate,
+            intake: true,
         );
+    }
+
+    public function storeIntakeBatch(callable $store): array
+    {
+        $atomicStore = function () use ($store): array {
+            try {
+                return $this->intakeTransaction($store);
+            } catch (\Throwable $error) {
+                // Earlier ORM flushes may have succeeded before the batch rolled back.
+                $this->entityManager->clear();
+                throw $error;
+            }
+        };
+        return $this->screenshotOperationLock === null
+            ? $atomicStore()
+            : $this->screenshotOperationLock->synchronizedQueueMutation($atomicStore);
+    }
+
+    private function intakeTransaction(callable $store): mixed
+    {
+        $connection = $this->entityManager->getConnection();
+        $outer = !$connection->isTransactionActive();
+        return $connection->transactional(static function (Connection $connection) use ($store, $outer): mixed {
+            if ($outer && $connection->getDatabasePlatform() instanceof SQLitePlatform) {
+                // Also reserve the writer with SQLite connections without the app middleware.
+                $connection->executeStatement('UPDATE finding SET id = id WHERE 1 = 0');
+            }
+            return $store();
+        });
     }
 
     private function createFindingResult(
@@ -114,6 +146,8 @@ final class FindingService
         string $status = FindingStatus::NEW,
         bool $allowUnauthorizedStore = false,
         ?callable $onResult = null,
+        ?callable $aroundCreate = null,
+        bool $intake = false,
     ): FindingCreateResult {
         $url = trim($url);
         $this->validation->assertSeverity($severity);
@@ -153,6 +187,15 @@ final class FindingService
             $submittedAt,
             $notifiedOwnerAt,
         ): FindingCreateResult {
+            // Reject an invalid new entry before the ORM flushes any domain changes.
+            // Existing findings still deduplicate independently of the declared type.
+            $type ??= 'unclassified';
+            if (!in_array($type, ['unclassified', 'xss', 'reflected_xss', 'sql_injection', 'information_disclosure', 'error_disclosure', 'stack_trace', 'local_file_inclusion', 'remote_file_inclusion', 'other'], true)) {
+                $domain = $this->domainService->getDomainOrNull($resolvedHostname);
+                if ($domain === null || !$this->findings->findOneByDomainAndUrl($domain, $url)) {
+                    throw new FindingFormException('Unbekannte Fundart.');
+                }
+            }
             $domain = $this->domainService->upsertDomain($resolvedHostname, $scheme, true)->domain;
             $existing = $this->findings->findOneByDomainAndUrl($domain, $url);
             if ($existing instanceof Finding) {
@@ -161,10 +204,6 @@ final class FindingService
 
             // Intake intent is not proof. Classifier/worker evidence supplies
             // the report kind; no new row joins the fixed historical XSS cohort.
-            $type ??= 'unclassified';
-            if (!in_array($type, ['unclassified', 'xss', 'reflected_xss', 'sql_injection', 'information_disclosure', 'error_disclosure', 'stack_trace', 'local_file_inclusion', 'remote_file_inclusion', 'other'], true)) {
-                throw new FindingFormException('Unbekannte Fundart.');
-            }
             $title ??= $type;
             $submittedAt ??= new \DateTimeImmutable();
             $expectedEvidence = $expectedEvidence !== null && trim($expectedEvidence) !== ''
@@ -218,19 +257,16 @@ final class FindingService
         // Browser intake may append its confirmed contribution in the same
         // transaction. Commit before releasing the queue lock, otherwise a
         // concurrent intake could hold that lock while waiting for this writer.
-        $atomicCreate = $onResult === null ? $createOrFind : function () use ($createOrFind, $onResult): FindingCreateResult {
-            return $this->entityManager->getConnection()->transactional(function (Connection $connection) use ($createOrFind, $onResult): FindingCreateResult {
-                if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
-                    // Reserve the writer before reading Domain/Finding. Other
-                    // database writers do not share the queue lock; upgrading
-                    // an existing read transaction can fail without waiting.
-                    // A zero-row write keeps DBAL/PDO transaction ownership
-                    // intact and changes no findings or their timestamps.
-                    $connection->executeStatement('UPDATE finding SET id = id WHERE 1 = 0');
-                }
-                $result = $createOrFind();
-                $onResult($result);
-                return $result;
+        $atomicCreate = !$intake ? $createOrFind : function () use ($createOrFind, $onResult, $aroundCreate): FindingCreateResult {
+            return $this->intakeTransaction(static function () use ($createOrFind, $onResult, $aroundCreate): FindingCreateResult {
+                $create = static function () use ($createOrFind, $onResult): FindingCreateResult {
+                    $result = $createOrFind();
+                    if ($onResult !== null) {
+                        $onResult($result);
+                    }
+                    return $result;
+                };
+                return $aroundCreate === null ? $create() : $aroundCreate($create);
             });
         };
         $result = $this->screenshotOperationLock === null
@@ -239,9 +275,9 @@ final class FindingService
 
         // Older data and an interrupted pre-queue intake may not have a job.
         // Re-submitting the same URL repairs that invariant without creating a
-        // second finding or replacing any of its fields. This happens after the
-        // creation lock because ensureExists() acquires that lock itself.
-        if (!$result->created && !$result->finding->isDiscarded() && (new FindingWorkPolicy($this->entityManager->getConnection()))->checksAllowed($result->finding)) {
+        // second finding or replacing any of its fields. Within a batch the
+        // shared queue lock and outer transaction still cover the repair.
+        if (!$result->created && !$result->replayed && !$result->finding->isDiscarded() && (new FindingWorkPolicy($this->entityManager->getConnection()))->checksAllowed($result->finding)) {
             $this->screenshotQueue?->ensureExists($result->finding);
             if ($result->finding->getNextDueAt() === null) {
                 $this->recheckPolicy?->ensureNextDue($result->finding, new \DateTimeImmutable());

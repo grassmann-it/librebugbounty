@@ -4,6 +4,8 @@ namespace App\Service;
 
 final class ScreenshotOperationLock
 {
+    private bool $queueMutationHeld = false;
+
     public function synchronized(callable $operation): mixed
     {
         return $this->withLock('librebugbounty-screenshot-operation.lock', $operation);
@@ -11,7 +13,20 @@ final class ScreenshotOperationLock
 
     public function synchronizedQueueMutation(callable $operation): mixed
     {
-        return $this->withLock('librebugbounty-screenshot-queue-mutation.lock', $operation);
+        // A batch keeps the queue lock across its whole transaction, including
+        // the normal creation and old-finding repair paths for each entry.
+        if ($this->queueMutationHeld) {
+            return $operation();
+        }
+
+        return $this->withLock('librebugbounty-screenshot-queue-mutation.lock', function () use ($operation): mixed {
+            $this->queueMutationHeld = true;
+            try {
+                return $operation();
+            } finally {
+                $this->queueMutationHeld = false;
+            }
+        });
     }
 
     public function synchronizedMaintenance(callable $operation): mixed

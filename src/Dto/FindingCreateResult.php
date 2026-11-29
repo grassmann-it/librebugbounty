@@ -9,6 +9,7 @@ final readonly class FindingCreateResult
     public function __construct(
         public Finding $finding,
         public bool $created,
+        public bool $replayed = false,
     ) {
     }
 }

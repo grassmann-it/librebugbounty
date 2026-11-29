@@ -8,6 +8,8 @@ use App\Entity\ScreenshotJob;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
 use App\Service\FindingService;
+use Doctrine\DBAL\DriverManager;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -100,6 +102,61 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         self::assertSame('Die URL oder ihre Domain ist ungültig.', $this->json($invalidDomain)['error']);
     }
 
+    public function testClientIdReplaysTheOriginalReceiptWithoutAnotherSessionContribution(): void
+    {
+        $key = Uuid::v4()->toRfc4122();
+        $payload = [
+            '_token' => $this->intakeToken(),
+            'url' => 'http://idempotent-intake.localhost/original',
+            'payload' => 'ORIGINAL',
+            'browserIntake' => true,
+        ];
+        $first = $this->jsonRequest('/api/findings', $payload, $key);
+        self::assertSame(Response::HTTP_CREATED, $first->getStatusCode());
+        $receipt = $this->json($first);
+        self::assertSame(1, $receipt['intakeSessionGeneration']);
+
+        $changed = array_replace($payload, ['url' => 'http://idempotent-intake.localhost/different']);
+        $replay = $this->jsonRequest('/api/findings', $changed, strtoupper($key));
+        self::assertSame(Response::HTTP_CREATED, $replay->getStatusCode());
+        self::assertSame($receipt, $this->json($replay));
+        $connection = $this->entityManager->getConnection();
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM finding'));
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM intake_session_entry'));
+        self::assertSame(1, (int) $connection->fetchOne('SELECT generation FROM intake_browser'));
+
+        $invalid = $this->jsonRequest('/api/findings', $changed, 'invalid');
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $invalid->getStatusCode());
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM intake_request_receipt'));
+        $connection->update('intake_request_receipt', ['recorded_at' => time() - 8 * 86400], ['id' => $key]);
+        $expired = $this->jsonRequest('/api/findings', $changed, $key);
+        self::assertSame(Response::HTTP_CREATED, $expired->getStatusCode());
+        self::assertSame($changed['url'], $this->json($expired)['finding']['url']);
+        self::assertSame(2, (int) $connection->fetchOne('SELECT COUNT(*) FROM intake_session_entry'));
+    }
+
+    public function testClientIdCanBeRetriedAfterTheWriteRollsBack(): void
+    {
+        $key = Uuid::v4()->toRfc4122();
+        $payload = ['_token' => $this->intakeToken(), 'url' => 'http://receipt-rollback.localhost/fixture'];
+        $connection = $this->entityManager->getConnection();
+        $connection->executeStatement(
+            "CREATE TRIGGER fixture_reject_receipt BEFORE INSERT ON intake_request_receipt "
+            ."BEGIN SELECT RAISE(ABORT, 'receipt insert failed'); END",
+        );
+        $failed = $this->jsonRequest('/api/findings', $payload, $key);
+        self::assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $failed->getStatusCode());
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM finding'));
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM intake_request_receipt'));
+
+        $connection->executeStatement('DROP TRIGGER fixture_reject_receipt');
+        $retried = $this->jsonRequest('/api/findings', $payload, $key);
+        self::assertSame(Response::HTTP_CREATED, $retried->getStatusCode());
+        self::assertSame($this->json($retried), $this->json($this->jsonRequest('/api/findings', $payload, $key)));
+    }
+
     public function testQueueInsertFailureRollsBackTheFindingAndReturnsOnlyAGenericServerError(): void
     {
         $token = $this->intakeToken();
@@ -170,6 +227,126 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         self::assertSame(['count' => 50], $error['errorParameters']);
     }
 
+    public function testBatchReturnsMixedResultsInOrderAndEveryValidEntryReplaysAsDuplicate(): void
+    {
+        $token = $this->intakeToken();
+        $first = $this->batchEntry('https://batch.example.test/first');
+        $second = $this->batchEntry('https://batch.example.test/second');
+        $existing = $this->batchEntry($first['url']);
+        $invalid = $this->batchEntry('https://invalid-batch.example.test/invalid') + ['declaredType' => 'invalid'];
+        $entries = [$first, $invalid, $second, $existing, ['url' => $first['url']]];
+        $response = $this->jsonRequest('/api/findings/batch', ['_token' => $token, 'entries' => $entries]);
+        self::assertSame(200, $response->getStatusCode());
+        $results = $this->json($response)['results'];
+        self::assertSame(['created', 'invalid', 'created', 'duplicate', 'invalid'], array_column($results, 'outcome'));
+        self::assertSame($results[0]['finding'], $results[3]['finding']);
+        self::assertSame($results[0]['intakeSessionId'], $results[2]['intakeSessionId']);
+        self::assertIsString($results[1]['error']);
+        self::assertIsString($results[4]['error']);
+
+        $response = $this->jsonRequest('/api/findings/batch', ['_token' => $token, 'entries' => [$first, $second, $existing]]);
+        self::assertSame(['duplicate', 'duplicate', 'duplicate'], array_column($this->json($response)['results'], 'outcome'));
+        $db = $this->entityManager->getConnection();
+        self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(*) FROM finding'));
+        self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
+        self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(*) FROM intake_session_entry'));
+        self::assertSame(3, (int) $db->fetchOne('SELECT COUNT(*) FROM intake_request_receipt'));
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(*) FROM domain'));
+    }
+
+    public function testBatchUsesTheSameCsrfAndRejectsMoreThanTwentyFiveEntries(): void
+    {
+        $entry = $this->batchEntry('https://batch-limit.example.test/');
+        self::assertSame(403, $this->jsonRequest('/api/findings/batch', ['entries' => [$entry]])->getStatusCode());
+        $response = $this->jsonRequest('/api/findings/batch', ['_token' => $this->intakeToken(), 'entries' => array_fill(0, 26, $entry)]);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame(0, $this->entityManager->getRepository(Finding::class)->count([]));
+    }
+
+    #[TestWith([false, false])]
+    #[TestWith([false, true])]
+    #[TestWith([true, true])]
+    public function testBusyReturns503AndRetrySavesWithTheSameKeys(bool $batch, bool $keyed): void
+    {
+        $token = $this->intakeToken();
+        $first = $this->batchEntry('https://busy-intake.example.test/first');
+        $second = $this->batchEntry('https://busy-intake.example.test/second');
+        $submit = fn (): Response => $batch
+            ? $this->jsonRequest('/api/findings/batch', ['_token' => $token, 'entries' => [$first, $second]])
+            : $this->jsonRequest('/api/findings', ['_token' => $token] + $first, $keyed ? $first['idempotencyKey'] : null);
+        $db = $this->entityManager->getConnection();
+        $db->executeStatement('PRAGMA busy_timeout=1');
+        $writer = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => APP_TEST_ROOT.'/database.sqlite']);
+        $writer->executeStatement('BEGIN IMMEDIATE');
+        try {
+            $response = $submit();
+            self::assertSame(503, $response->getStatusCode(), $response->getContent());
+            self::assertSame('5', $response->headers->get('Retry-After'));
+            self::assertSame(0, (int) $writer->fetchOne('SELECT COUNT(*) FROM intake_request_receipt'));
+        } finally {
+            $writer->executeStatement('ROLLBACK');
+            $writer->close();
+        }
+        self::assertSame($batch ? 200 : 201, $submit()->getStatusCode());
+        self::assertSame($batch ? 2 : (int) $keyed, (int) $db->fetchOne('SELECT COUNT(*) FROM intake_request_receipt'));
+    }
+
+    public function testBatchStorageFailureRollsBackEarlierEntries(): void
+    {
+        $token = $this->intakeToken();
+        $db = $this->entityManager->getConnection();
+        $db->executeStatement("CREATE TRIGGER fixture_reject_second_receipt BEFORE INSERT ON intake_request_receipt
+            WHEN (SELECT COUNT(*) FROM intake_request_receipt) = 1 BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+        $response = $this->jsonRequest('/api/findings/batch', ['_token' => $token, 'entries' => [
+            $this->batchEntry('https://rollback-batch.example.test/first'),
+            $this->batchEntry('https://rollback-batch.example.test/second'),
+        ]]);
+        self::assertSame(500, $response->getStatusCode());
+        self::assertFalse($response->headers->has('Retry-After'));
+        foreach (['domain', 'finding', 'screenshot_job', 'intake_request_receipt', 'intake_session_entry'] as $table) {
+            self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM '.$table), $table);
+        }
+    }
+
+    public function testReceiptPruningIsBoundedAndIntakeDoesNotPruneOtherReceipts(): void
+    {
+        $token = $this->intakeToken();
+        $db = $this->entityManager->getConnection();
+        $db->executeStatement("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<251)
+            INSERT INTO intake_request_receipt (id, finding_id, stored, recorded_at)
+            SELECT i, 'old-finding', 1, 1 FROM seq");
+        $entry = $this->batchEntry('https://prune-receipts.example.test/');
+        self::assertSame(201, $this->jsonRequest('/api/findings', ['_token' => $token] + $entry, $entry['idempotencyKey'])->getStatusCode());
+        self::assertSame(252, (int) $db->fetchOne('SELECT COUNT(*) FROM intake_request_receipt'));
+        $activity = self::getContainer()->get(\App\Service\IntakeActivityService::class);
+        self::assertSame(250, $activity->pruneExpiredReceipts());
+        self::assertSame(1, $activity->pruneExpiredReceipts());
+        self::assertSame(0, $activity->pruneExpiredReceipts());
+        self::assertSame([$entry['idempotencyKey']], $db->fetchFirstColumn('SELECT id FROM intake_request_receipt'));
+    }
+
+    public function testStatusReadFailureAfterCommitStillReturnsSuccessfulReceipt(): void
+    {
+        $token = $this->intakeToken();
+        $db = $this->entityManager->getConnection();
+        $db->executeStatement('DROP TABLE retest_run');
+        $entry = $this->batchEntry('https://status-failure.example.test/');
+        $request = fn (): Response => $this->jsonRequest('/api/findings', ['_token' => $token] + $entry, $entry['idempotencyKey']);
+        $response = $request();
+        self::assertSame(201, $response->getStatusCode(), $response->getContent());
+        $body = $this->json($response);
+        self::assertSame('stored', $body['outcome']);
+        self::assertArrayNotHasKey('status', $body);
+        self::assertSame($body, $this->json($request()));
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
+        self::assertSame($body['finding']['id'], $db->fetchOne('SELECT finding_id FROM intake_request_receipt'));
+    }
+
+    private function batchEntry(string $url): array
+    {
+        return ['url' => $url, 'browserIntake' => true, 'idempotencyKey' => Uuid::v4()->toRfc4122()];
+    }
+
     private function intakeToken(): string
     {
         $response = $this->request('/');
@@ -194,12 +371,13 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         return $response;
     }
 
-    private function jsonRequest(string $path, array $payload): Response
+    private function jsonRequest(string $path, array $payload, ?string $clientId = null): Response
     {
         $request = Request::create(
             $path,
             'POST',
-            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
+            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json']
+                + ($clientId === null ? [] : ['HTTP_IDEMPOTENCY_KEY' => $clientId]),
             content: json_encode($payload, JSON_THROW_ON_ERROR),
         );
         $request->setSession($this->session);

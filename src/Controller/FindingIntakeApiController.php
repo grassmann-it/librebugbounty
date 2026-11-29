@@ -2,12 +2,16 @@
 
 namespace App\Controller;
 
+use App\Doctrine\SqliteDriver;
+use App\Dto\FindingCreateResult;
 use App\Entity\Finding;
 use App\Repository\FindingRepository;
 use App\Service\FindingService;
+use App\Service\IntakeReceiptGone;
 use App\Service\IntakeStatusService;
 use App\Service\IntakeActivityService;
 use App\Service\UiTranslator;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,6 +25,10 @@ use Symfony\Component\Uid\Uuid;
 final class FindingIntakeApiController
 {
     private const MAX_STATUS_IDS = 50;
+    private const MAX_BATCH_ENTRIES = 25;
+    private const INVALID_URL = 'Die URL oder ihre Domain ist ungültig.';
+    private const INVALID_KEY = 'Für die Erfassung ist eine gültige Anfrage-ID erforderlich.';
+    private const RECEIPT_GONE = 'Der bereits gespeicherte Fall wurde inzwischen entfernt.';
 
     public function __construct(
         private readonly FindingService $findingService,
@@ -35,82 +43,167 @@ final class FindingIntakeApiController
     #[Route(name: 'api_finding_create', methods: ['POST'])]
     public function create(Request $request): JsonResponse
     {
+        $parameters = $this->authorizedPayload($request);
+        if ($parameters instanceof JsonResponse) return $parameters;
+
         try {
-            // Keep the endpoint usable by both server-rendered forms and the
-            // planned second frontend without giving them different semantics.
+            $clientId = $this->clientId($request->headers->get('Idempotency-Key'));
+            $input = $this->intakeInput($parameters);
+        } catch (\InvalidArgumentException $error) {
+            return $this->error($error->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        try {
+            $receipt = $this->store($request, $input, $clientId);
+        } catch (IntakeReceiptGone) {
+            return $this->error(self::RECEIPT_GONE, Response::HTTP_GONE);
+        } catch (\InvalidArgumentException) {
+            return $this->error(self::INVALID_URL, Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (\Throwable $error) {
+            return $this->storageError($error);
+        }
+
+        $stored = $receipt['result']->created;
+        return $this->json(['outcome' => $stored ? 'stored' : 'duplicate'] + $this->receiptBody($receipt),
+            $stored ? Response::HTTP_CREATED : Response::HTTP_OK);
+    }
+
+    #[Route(path: '/batch', name: 'api_finding_create_batch', methods: ['POST'])]
+    public function createBatch(Request $request): JsonResponse
+    {
+        $parameters = $this->authorizedPayload($request);
+        if ($parameters instanceof JsonResponse) return $parameters;
+
+        $entries = $parameters['entries'] ?? null;
+        if (!is_array($entries) || !array_is_list($entries) || $entries === [] || count($entries) > self::MAX_BATCH_ENTRIES) {
+            return $this->error('Die Erfassungsliste muss 1 bis 25 Einträge enthalten.', Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $results = $valid = [];
+        foreach ($entries as $index => $entry) {
+            try {
+                if (!is_array($entry)) throw new \InvalidArgumentException('Der Anfrageinhalt ist kein gültiges JSON-Objekt.');
+                $valid[$index] = [$this->intakeInput($entry), $this->clientId($entry['idempotencyKey'] ?? null, required: true)];
+            } catch (\InvalidArgumentException $error) {
+                $results[$index] = $this->invalidEntry($error->getMessage());
+            }
+        }
+
+        try {
+            $receipts = $valid === [] ? [] : $this->findingService->storeIntakeBatch(function () use ($request, $valid, &$results): array {
+                $receipts = [];
+                foreach ($valid as $index => [$input, $clientId]) {
+                    try {
+                        $receipts[$index] = $this->store($request, $input, $clientId);
+                    } catch (IntakeReceiptGone) {
+                        $results[$index] = $this->invalidEntry(self::RECEIPT_GONE);
+                    } catch (\InvalidArgumentException) {
+                        $results[$index] = $this->invalidEntry(self::INVALID_URL);
+                    }
+                }
+                return $receipts;
+            });
+        } catch (\Throwable $error) {
+            return $this->storageError($error);
+        }
+
+        foreach ($receipts as $index => $receipt) {
+            $result = $receipt['result'];
+            $results[$index] = [
+                'outcome' => $result->created && !$result->replayed ? 'created' : 'duplicate',
+                'stored' => $result->created,
+            ] + $this->receiptBody($receipt);
+        }
+        ksort($results);
+        return $this->json(['results' => array_values($results)]);
+    }
+
+    private function authorizedPayload(Request $request): array|JsonResponse
+    {
+        try {
             $parameters = $request->getPayload()->all();
         } catch (JsonException) {
             return $this->error('Der Anfrageinhalt ist kein gültiges JSON-Objekt.', Response::HTTP_UNPROCESSABLE_ENTITY);
         }
+
         $token = $parameters['_token'] ?? null;
         try {
-            $validToken = is_string($token)
-                && $this->csrf->isTokenValid(new CsrfToken('finding_create', $token));
-        } catch (\Throwable) {
-            return $this->storageError();
-        }
-        if (!$validToken) {
-            return $this->error(
-                'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.',
-                Response::HTTP_FORBIDDEN,
-            );
-        }
-
-        try {
-            $url = $this->stringParameter($parameters, 'url', required: true);
-            $payload = $this->stringParameter($parameters, 'payload');
-            $notes = $this->stringParameter($parameters, 'annotate');
-            $declaredType = $this->stringParameter($parameters, 'declaredType');
-            $url = trim($url);
-            $payload = trim($payload);
-            $browserIntake = $parameters['browserIntake'] ?? false;
-            if (!in_array($browserIntake, [false, true, '1'], true)) {
-                throw new \InvalidArgumentException('Eingabefelder müssen Text enthalten.');
-            }
-        } catch (\InvalidArgumentException $exception) {
-            return $this->error($exception->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
-        try {
-            $create = fn (?callable $recorder = null) => $this->findingService->createIntakeFinding(
-                url: $url, expectedEvidence: $payload !== '' ? $payload : null,
-                privateNotes: $notes !== '' ? $notes : null, onResult: $recorder,
-                declaredType: $declaredType !== '' ? $declaredType : null,
-            );
-            $receipt = null;
-            if ($browserIntake === true || $browserIntake === '1') {
-                $scope = $this->activity->browserId($request, true);
-                $receipt = $this->activity->capture($scope, $create);
-                $result = $receipt['result'];
-            } else {
-                $result = $create();
-            }
-            $finding = $result->finding;
-            $outcome = $result->created ? 'stored' : 'duplicate';
-        } catch (\InvalidArgumentException) {
-            return $this->error('Die URL oder ihre Domain ist ungültig.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            $valid = is_string($token) && $this->csrf->isTokenValid(new CsrfToken('finding_create', $token));
         } catch (\Throwable) {
             return $this->storageError();
         }
 
-        try {
-            return $this->json([
-                'outcome' => $outcome,
-                'finding' => [
-                    'id' => $finding->getId(),
-                    'url' => $finding->getUrl(),
-                    'detailUrl' => '/findings/'.$finding->getId(),
-                ],
-                'status' => $this->intakeStatus->status($finding),
-                ...($receipt !== null ? [
-                    'intakeSessionId' => $receipt['sessionId'],
-                    'intakeSessionGeneration' => $receipt['generation'],
-                    'intakeScopeId' => $scope,
-                ] : []),
-            ], $outcome === 'stored' ? Response::HTTP_CREATED : Response::HTTP_OK);
-        } catch (\Throwable) {
-            return $this->storageError();
+        return $valid ? $parameters : $this->error(
+            'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.', Response::HTTP_FORBIDDEN,
+        );
+    }
+
+    private function clientId(mixed $key, bool $required = false): ?string
+    {
+        if ($key === null && !$required) return null;
+        if (!is_string($key) || !Uuid::isValid($key)) throw new \InvalidArgumentException(self::INVALID_KEY);
+        return Uuid::fromString($key)->toRfc4122();
+    }
+
+    private function intakeInput(array $parameters): array
+    {
+        $url = trim($this->stringParameter($parameters, 'url', required: true));
+        $payload = trim($this->stringParameter($parameters, 'payload'));
+        $notes = $this->stringParameter($parameters, 'annotate');
+        $declaredType = $this->stringParameter($parameters, 'declaredType');
+        $browserIntake = $parameters['browserIntake'] ?? false;
+        if (!in_array($browserIntake, [false, true, '1'], true)) {
+            throw new \InvalidArgumentException('Eingabefelder müssen Text enthalten.');
         }
+
+        return [$url, $payload, $notes, $declaredType, (bool) $browserIntake];
+    }
+
+    private function store(Request $request, array $input, ?string $clientId): array
+    {
+        [$url, $payload, $notes, $declaredType, $browserIntake] = $input;
+        $create = fn (?callable $recorder = null, ?callable $aroundCreate = null): FindingCreateResult => $this->findingService->createIntakeFinding(
+            url: $url, expectedEvidence: $payload !== '' ? $payload : null,
+            privateNotes: $notes !== '' ? $notes : null, onResult: $recorder,
+            declaredType: $declaredType !== '' ? $declaredType : null, aroundCreate: $aroundCreate,
+        );
+        $scope = $browserIntake ? $this->activity->browserId($request, true) : null;
+        if ($scope !== null || $clientId !== null) {
+            return $this->activity->capture($scope, $create, clientId: $clientId) + ['scope' => $scope];
+        }
+
+        return ['result' => $create()];
+    }
+
+    private function receiptBody(array $receipt): array
+    {
+        $finding = $receipt['result']->finding;
+        $body = [
+            'finding' => [
+                'id' => $finding->getId(),
+                'url' => $finding->getUrl(),
+                'detailUrl' => '/findings/'.$finding->getId(),
+            ],
+        ];
+        if (isset($receipt['sessionId'])) {
+            $body += [
+                'intakeSessionId' => $receipt['sessionId'],
+                'intakeSessionGeneration' => $receipt['generation'],
+                'intakeScopeId' => $receipt['scope'],
+            ];
+        }
+        try {
+            $body['status'] = $this->intakeStatus->status($finding);
+        } catch (\Throwable) {
+            // A status projection can be retried via GET after the durable receipt.
+        }
+
+        return $body;
+    }
+
+    private function invalidEntry(string $message): array
+    {
+        return ['outcome' => 'invalid'] + $this->errorBody($message);
     }
 
     #[Route(path: '/status', name: 'api_finding_status', methods: ['GET'])]
@@ -213,15 +306,27 @@ final class FindingIntakeApiController
     /** @param array<string, int|float|string> $parameters */
     private function error(string $message, int $status, array $parameters = []): JsonResponse
     {
-        return $this->json([
+        return $this->json($this->errorBody($message, $parameters), $status);
+    }
+
+    private function errorBody(string $message, array $parameters = []): array
+    {
+        return [
             'error' => $this->i18n->trans($message, $parameters),
             'errorKey' => $message,
             'errorParameters' => $parameters,
-        ], $status);
+        ];
     }
 
-    private function storageError(): JsonResponse
+    private function storageError(?\Throwable $error = null): JsonResponse
     {
+        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof LockWaitTimeoutException && SqliteDriver::isLockCode((int) $cause->getCode())) {
+                $response = $this->error('Die Datenbank ist gerade belegt. Bitte versuche es in wenigen Sekunden erneut.', Response::HTTP_SERVICE_UNAVAILABLE);
+                $response->headers->set('Retry-After', '5');
+                return $response;
+            }
+        }
         return $this->error(
             'Die Speicherung konnte nicht bestätigt werden. Bitte prüfe den Bestand, bevor du die Eingabe erneut sendest.',
             Response::HTTP_INTERNAL_SERVER_ERROR,

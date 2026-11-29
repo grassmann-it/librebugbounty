@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Doctrine\SqliteConnection;
 use App\Dto\FindingCreateResult;
 use App\Entity\Finding;
 use App\Repository\FindingRepository;
@@ -15,6 +16,7 @@ final class IntakeActivityService
     public const IDLE_SECONDS = 150 * 60;
     public const MINUTES = [5, 10, 15, 30, 60, 120];
     private const SCOPE_KEY = 'librebugbounty.intake.browser';
+    private const RECEIPT_SECONDS = 7 * 24 * 60 * 60;
 
     public function __construct(
         private readonly Connection $connection,
@@ -43,14 +45,14 @@ final class IntakeActivityService
      * The finding, initial screenshot job and contribution commit together.
      * FindingService invokes the recorder under its queue lock and transaction.
      *
-     * @param callable(callable(FindingCreateResult): void): FindingCreateResult $create
-     * @return array{result: FindingCreateResult, sessionId: string, generation: int}
+     * @param callable $create Receives the activity recorder and, for keyed requests, a wrapper for the write.
+     * @return array{result: FindingCreateResult, sessionId?: string, generation?: int}
      */
-    public function capture(string $browserId, callable $create, ?\DateTimeImmutable $now = null): array
+    public function capture(?string $browserId, callable $create, ?\DateTimeImmutable $now = null, ?string $clientId = null): array
     {
         $fixedTimestamp = $now?->getTimestamp();
-        $receipt = null;
-        $result = $create(function (FindingCreateResult $result) use ($browserId, $fixedTimestamp, &$receipt): void {
+        $receipt = [];
+        $record = $browserId === null ? null : function (FindingCreateResult $result) use ($browserId, $fixedTimestamp, &$receipt): void {
             if (!$this->connection->isTransactionActive()) {
                 throw new \LogicException('Intake attribution must share the finding transaction.');
             }
@@ -91,9 +93,54 @@ final class IntakeActivityService
                 [$sessionId, $browserId],
             );
             $receipt = ['sessionId' => $sessionId, 'generation' => (int) $browser['generation'] + 1];
-        });
-        if ($receipt === null) { throw new \LogicException('Intake recorder was not called.'); }
+        };
+        if ($clientId === null) {
+            $result = $create($record);
+        } else {
+            $result = $create($record, function (callable $write) use ($clientId, $browserId, $fixedTimestamp, &$receipt): FindingCreateResult {
+                $timestamp = $fixedTimestamp ?? time();
+                $previous = $this->connection->fetchAssociative('SELECT * FROM intake_request_receipt WHERE id = ? AND recorded_at > ?',
+                    [$clientId, $timestamp - self::RECEIPT_SECONDS]);
+                if ($previous !== false) {
+                    $finding = $this->findings->find($previous['finding_id']);
+                    if (!$finding instanceof Finding) {
+                        throw new IntakeReceiptGone();
+                    }
+                    if ($previous['browser_id'] === $browserId && $previous['session_id'] !== null) {
+                        $receipt = ['sessionId' => $previous['session_id'], 'generation' => (int) $previous['generation']];
+                    }
+                    return new FindingCreateResult($finding, (bool) $previous['stored'], replayed: true);
+                }
+
+                $result = $write();
+                $this->connection->executeStatement(
+                    'INSERT INTO intake_request_receipt (id, finding_id, stored, recorded_at, browser_id, session_id, generation)
+                     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+                        finding_id=excluded.finding_id, stored=excluded.stored, recorded_at=excluded.recorded_at,
+                        browser_id=excluded.browser_id, session_id=excluded.session_id, generation=excluded.generation
+                     WHERE intake_request_receipt.recorded_at <= ?',
+                    [$clientId, $result->finding->getId(), (int) $result->created, $timestamp, $browserId,
+                        $receipt['sessionId'] ?? null, $receipt['generation'] ?? null, $timestamp - self::RECEIPT_SECONDS],
+                );
+                return $result;
+            });
+        }
+        if ($browserId !== null && !$result->replayed && $receipt === []) {
+            throw new \LogicException('Intake recorder was not called.');
+        }
         return ['result' => $result, ...$receipt];
+    }
+
+    public function pruneExpiredReceipts(): int
+    {
+        $cutoff = time() - self::RECEIPT_SECONDS;
+        if (!$this->connection->fetchOne('SELECT 1 FROM intake_request_receipt WHERE recorded_at <= ? LIMIT 1', [$cutoff])) {
+            return 0;
+        }
+
+        return $this->connection->executeStatement('DELETE FROM intake_request_receipt WHERE rowid IN (
+            SELECT rowid FROM intake_request_receipt WHERE recorded_at <= ? ORDER BY recorded_at LIMIT 250
+        )', [$cutoff]);
     }
 
     public function change(string $browserId, string $action, string $sessionId, ?string $expectedActiveSessionId, int $expectedGeneration, ?\DateTimeImmutable $now = null): void
@@ -134,7 +181,7 @@ final class IntakeActivityService
         $timestamp = ($now ?? new \DateTimeImmutable())->getTimestamp();
         // A read transaction keeps generation, counters and rows coherent;
         // nothing here creates a browser/session or renews its activity clock.
-        return $this->connection->transactional(function () use ($browserId, $period, $minutes, $history, $timestamp): array {
+        return SqliteConnection::readTransactional($this->connection, function () use ($browserId, $period, $minutes, $history, $timestamp): array {
             $browser = $browserId !== null ? $this->browser($browserId) : null;
             [$active, $resumable] = $this->sessions($browser, $timestamp);
             $display = $active ?? $resumable;
