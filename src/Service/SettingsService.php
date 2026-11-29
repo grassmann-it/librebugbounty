@@ -8,6 +8,9 @@ use Doctrine\ORM\EntityManagerInterface;
 final class SettingsService
 {
     public const INVENTORY_PAGE_SIZES = ['10', '25', '50', '100'];
+    public const INVENTORY_BATCH_MIN = 1;
+    public const INVENTORY_BATCH_MAX = 1000;
+
     public const PALETTE_SEARCH_LIMITS = [
         'page_size' => ['default' => 8, 'min' => 1, 'max' => 30],
         'max_pages' => ['default' => 10, 'min' => 1, 'max' => 50],
@@ -21,6 +24,7 @@ final class SettingsService
         'review.decision_delay_seconds' => '0',
         'review.preload_count' => '5',
         'inventory.page_size' => '25',
+        'inventory.batch_limit' => '200',
         'export.default_profile' => 'report',
         'export.screenshot_mode' => 'latest',
         'recheck.interval_days' => '14',
@@ -127,6 +131,18 @@ final class SettingsService
     public function getInventoryPageSize(): string
     {
         return $this->getChoice('inventory.page_size', self::INVENTORY_PAGE_SIZES);
+    }
+
+    public function getInventoryBatchLimit(): int
+    {
+        $value = trim($this->getString('inventory.batch_limit'));
+
+        return self::isInventoryBatchLimit($value) ? (int) $value : (int) self::DEFAULTS['inventory.batch_limit'];
+    }
+
+    public static function isInventoryBatchLimit(string $value): bool
+    {
+        return ctype_digit($value) && (int) $value >= self::INVENTORY_BATCH_MIN && (int) $value <= self::INVENTORY_BATCH_MAX;
     }
 
     /** @return array{page_size: int, max_pages: int, query_length: int} */

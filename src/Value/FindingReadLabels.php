@@ -51,6 +51,17 @@ final class FindingReadLabels
         return $contactedAt === null ? 'Nicht kontaktiert' : 'Kontaktiert';
     }
 
+    public static function deferralReason(?string $reason): string
+    {
+        return match ($reason) {
+            'unreachable' => 'Ziel nicht erreichbar / Serverfehler',
+            'protection' => 'Schutzseite oder CAPTCHA',
+            'poc_unreproducible' => 'PoC derzeit nicht reproduzierbar',
+            'evidence' => 'Beleg fehlt oder ist unbrauchbar',
+            default => 'Anderer Grund',
+        };
+    }
+
     public static function captureError(?string $message): string
     {
         // Older records can contain raw worker, transport, or database errors.

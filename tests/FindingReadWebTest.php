@@ -27,8 +27,8 @@ final class FindingReadWebTest extends DatabaseTestCase
         self::assertStringContainsString('Manuell', $manual);
         $auto = $this->row($html, $cases['auto']->getId());
         self::assertStringContainsString('Behoben', $auto);
-        self::assertStringContainsString('Keine aufgezeichnete manuelle Bewertung', $auto);
         self::assertStringContainsString('Kein Nachweis (fixed)', $auto);
+        self::assertSame('Urteil', $this->verdictTooltip($html, $cases['auto']->getId()));
         self::assertStringContainsString('Kontaktiert', $this->row($html, $cases['confirmed']->getId()));
         self::assertStringNotContainsString('<img ', $html);
         self::assertStringNotContainsString('private fixture note', $html);
@@ -73,11 +73,12 @@ final class FindingReadWebTest extends DatabaseTestCase
             }
         }
         $html = $this->get('/findings?scope=duplicates')->getContent();
-        $duplicate = $this->row($html, $cases['duplicate']->getId());
-        self::assertStringContainsString('Verworfen', $duplicate);
-        self::assertStringContainsString('Duplikat', $duplicate);
-        self::assertStringContainsString('Manuelle Prüfung', $duplicate);
-        self::assertStringContainsString('Im Archiv · historische Kennzeichnung', $this->row($html, $cases['legacy_duplicate']->getId()));
+        self::assertStringContainsString('Verworfen', $this->row($html, $cases['duplicate']->getId()));
+        $manualVerdict = $this->verdictTooltip($html, $cases['duplicate']->getId());
+        self::assertStringContainsString('Manuelle Prüfung', $manualVerdict);
+        self::assertStringContainsString('Duplikat', $manualVerdict);
+        self::assertStringContainsString('Verworfen', $this->row($html, $cases['legacy_duplicate']->getId()));
+        self::assertSame('Urteil · Duplikat', $this->verdictTooltip($html, $cases['legacy_duplicate']->getId()));
 
         $query = 'scope=duplicates&pageSize=25&message=fixture%20message';
         $bookmark = $this->get('/legacy?'.$query, false);
@@ -258,6 +259,11 @@ final class FindingReadWebTest extends DatabaseTestCase
     private function resultCount(string $html): int
     {
         return (int) $this->xpath($html)->query('//*[@data-total-filtered]')->item(0)->getAttribute('data-total-filtered');
+    }
+
+    private function verdictTooltip(string $html, string $id): string
+    {
+        return $this->xpath($html)->evaluate('string(//*[@data-finding-id="'.$id.'"]//*[@data-status-stage="Urteil"]//span[@title]/@title)');
     }
 
     private function formQuery(string $html, string $id): array

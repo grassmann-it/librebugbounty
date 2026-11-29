@@ -254,7 +254,7 @@ ob_start();
 <script src="/js/i18n.js" defer></script>
   <script src="/js/studio-inventory-views.js" defer></script>
   <script src="/js/studio-inventory.js" defer></script>
-  <script src="/js/studio-inventory-selection.js" defer></script>
+  <script src="/js/studio-inventory-selection.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-inventory-selection.js'), 0, 16) ?>" defer></script>
 <?php
 $pageEnd = ob_get_clean();
 require __DIR__.'/layout.php';

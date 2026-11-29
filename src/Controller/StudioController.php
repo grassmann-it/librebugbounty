@@ -121,7 +121,8 @@ final class StudioController
         $csrfToken = fn (string $tokenId): string => $this->csrf->getToken($tokenId)->getValue();
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($csrfToken($tokenId)).'">';
         $inventoryExportToken = $csrfToken('inventory_export');
-        $inventoryScreenshotToken = $csrfToken('inventory_screenshot');
+        $batchToken = $csrfToken(FindingBatchController::CSRF_TOKEN_ID);
+        $batchLimit = $this->settings->getInventoryBatchLimit();
         return StudioView::response('inventory', get_defined_vars());
     }
 

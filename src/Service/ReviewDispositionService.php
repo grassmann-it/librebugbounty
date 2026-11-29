@@ -55,12 +55,30 @@ final class ReviewDispositionService
             throw new \InvalidArgumentException('Bitte einen gültigen Grund, höchstens 2000 Zeichen Notiz und einen zukünftigen Termin wählen.');
         }
         $this->mutate($id, $contextToken, function (Connection $connection) use ($id, $reason, $note, $due): void {
-            $connection->executeStatement(
-                "INSERT INTO finding_review_disposition (finding_id, revision, state, reason, note, due_at, changed_at, retry_state) VALUES (?, 1, 'deferred', ?, ?, ?, ?, ?) ON CONFLICT(finding_id) DO UPDATE SET revision = revision + 1, state = 'deferred', reason = excluded.reason, note = excluded.note, due_at = excluded.due_at, changed_at = excluded.changed_at, retry_state = excluded.retry_state, retry_token = NULL, retry_started_at = NULL, retry_finished_at = NULL, retry_result = NULL, retry_message = NULL, retry_run_id = NULL, retry_context = NULL",
-                [$id, $reason, $note === '' ? null : $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), (new \DateTimeImmutable())->format('Y-m-d H:i:s'), $due === null ? null : 'pending'],
-            );
-            $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$id]);
+            $this->storeDeferral($connection, $id, $reason, $note === '' ? null : $note, $due, new \DateTimeImmutable());
         });
+    }
+
+    /** The inventory batch holds the writer lock and has checked eligibility and CSRF. */
+    public function deferFromInventory(string $id, string $reason): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $now = new \DateTimeImmutable();
+        $this->storeDeferral($connection, $id, $reason, null, null, $now);
+        $connection->executeStatement(
+            'INSERT INTO finding_review_batch_deferral (finding_id, revision, reason, changed_at)
+             SELECT finding_id, revision, reason, changed_at FROM finding_review_disposition WHERE finding_id = ?',
+            [$id],
+        );
+    }
+
+    private function storeDeferral(Connection $connection, string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, \DateTimeImmutable $now): void
+    {
+        $connection->executeStatement(
+            "INSERT INTO finding_review_disposition (finding_id, revision, state, reason, note, due_at, changed_at, retry_state) VALUES (?, 1, 'deferred', ?, ?, ?, ?, ?) ON CONFLICT(finding_id) DO UPDATE SET revision = revision + 1, state = 'deferred', reason = excluded.reason, note = excluded.note, due_at = excluded.due_at, changed_at = excluded.changed_at, retry_state = excluded.retry_state, retry_token = NULL, retry_started_at = NULL, retry_finished_at = NULL, retry_result = NULL, retry_message = NULL, retry_run_id = NULL, retry_context = NULL",
+            [$id, $reason, $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $due === null ? null : 'pending'],
+        );
+        $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$id]);
     }
 
     public function resume(string $id, string $contextToken): void

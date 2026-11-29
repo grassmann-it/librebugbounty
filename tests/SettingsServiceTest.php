@@ -21,6 +21,7 @@ final class SettingsServiceTest extends TestCase
         self::assertSame(0, $service->getReviewDecisionDelaySeconds());
         self::assertSame(5, $service->getReviewPreloadCount());
         self::assertSame('25', $service->getInventoryPageSize());
+        self::assertSame(200, $service->getInventoryBatchLimit());
         self::assertSame('report', $service->getExportProfile());
         self::assertSame('latest', $service->getExportScreenshotMode());
     }
@@ -35,7 +36,8 @@ final class SettingsServiceTest extends TestCase
             'review.scan_timeout_ms' => '30000',
             'review.decision_delay_seconds' => '3',
             'review.preload_count' => '30',
-            'inventory.page_size' => '10',
+            'inventory.page_size' => '50',
+            'inventory.batch_limit' => '35',
             'export.default_profile' => 'state',
             'export.screenshot_mode' => 'none',
         ]);
@@ -44,7 +46,8 @@ final class SettingsServiceTest extends TestCase
         self::assertSame(30000, $service->getReviewScanTimeoutMs());
         self::assertSame(3, $service->getReviewDecisionDelaySeconds());
         self::assertSame(30, $service->getReviewPreloadCount());
-        self::assertSame('10', $service->getInventoryPageSize());
+        self::assertSame('50', $service->getInventoryPageSize());
+        self::assertSame(35, $service->getInventoryBatchLimit());
         self::assertSame('state', $service->getExportProfile());
         self::assertSame('none', $service->getExportScreenshotMode());
     }

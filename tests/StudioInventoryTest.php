@@ -13,9 +13,11 @@ use App\Service\FindingListService;
 use App\Service\SettingsService;
 use App\Service\StudioExportService;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
 final class StudioInventoryTest extends DatabaseTestCase
 {
@@ -383,20 +385,36 @@ final class StudioInventoryTest extends DatabaseTestCase
         }
     }
 
-    public function testScreenshotSelectionPostsUseTheExistingQueueWithScopedCsrfAndPerCaseResults(): void
+    public function testSingleScreenshotPostsKeepScopedCsrfAndQueueResults(): void
     {
         $active = $this->finding('selected-screenshot');
         $archived = $this->finding('selected-archived-screenshot')->setStatus('discarded');
         $this->entityManager->flush();
-        $html = $this->request('/findings')->getContent();
-        $token = $this->xpath($html)->evaluate('string(//*[@data-inventory-bulk]/@data-screenshot-token)');
+        $xpath = $this->xpath($this->request('/findings')->getContent());
+        $token = $xpath->evaluate('string(//*[@data-finding-id="'.$active->getId().'"]/@data-screenshot-token)');
+        $batchToken = $xpath->evaluate('string(//*[@data-inventory-bulk]/@data-batch-token)');
+        self::assertNotSame('', $token);
+        self::assertNotSame('', $batchToken);
         $activePath = '/findings/'.$active->getId().'/screenshots';
         $archivedPath = '/findings/'.$archived->getId().'/screenshots';
 
-        self::assertSame(403, $this->request($activePath, 'POST', ['_token' => $token])->getStatusCode());
+        self::assertSame(403, $this->request($activePath, 'POST', ['_token' => $batchToken], 'application/json')->getStatusCode());
         self::assertSame(403, $this->request($activePath, 'POST', ['_token' => 'invalid'], 'application/json')->getStatusCode());
-        foreach ([[$activePath, 200, 'queued'], [$archivedPath, 409, 'unavailable'], [$activePath, 200, 'present']] as [$path, $code, $result]) {
-            $response = $this->request($path, 'POST', ['_token' => $token], 'application/json');
+        self::assertSame(403, $this->request($archivedPath, 'POST', ['_token' => $token], 'application/json')->getStatusCode());
+
+        // The JSON endpoint also accepts the token issued to previously rendered bulk tabs.
+        $stack = self::getContainer()->get(RequestStack::class);
+        $tokenRequest = Request::create('/findings');
+        $tokenRequest->setSession($this->session);
+        $stack->push($tokenRequest);
+        try {
+            $legacyToken = self::getContainer()->get(CsrfTokenManagerInterface::class)->getToken('inventory_screenshot')->getValue();
+        } finally {
+            $stack->pop();
+        }
+        self::assertSame(403, $this->request($activePath, 'POST', ['_token' => $legacyToken])->getStatusCode());
+        foreach ([[$activePath, $token, 200, 'queued'], [$archivedPath, $legacyToken, 409, 'unavailable'], [$activePath, $legacyToken, 200, 'present']] as [$path, $csrf, $code, $result]) {
+            $response = $this->request($path, 'POST', ['_token' => $csrf], 'application/json');
             self::assertSame($code, $response->getStatusCode());
             $body = json_decode($response->getContent(), true, 512, JSON_THROW_ON_ERROR);
             self::assertSame($result, $body['result']);

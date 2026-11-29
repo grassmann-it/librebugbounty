@@ -10,13 +10,16 @@
   const dialog = root.querySelector('[data-inventory-bulk-dialog]');
   const title = dialog.querySelector('[data-inventory-bulk-title]');
   const close = dialog.querySelector('[data-inventory-bulk-close]');
+  const confirm = dialog.querySelector('[data-inventory-bulk-confirm]');
+  const deferral = dialog.querySelector('[data-inventory-bulk-defer]');
+  const reason = deferral.querySelector('[name="reason"]');
   const progressPanel = dialog.querySelector('[data-inventory-bulk-progress-panel]');
   const progress = progressPanel.querySelector('[data-inventory-bulk-progress]');
   const progressText = progressPanel.querySelector('[data-inventory-bulk-progress-text]');
   const summary = dialog.querySelector('[data-inventory-bulk-summary]');
   const results = dialog.querySelector('[data-inventory-bulk-results]');
   const count = bulk.querySelector('[data-inventory-selection-count]');
-  const exportForm = bulk.querySelector('[data-inventory-selection-export]');
+  const batchLimit = Number(bulk.dataset.batchLimit);
   const { t, number } = window.LibreBugBountyI18n;
   const storageKey = 'librebugbounty.inventory.selection.v1';
   const checkbox = row => row.querySelector('[data-inventory-select]');
@@ -66,7 +69,9 @@
       ? t('{count} ausgewählt · {hidden} davon ausgeblendet', { count: number(selection.size), hidden: number(hidden) })
       : t('{count} ausgewählt', { count: number(selection.size) });
     if (!storage) count.textContent += ' · ' + t('Auswahl nur auf dieser Seite verfügbar.');
-    exportForm.elements.ids.value = JSON.stringify([...selection.keys()]);
+    if (selection.size > batchLimit) {
+      count.textContent += ' · ' + t('inventory.batch.limit_exceeded', { limit: number(batchLimit) });
+    }
   }
 
   function select(row, checked) {
@@ -107,11 +112,12 @@
     });
   }
 
-  function show(label, button, processing) {
+  function show(label, button, confirmDeferral = false) {
     opener = button;
     title.textContent = label;
-    progressPanel.hidden = !processing;
-    close.disabled = processing;
+    progressPanel.hidden = true;
+    close.disabled = false;
+    deferral.hidden = confirm.hidden = !confirmDeferral;
     results.replaceChildren();
     dialog.showModal();
     title.focus();
@@ -120,7 +126,7 @@
   function addRow(id, domain, message) {
     const li = document.createElement('li');
     const link = document.createElement('a');
-    const params = new URLSearchParams({ return_to: exportForm.elements.return_to.value });
+    const params = new URLSearchParams({ return_to: bulk.dataset.returnTo });
     link.href = '/findings/' + encodeURIComponent(id) + '?' + params;
     link.textContent = domain + ' · ' + id.slice(0, 8);
     li.append(link);
@@ -132,56 +138,67 @@
     results.append(li);
   }
 
-  async function runOne(id) {
-    const url = '/findings/' + encodeURIComponent(id) + '/screenshots';
-    const fields = { _token: bulk.dataset.screenshotToken };
+  function download(data) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'librebugbounty-findings.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  async function run(action, button) {
+    if (!dialog.open) show(button.textContent.trim(), button);
+    active = true;
+    deferral.hidden = confirm.hidden = true;
+    title.focus();
+    close.disabled = true;
+    progressPanel.hidden = false;
+    progress.hidden = false;
+    progress.max = selection.size;
+    progress.removeAttribute('value');
+    progressText.textContent = t('{count} Fälle werden bearbeitet …', { count: number(selection.size) });
+    summary.textContent = '';
+    const body = { _token: bulk.dataset.batchToken, action, ids: [...selection.keys()] };
+    if (action === 'defer') body.reason = reason.value;
     try {
-      const response = await fetch(url, {
+      const response = await fetch('/findings/batch', {
         method: 'POST',
-        headers: { Accept: 'application/json' },
-        body: new URLSearchParams(fields),
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
         redirect: 'error',
       });
       const data = await response.json();
-      const outcomes = ['queued', 'present'];
-      if (typeof data.message !== 'string' || (!response.ok && !['unavailable', 'unknown'].includes(data.result))
-          || (response.ok && !outcomes.includes(data.result))) throw new Error();
-      return data;
+      if (!response.ok && typeof data.error?.message === 'string') {
+        summary.textContent = data.error.message;
+        return;
+      }
+      if (!response.ok || !Array.isArray(data.results) || data.results.length !== body.ids.length
+          || (action === 'export' && !data.export)) throw new Error();
+      const outcomes = { applied: 0, skipped: 0, failed: 0 };
+      for (const { id, status, message } of data.results) {
+        outcomes[status]++;
+        addRow(id, selection.get(id) ?? id, message);
+      }
+      progress.value = data.results.length;
+      progressText.textContent = t('{done} von {total} bearbeitet', { done: number(data.results.length), total: number(body.ids.length) });
+      summary.textContent = [
+        t('{count} erfolgreich', { count: number(outcomes.applied) }),
+        t('{count} übersprungen', { count: number(outcomes.skipped) }),
+        t('{count} fehlgeschlagen', { count: number(outcomes.failed) }),
+      ].join(' · ');
+      if (action === 'export') download(data.export);
     } catch {
-      return { result: 'unknown', message: t('Ergebnis unbekannt. Prüfe den Fall vor einem erneuten Versuch.') };
+      summary.textContent = t('Ergebnis unbekannt. Prüfe die Fälle vor einem erneuten Versuch.');
+    } finally {
+      if (!progress.hasAttribute('value')) {
+        progress.hidden = true;
+        progressText.textContent = '';
+      }
+      active = false;
+      close.disabled = false;
+      close.focus({ preventScroll: true });
     }
-  }
-
-  async function run(button) {
-    active = true;
-    const pending = [...selection];
-    const outcomes = { queued: 0, present: 0, unavailable: 0, unknown: 0 };
-    const update = value => {
-      progress.value = value;
-      progressText.textContent = t('{done} von {total} bearbeitet', { done: number(value), total: number(pending.length) });
-    };
-    progress.max = pending.length;
-    update(0);
-    summary.textContent = '';
-    show(button.textContent.trim(), button, true);
-    let processed = 0;
-    for (const [id, domain] of pending) {
-      const { result, message } = await runOne(id);
-      outcomes[result]++;
-      addRow(id, domain, message);
-      update(++processed);
-    }
-    const labels = [
-      ['{count} eingereiht', outcomes.queued],
-      ['{count} bereits in der Warteschlange', outcomes.present],
-      ['{count} nicht verfügbar', outcomes.unavailable],
-      ['{count} mit unbekanntem Ergebnis', outcomes.unknown],
-    ];
-    summary.textContent = labels.filter(([, value]) => value > 0)
-      .map(([label, value]) => t(label, { count: number(value) })).join(' · ');
-    active = false;
-    close.disabled = false;
-    close.focus({ preventScroll: true });
   }
 
   bulk.addEventListener('click', event => {
@@ -194,11 +211,17 @@
       changed();
       (rows.find(row => row.hasAttribute('data-inventory-cursor')) || rows[0] || root.querySelector('[name="q"]'))?.focus();
     } else if (action === 'view') {
-      show(t('Ausgewählte Fälle'), button, false);
+      show(t('Ausgewählte Fälle'), button);
       for (const [id, domain] of selection) addRow(id, domain);
+    } else if (action === 'defer') {
+      reason.value = 'other';
+      show(t('Zurückstellen'), button, true);
     } else {
       void run(button);
     }
+  });
+  confirm.addEventListener('click', () => {
+    if (!active) void run('defer', opener);
   });
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => {

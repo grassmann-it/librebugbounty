@@ -585,7 +585,7 @@ Inventory searches domains, titles, and URLs. Filters for manual assessment,
 latest technical observation, contact, and archive scope apply together. The
 Export link carries the applied inventory filters into the export page.
 
-The initial page size comes from Settings: 10, 25, 50, or 100 cases, with 10 as
+The initial page size comes from Settings: 10, 25, 50, or 100 cases, with 25 as
 the factory default. A page-size choice on Inventory or in its URL takes
 precedence and is retained while paging or clearing filters. **All** remains
 available on Inventory itself; it cannot be saved as a global default. Export
@@ -622,6 +622,57 @@ Contact and sent timestamps are currently separate records. A sent marker does
 not imply a contact marker, and only Contacted appears in the dashboard's
 contact series. Older status and review markers remain visible as historical
 information; they are not presented as newly recorded manual assessments.
+
+### Inventory batch actions
+
+Select cases across Inventory pages to defer them with a reason,
+reclassify stored Cribrum observations locally, or download
+a state JSON export of the selection. The result dialog shows the outcome for
+each selected case. The batch limit is configurable under **Settings → Inventory**.
+
+Send a same-origin `POST /findings/batch` with the session CSRF field `_token`
+from `$csrfField('findings_batch')`, the `action` name, and a nonempty `ids`
+array of finding UUID strings. Use JSON for selections near 1,000 IDs. Form
+submissions with repeated `ids[]` fields also work within PHP's form input limit.
+The installation setting `inventory.batch_limit` defaults to 200 and accepts
+1–1,000. The existing `POST /settings` form accepts it as `inventory_batch_limit`.
+
+HTTP 200 returns a result in submission order for each supplied ID. Repeated
+UUIDs count toward the limit and only the first occurrence is processed.
+Use `reason` for client logic and `message` for localized display.
+
+```json
+{
+  "action": "defer",
+  "limit": 200,
+  "results": [
+    {
+      "id": "576111da-c1a3-4f8d-9140-dd794e90886e",
+      "status": "applied",
+      "reason": "deferred",
+      "message": "Deferred until manually resumed."
+    }
+  ]
+}
+```
+
+| Action | Per-ID outcomes |
+| --- | --- |
+| `cribrum_reclassify` | `reclassified` for a stored observation that was evaluated, including a replay with the same classification, or `no_observation` when there is no usable capture for the current PoC. |
+| `defer` | `deferred` until manual resumption. Optional `reason` is one of `unreachable`, `protection`, `poc_unreproducible`, `evidence`, or `other` (default). The deferral and its revisioned entry in `finding_review_batch_deferral` commit together. |
+| `export` | `exported` for each selected case that exists. Download the response's `export` object as JSON. It uses the existing state export v1, covers selected archived cases too, and omits private notes. `filters.ids` lists the exported IDs. |
+| `screenshot`, `recheck_due` | `action_unavailable` for existing cases. Both controls are disabled in the batch UI. |
+
+Other per-ID reasons are `invalid_id`, `duplicate_id`, `not_found`, and, for
+mutations, `archived`, `already_deferred`, `review_protected`, `checks_blocked`,
+or `operation_failed`. Successful results use `status: "applied"`, ineligible
+items use `"skipped"`, and per-case processing errors use `"failed"`. Each
+mutation commits independently.
+
+Top-level errors have the shape `{"error":{"reason":"…","message":"…"}}`.
+HTTP 400 reports `invalid_request`, HTTP 403 reports `csrf`, and HTTP 422
+reports `limit_exceeded` with the effective `limit` at the top level. These
+responses apply to the entire request and no case is changed.
 
 ### Saved and recent Inventory views
 

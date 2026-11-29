@@ -102,6 +102,14 @@ ob_start();
               </select>
               <p class="studio-settings-field-hint" id="settings-inventory-page-size-hint"><?= $escape($t('Startwert für den Bestand: Standard 25, mindestens 10, höchstens 100. Alle Fälle kannst du im Bestand direkt wählen.')) ?></p>
               <?php if (isset($errors['inventory_page_size'])): ?><p class="studio-settings-field-error" id="settings-inventory-page-size-error"><?= $escape($errors['inventory_page_size']) ?></p><?php endif; ?>
+              <label for="settings-inventory-batch-limit"><?= $escape($t('Fälle pro Sammelaktion')) ?></label>
+              <input id="settings-inventory-batch-limit" name="inventory_batch_limit" value="<?= $escape($inventoryBatchLimit) ?>" inputmode="numeric" pattern="[0-9]+" aria-describedby="settings-inventory-batch-limit-hint<?= isset($errors['inventory_batch_limit']) ? ' settings-inventory-batch-limit-error' : '' ?>"<?= isset($errors['inventory_batch_limit']) ? ' aria-invalid="true"' : '' ?>>
+              <p class="studio-settings-field-hint" id="settings-inventory-batch-limit-hint"><?= $escape($t('Standard sind {default} Fälle. Zulässig sind {min} bis {max}.', [
+                  'default' => \App\Service\SettingsService::DEFAULTS['inventory.batch_limit'],
+                  'min' => \App\Service\SettingsService::INVENTORY_BATCH_MIN,
+                  'max' => \App\Service\SettingsService::INVENTORY_BATCH_MAX,
+              ])) ?></p>
+              <?php if (isset($errors['inventory_batch_limit'])): ?><p class="studio-settings-field-error" id="settings-inventory-batch-limit-error"><?= $escape($errors['inventory_batch_limit']) ?></p><?php endif; ?>
               </fieldset>
 
               <fieldset class="studio-settings-group">

@@ -45,6 +45,7 @@ final class SettingsController
             reviewDecisionDelay: (string) $this->settings->getReviewDecisionDelaySeconds(),
             reviewPreloadCount: (string) $this->settings->getReviewPreloadCount(),
             inventoryPageSize: $this->settings->getInventoryPageSize(),
+            inventoryBatchLimit: (string) $this->settings->getInventoryBatchLimit(),
             exportProfile: $this->settings->getExportProfile(),
             exportScreenshotMode: $this->settings->getExportScreenshotMode(),
             recheckIntervalDays: (string) $this->settings->getRecheckIntervalDays(),
@@ -75,6 +76,7 @@ final class SettingsController
             'review_decision_delay_seconds' => (string) $this->settings->getReviewDecisionDelaySeconds(),
             'review_preload_count' => (string) $this->settings->getReviewPreloadCount(),
             'inventory_page_size' => $this->settings->getInventoryPageSize(),
+            'inventory_batch_limit' => (string) $this->settings->getInventoryBatchLimit(),
             'export_profile' => $this->settings->getExportProfile(),
             'export_screenshot_mode' => $this->settings->getExportScreenshotMode(),
             'recheck_interval_days' => (string) $this->settings->getRecheckIntervalDays(),
@@ -100,6 +102,7 @@ final class SettingsController
         $reviewDecisionDelay = $optional['review_decision_delay_seconds'];
         $reviewPreloadCount = $optional['review_preload_count'];
         $inventoryPageSize = $optional['inventory_page_size'];
+        $inventoryBatchLimit = $optional['inventory_batch_limit'];
         $exportProfile = $optional['export_profile'];
         $exportScreenshotMode = $optional['export_screenshot_mode'];
         $recheckIntervalDays = $optional['recheck_interval_days'];
@@ -157,6 +160,12 @@ final class SettingsController
         if (!in_array($inventoryPageSize, SettingsService::INVENTORY_PAGE_SIZES, true)) {
             $errors['inventory_page_size'] = $this->i18n->trans('Wähle 10, 25, 50 oder 100 Fälle pro Seite.');
         }
+        if (!SettingsService::isInventoryBatchLimit($inventoryBatchLimit)) {
+            $errors['inventory_batch_limit'] = $this->i18n->trans('Die Sammelgrenze muss eine ganze Zahl zwischen {min} und {max} sein.', [
+                'min' => SettingsService::INVENTORY_BATCH_MIN,
+                'max' => SettingsService::INVENTORY_BATCH_MAX,
+            ]);
+        }
         if (!in_array($exportProfile, ['urls', 'state', 'report'], true)) {
             $errors['export_profile'] = $this->i18n->trans('Wähle eine verfügbare Exportvorlage.');
         }
@@ -174,7 +183,26 @@ final class SettingsController
         }
 
         if ($errors !== []) {
-            return $this->render($request, $defaultPayload, $reviewTimeout, $reviewDecisionDelay, $reviewPreloadCount, $inventoryPageSize, $exportProfile, $exportScreenshotMode, $recheckIntervalDays, $recheckErrorBackoffDays, $recheckFixedReviewDays, $errors, null, Response::HTTP_UNPROCESSABLE_ENTITY, $shortcutBindings, $pasteSubmitEnabled, $paletteLimits);
+            return $this->render(
+                request: $request,
+                defaultPayload: $defaultPayload,
+                reviewTimeout: $reviewTimeout,
+                reviewDecisionDelay: $reviewDecisionDelay,
+                reviewPreloadCount: $reviewPreloadCount,
+                inventoryPageSize: $inventoryPageSize,
+                inventoryBatchLimit: $inventoryBatchLimit,
+                exportProfile: $exportProfile,
+                exportScreenshotMode: $exportScreenshotMode,
+                recheckIntervalDays: $recheckIntervalDays,
+                recheckErrorBackoffDays: $recheckErrorBackoffDays,
+                recheckFixedReviewDays: $recheckFixedReviewDays,
+                errors: $errors,
+                message: null,
+                status: Response::HTTP_UNPROCESSABLE_ENTITY,
+                shortcutBindings: $shortcutBindings,
+                pasteSubmitEnabled: $pasteSubmitEnabled,
+                paletteLimits: $paletteLimits,
+            );
         }
 
         $previousIntervalDays = $this->settings->getRecheckIntervalDays();
@@ -192,6 +220,7 @@ final class SettingsController
             'review_decision_delay_seconds' => 'review.decision_delay_seconds',
             'review_preload_count' => 'review.preload_count',
             'inventory_page_size' => 'inventory.page_size',
+            'inventory_batch_limit' => 'inventory.batch_limit',
             'export_profile' => 'export.default_profile',
             'export_screenshot_mode' => 'export.screenshot_mode',
             'recheck_interval_days' => 'recheck.interval_days',
@@ -289,6 +318,7 @@ final class SettingsController
         string $reviewDecisionDelay,
         string $reviewPreloadCount,
         string $inventoryPageSize,
+        string $inventoryBatchLimit,
         string $exportProfile,
         string $exportScreenshotMode,
         string $recheckIntervalDays,

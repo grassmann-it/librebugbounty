@@ -99,41 +99,38 @@ final class ShortcutSettings
             throw new \InvalidArgumentException('Ungültige Tastenkürzel.');
         }
         $provided = [];
+        $providedScopes = [];
         foreach ($values as $action => $value) {
             if (!is_string($value)) throw new \InvalidArgumentException('Ungültige Tastenkürzel.');
             $provided[$action] = self::normalize($value);
+            $providedScopes[$provided[$action]][strstr($action, '.', true)] = true;
         }
-        $bindings = [];
-        foreach (self::DEFAULTS as $action => $default) {
+        $bindings = self::DEFAULTS;
+        $used = [];
+        foreach ($bindings as $action => $default) {
+            $scope = strstr($action, '.', true);
             $value = $provided[$action] ?? $default;
             // A newly introduced default yields to a saved binding in the same scope.
             if (!array_key_exists($action, $provided) && in_array($action, self::ADDED_DEFAULTS, true)
-                && self::conflicts($action, $default, $provided)) {
+                && self::overlaps($scope, $providedScopes[$default] ?? [])) {
                 $value = '';
             }
-            if ($value !== '' && str_starts_with($action, 'nav.') && !preg_match('/(?:Ctrl|Alt|Meta)\+/', $value)) {
+            if ($value !== '' && $scope === 'nav' && !preg_match('/(?:Ctrl|Alt|Meta)\+/', $value)) {
                 throw new \InvalidArgumentException('Seitenwechsel benötigen eine Tastenkombination mit Ctrl, Alt oder Meta.');
             }
-            if ($value !== '' && self::conflicts($action, $value, $bindings)) {
+            if ($value !== '' && self::overlaps($scope, $used[$value] ?? [])) {
                 throw new \InvalidArgumentException('Jedes Tastenkürzel darf nur einmal vergeben werden.');
             }
+            if ($value !== '') $used[$value][$scope] = true;
             $bindings[$action] = $value;
         }
         return $bindings;
     }
 
-    /** @param array<string, string> $bindings */
-    private static function conflicts(string $action, string $binding, array $bindings): bool
+    /** Navigation shortcuts are active on both Review and Inventory. */
+    private static function overlaps(string $scope, array $assignedScopes): bool
     {
-        $scope = strstr($action, '.', true);
-        foreach (array_keys($bindings, $binding, true) as $otherAction) {
-            $otherScope = strstr($otherAction, '.', true);
-            if ($scope === $otherScope || $scope === 'nav' || $otherScope === 'nav') {
-                return true;
-            }
-        }
-
-        return false;
+        return isset($assignedScopes[$scope]) || isset($assignedScopes['nav']) || ($scope === 'nav' && $assignedScopes !== []);
     }
 
     public static function normalize(string $value): string
