@@ -10,7 +10,7 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class ComponentCatalogController
 {
-    #[Route('/dev/components', name: 'studio_component_catalog', methods: ['GET'], env: 'dev')]
+    #[Route('/dev/components', name: 'studio_component_catalog', methods: ['GET'], env: ['dev', 'demo'])]
     public function show(Request $request, UiTranslator $i18n): Response
     {
         $locale = $i18n->locale();

@@ -39,3 +39,9 @@ Auf Basis `5cd851b` zeigten die isolierten Fixtures folgende bereits vorhandene 
 | `studio-case-layout.cjs` | Die Fallseite überschritt die erwartete vertikale Startposition des Bilds. Die separate Prüfung der Review-Ansicht besteht. |
 
 Die ersten fünf Prüfungen bestehen mit Review v2. Die Fallseiten-Abweichung ist auch mit Review v2 reproduzierbar.
+
+## Instrument-Komponentenkatalog
+
+`/dev/components` zeigt die Studio-Komponenten in den Symfony-Umgebungen `dev` und `demo`. Der [Browsercheck](../../tests/browser/component-catalog.cjs) prüft den Katalog und die Produktleiste gegen einen lokalen Demo-Server mit synthetischen Daten. Die [Referenzbilder](../../tests/browser/component-catalog.baselines) zeigen den Katalog in Hell und Dunkel bei 1440 und 390 Pixeln.
+
+Der [Token-Lint](../../tests/StudioTokenLintTest.php) prüft die Studio-Stylesheets. Entferne beim Umstellen bestehender CSS-Deklarationen die zugehörigen Einträge aus den [Ausnahmen](../../tests/studio-token-exceptions.json).
