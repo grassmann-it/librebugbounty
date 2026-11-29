@@ -70,7 +70,7 @@ final class ShortcutSettings
 
     private const ADDED_DEFAULTS = [
         'review.menu', 'review.details', 'review.controls', 'review.copy',
-        'nav.intake', 'nav.review', 'nav.ai', 'nav.status',
+        'nav.intake', 'nav.review', 'nav.status',
         'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.range', 'inventory.poc', 'inventory.copy',
         'inventory.menu', 'inventory.search',
     ];

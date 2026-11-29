@@ -53,9 +53,6 @@ final class StudioUtilityTest extends DatabaseTestCase
         }
         self::assertSame(0, $client->getRequestsCount());
         $settings = $this->request('/settings')->getContent();
-        $settingsLinks = $this->xpath($settings);
-        // UI8 (N4): settings only link to Models & routes from their section list.
-        self::assertSame(1, $settingsLinks->query('//main//nav//a[@href="/ai/models"]')->length);
         self::assertStringContainsString('settings-cribrum-title', $settings);
         self::assertStringContainsString('data-cribrum-pack="core"', $settings);
         self::assertStringContainsString('app:cribrum:reclassify', $settings);

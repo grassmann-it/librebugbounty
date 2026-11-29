@@ -246,9 +246,9 @@ async function verifyPalette(page, { invoker, trigger, dialog, input }, detailId
   assert.equal(diagnostics.status(), 200);
   await trigger.click();
   await dialog.waitFor({ state: 'visible' });
-  await Promise.all([waitForSearch(page, 'models routes'), input.fill('models routes')]);
-  assert.match(await dialog.getByRole('option', { selected: true }).textContent(), /Models & routes/);
-  await Promise.all([page.waitForURL(url => url.pathname === '/ai/models'), input.press('Enter')]);
+  await Promise.all([waitForSearch(page, 'system status'), input.fill('system status')]);
+  assert.match(await dialog.getByRole('option', { selected: true }).textContent(), /System status/);
+  await Promise.all([page.waitForURL(url => url.pathname === '/status'), input.press('Enter')]);
 }
 
 async function verifyPaletteWithoutJavascript(browser, base) {

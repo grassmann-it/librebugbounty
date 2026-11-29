@@ -53,7 +53,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame('latest', $xpath->evaluate('string(//select[@name="export_screenshot_mode"]/option[@selected]/@value)'));
             self::assertSame(0, $xpath->query('//select[@name="inventory_page_size"]/option[@value="all"]')->length);
             self::assertSame(5, $xpath->query('//form[@id="settings-preferences"]/section/h2')->length);
-            self::assertSame(9, $xpath->query('//*[@data-settings-index]//a')->length);
+            self::assertSame(7, $xpath->query('//*[@data-settings-index]//a')->length);
             self::assertSame(SettingsService::DEFAULTS['recheck.interval_days'], $xpath->evaluate('string(//input[@name="recheck_interval_days"]/@value)'));
             self::assertSame(SettingsService::DEFAULTS['recheck.error_backoff_days'], $xpath->evaluate('string(//input[@name="recheck_error_backoff_days"]/@value)'));
             self::assertSame('14', $xpath->evaluate('string(//input[@name="recheck_fixed_review_days"]/@value)'));

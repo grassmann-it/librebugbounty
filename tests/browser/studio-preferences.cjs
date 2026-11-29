@@ -84,14 +84,14 @@ async function main() {
     assert.equal(await select(page, 'inventory_page_size').inputValue(), '25');
     assert.equal(await select(page, 'export_profile').inputValue(), 'report');
     assert.equal(await select(page, 'export_screenshot_mode').inputValue(), 'latest');
-    assert.equal(await page.locator('.studio-settings-form .setting-row [data-saved-value]').count(), 16);
+    assert.equal(await page.locator('.studio-settings-form .setting-row [data-saved-value]').count(), 15);
     assert.deepEqual(await page.locator('[data-settings-index] a').evaluateAll(links => links.map(link => link.getAttribute('href'))), [
       '#settings-general', '#settings-review', '#settings-inventory', '#settings-export', '#restrictions',
-      '#settings-shortcuts', '/settings/ai', '/ai/models', '#settings-setup',
+      '#settings-shortcuts', '#settings-setup',
     ]);
     await page.locator('[data-settings-index] a[href="#settings-setup"]').click();
-    assert.equal(await page.locator('[data-setup-step]').count(), 8);
-    assert.equal(await page.locator('[data-setup-step=cribrum] a').getAttribute('href'), '/ai/models#role-cribrum');
+    assert.equal(await page.locator('[data-setup-step]').count(), 2);
+    assert.equal(await page.locator('[data-setup-step=worker] a').getAttribute('href'), '/status#health');
     assert.equal(await page.locator('[data-setup-step=backup] a').getAttribute('href'), '/docs/backup');
     const marker = page.locator('[name="default_payload"]');
     const savedMarker = await marker.inputValue();
@@ -99,7 +99,7 @@ async function main() {
     const saveBar = page.locator('.studio-settings-savebar');
     assert.equal(await saveBar.locator('[data-settings-state]').innerText(), 'Ungespeicherte Änderungen');
     const leaving = page.waitForEvent('dialog');
-    const linkClick = page.locator('[data-settings-index] a[href="/ai/models"]').click();
+    const linkClick = page.locator('[data-setup-step=backup] a').click();
     const guard = await leaving;
     assert.equal(guard.type(), 'beforeunload');
     await guard.dismiss();

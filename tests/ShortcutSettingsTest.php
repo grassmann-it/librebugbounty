@@ -76,7 +76,7 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         yield 'previous case collision' => [['review.confirmed' => 'ArrowDown']];
         yield 'explicit display collision' => [['review.fixed' => 'M', 'review.menu' => 'M']];
         yield 'duplicate display keys' => [['review.menu' => 'I', 'review.details' => 'I']];
-        yield 'duplicate inventory keys' => [['inventory.board' => 'C', 'inventory.copy' => 'C']];
+        yield 'duplicate inventory keys' => [['inventory.poc' => 'C', 'inventory.copy' => 'C']];
         yield 'context collision' => [['review.fixed' => 'Alt+Shift+B', 'nav.inventory' => 'Alt+Shift+B']];
         yield 'inventory collision' => [['inventory.next' => 'X', 'inventory.select' => 'X']];
         yield 'inventory and navigation collision' => [['inventory.menu' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
@@ -186,7 +186,6 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         $bindings = self::getContainer()->get(ShortcutSettings::class)->bindings();
         self::assertSame($custom, array_intersect_key($bindings, $custom));
         self::assertSame('ArrowLeft', $bindings['review.fixed']);
-        self::assertSame('B', $bindings['inventory.board']);
         self::assertSame($bindings, ShortcutSettings::validate($bindings));
     }
 
