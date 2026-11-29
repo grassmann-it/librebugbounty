@@ -1,4 +1,4 @@
-/* Run with tests/Support/studio_browser_router.php and its isolated SQLite fixture. */
+/* Run against the disposable app:demo:seed database via scripts/demo-router.php. */
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -7,126 +7,165 @@ const { chromium } = require('../../playwright-worker/node_modules/playwright');
 
 const base = new URL(process.env.STUDIO_BROWSER_BASE);
 const output = process.env.STUDIO_BROWSER_OUTPUT;
-assert.ok(['web', '127.0.0.1', 'localhost'].includes(base.hostname));
+assert.equal(base.hostname, '127.0.0.1');
 assert.ok(output);
 
 (async () => {
+  const fixture = await fetch(new URL('/__demo/fixtures', base));
+  assert.equal(fixture.headers.get('x-librebugbounty-demo'), 'synthetic');
+  const { reviewId } = await fixture.json();
   await fs.mkdir(output, { recursive: true });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   try {
-    for (const width of [1440, 390]) {
-      const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width === 390 });
+    for (const scenario of [
+      { width: 1440, colorScheme: 'dark', locale: 'de' },
+      { width: 390, colorScheme: 'light', locale: 'en' },
+      { width: 390, colorScheme: 'dark', locale: 'de' },
+    ]) {
+      const { width, colorScheme, locale } = scenario;
+      const mobile = width === 390;
+      const height = 844;
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile, colorScheme });
       const errors = [];
-      await context.route('**/*', async route => {
-        if (new URL(route.request().url()).origin !== base.origin) {
-          errors.push('Unexpected origin: ' + route.request().url());
-          await route.abort();
-          return;
-        }
-        await route.continue();
+      await context.addCookies([{ name: 'lbb_locale', value: locale, url: base.origin }]);
+      await context.route('**/*', route => {
+        if (new URL(route.request().url()).origin === base.origin) return route.continue();
+        errors.push('Unexpected origin: ' + route.request().url());
+        return route.abort();
       });
-      const seed = await context.request.post(new URL('/__studio_acceptance_health', base).href, {
-        form: { scenario: 'gateway-down' },
-      });
-      assert.equal(seed.status(), 200);
       const page = await context.newPage();
       page.on('pageerror', error => errors.push(error.message));
+      const open = async path => {
+        const response = await page.goto(new URL(path, base).href);
+        assert.equal(response.status(), 200, path);
+        assert.equal(response.headers()['x-librebugbounty-demo'], 'synthetic');
+      };
       const bar = page.locator('.lbb-product-bar');
-      const group = bar.locator('nav');
-      const tabs = page.locator('[data-workspace-tabs]');
-      const open = async path => assert.equal((await page.goto(new URL(path, base).href)).status(), 200, path);
-      const active = async (action, section) => {
-        assert.equal(await group.locator('[aria-current]').getAttribute('data-shortcut-action'), action);
-        assert.equal(await tabs.locator('[aria-current]').getAttribute('href'), section);
-      };
-      const checkBar = async () => {
-        await page.waitForLoadState();
-        const bounds = await bar.boundingBox();
-        assert.equal(bounds.y + bounds.height, 844, page.url());
-        assert.ok(bounds.height <= 48, 'Product bar fits in 48 pixels');
-        assert.equal(bounds.width, width);
-        assert.equal(await bar.evaluate(node => node.scrollWidth), width);
-        const links = await group.locator('a').evaluateAll(nodes => nodes.map(node => {
-          const { top, bottom, left, right } = node.getBoundingClientRect();
-          return { top, bottom, left, right };
-        }));
-        assert.equal(links.length, 3);
-        for (const link of links) {
-          assert.equal(link.top, links[0].top);
-          assert.equal(link.bottom, links[0].bottom);
-          assert.ok(link.left >= 0 && link.right <= width);
-        }
+      const desktop = bar.locator('.studio-workspace-nav');
+      const picker = bar.locator('[data-workspace-picker]');
+      const productNav = mobile ? picker.locator('nav') : desktop;
+      const chooseWorkspace = async path => {
+        if (mobile) await picker.locator('summary').click();
+        await productNav.locator('a[href="' + path + '"]').click();
+        await page.waitForURL(new URL(path, base).href);
       };
 
-      await open('/');
-      await active('nav.intake', '/');
-      assert.deepEqual((await group.locator('a').allTextContents()).map(text => text.trim().split(/\s+/)[0]),
-        ['Erfassen', 'Prüfen', 'Status']);
-      await checkBar();
-      await page.locator('#studio-url').blur();
-      await page.keyboard.press('Alt+Shift+Digit2');
-      await page.waitForURL(url => url.pathname === '/review');
-      await page.locator('[data-review-enhanced]').waitFor();
-      assert.equal(await group.locator('[aria-current]').getAttribute('data-shortcut-action'), 'nav.review');
-      await checkBar();
-      await page.locator('[data-review-density-toggle]').click();
-      assert.equal(await group.isVisible(), false);
-      assert.equal(await tabs.isVisible(), false);
-      await page.keyboard.press('f');
-      await checkBar();
-      await tabs.locator('a[href="/findings?view=workbasket"]').click();
-      assert.equal(new URL(page.url()).searchParams.get('view'), 'workbasket');
-      assert.match(await tabs.locator('[aria-current]').getAttribute('href'), /view=workbasket/);
-      const exportLink = page.locator('a[data-shortcut-action="nav.export"]');
-      assert.match(await exportLink.getAttribute('href'), /^\/export\?.*view=workbasket/);
-      assert.equal(await group.locator('a[href^="/export"]').count(), 0);
-      await checkBar();
-
-      await group.getByRole('link', { name: /^Status/ }).click();
-      await active('nav.status', '/status');
-      const warning = bar.locator('[data-utility-warning-dot]');
-      assert.equal(await warning.isVisible(), true);
-      await tabs.getByRole('link', { name: 'Statistik', exact: true }).click();
-      await active('nav.status', '/statistics');
-      await checkBar();
-      assert.equal(await warning.isVisible(), true, 'Last warning follows the product bar between pages');
-      const status = bar.locator('[data-utility-open=status]');
-      await status.focus();
-      await page.keyboard.press('Enter');
-      await page.locator('dialog [data-utility-content=status]').waitFor();
-      await page.keyboard.press('Escape');
-      assert.equal(await status.evaluate(node => node === document.activeElement), true);
-      await checkBar();
-      assert.equal(await page.locator('html').evaluate(node => node.scrollWidth), width);
-      await page.screenshot({ path: `${output}/product-navigation-${width}.png` });
-      if (width === 390) {
-        const scrollTop = await page.locator('main').evaluate(main => {
-          main.scrollTop = main.scrollHeight;
-          return main.scrollTop;
-        });
-        assert.ok(scrollTop > 0);
-        await checkBar();
+      await open('/settings');
+      const binding = page.locator('[name="shortcut_bindings[nav.review]"]');
+      if (await binding.inputValue() !== 'Ctrl+Shift+L') {
+        await page.locator('.studio-shortcut-editor summary').click();
+        await binding.fill('Ctrl+Shift+L');
+        await Promise.all([
+          page.waitForNavigation(),
+          page.locator('.studio-settings-form button[type="submit"]').click(),
+        ]);
       }
 
-      await page.locator('[data-language=en]').click();
-      await page.waitForURL(url => url.pathname === '/statistics');
-      await page.locator('html[lang="en"]').waitFor();
-      assert.match(await group.innerText(), /Add.*Review.*Status/s);
+      await open('/');
+      assert.equal(await page.locator('html').getAttribute('lang'), locale);
+      assert.equal(await desktop.isVisible(), !mobile);
+      assert.equal(await picker.isVisible(), mobile);
+      const intakeLink = page.locator(mobile ? '.lbb-product-intake' : '.lbb-header-intake');
+      assert.equal(await intakeLink.isVisible(), true);
+      assert.equal(await page.locator(mobile ? '.lbb-header-intake' : '.lbb-product-intake').isVisible(), false);
+      assert.equal(await intakeLink.getAttribute('href'), '/#studio-url');
+      assert.notEqual((await intakeLink.innerText()).trim(), await page.locator('[data-intake-submit-label]').innerText());
+
+      const bounds = await bar.boundingBox();
+      assert.equal(bounds.y + bounds.height, height);
+      assert.equal(bounds.height, 60);
+      assert.equal(await bar.evaluate(node => node.scrollWidth), width);
+      const targets = await productNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')));
+      assert.deepEqual(targets, ['/review', '/inbox', '/findings', '/statistics']);
+      const count = await productNav.locator('[data-footer-count="review"]').getAttribute('data-studio-review-ready-count');
+      assert.ok(Number(count) > 0);
+      if (!mobile) {
+        const aboveLabel = await productNav.locator('a').evaluateAll(links => links.every(link => {
+          const icon = link.querySelector('svg').getBoundingClientRect();
+          const label = link.querySelector('.lbb-product-label').getBoundingClientRect();
+          return icon.bottom <= label.top;
+        }));
+        assert.equal(aboveLabel, true);
+      }
+
+      await chooseWorkspace('/inbox');
+      assert.equal(await productNav.locator('a[href="/inbox"]').getAttribute('aria-current'), 'true');
+      assert.deepEqual(await page.locator('[data-inbox-count]').allTextContents(), ['1', '1', '1', '1']);
+      assert.equal(await page.locator('[data-inbox-row]').count(), 4);
+      assert.equal(await page.locator('.work-inbox-main').evaluate(node => node.scrollWidth === node.clientWidth), true);
+      await page.screenshot({ path: output + '/inbox-' + colorScheme + '-' + width + '.png' });
+      await page.locator('main').focus();
+      await page.keyboard.press('Alt+Shift+Digit1');
+      await page.waitForURL(new URL('/#studio-url', base).href);
+      assert.equal(await page.locator('#studio-url').evaluate(field => field === document.activeElement), true);
+
+      await open('/review?after=' + reviewId);
+      const localized = (locale === 'de' ? 'Strg' : 'Ctrl') + '+Shift+L';
+      const reviewLink = productNav.locator('[data-shortcut-action="nav.review"]');
+      assert.ok((await reviewLink.getAttribute('title')).endsWith(localized));
+      assert.equal(await reviewLink.getAttribute('aria-keyshortcuts'), 'Control+Shift+L');
+      const reviewBadge = page.locator('[data-workspace-tabs] [data-shortcut-hint="nav.review"]');
+      assert.equal(await reviewBadge.textContent(), localized);
+      assert.equal(await reviewLink.locator('[data-footer-count="review"]').getAttribute('data-studio-review-ready-count'), count);
+      await page.locator('[data-shortcut-help]').click();
+      assert.equal(await page.locator('[data-shortcut-dialog] [data-shortcut-hint="nav.review"]').textContent(), localized);
+      await page.keyboard.press('Escape');
+
+      await page.locator('[data-palette-open]').click();
+      const palette = page.locator('dialog[data-palette]');
+      const options = palette.locator('[role="option"]');
+      assert.equal(await options.nth(0).getAttribute('data-href'), '/review');
+      assert.equal(await options.nth(1).getAttribute('data-href'), '/findings?review=open');
+      assert.equal(await palette.locator('[role="option"][data-href="/status"]').count(), 1);
+      const reviewTargets = await options.evaluateAll(rows => rows.map(row => row.dataset.href).filter(href => href.startsWith('/review')));
+      assert.ok(reviewTargets.includes('/review'));
+      assert.ok(reviewTargets.some(href => href.includes('after=')));
+      const query = palette.locator('[role="combobox"]');
+      for (const alias of locale === 'de' ? ['Dienste', 'Systemstatus'] : ['Services', 'System status']) {
+        await query.fill(alias);
+        assert.equal(await palette.locator('[role="option"][data-href="/status"]').count(), 1);
+      }
+      await page.keyboard.press('Escape');
+
+      if (mobile) {
+        const shot = page.locator('[data-review-shot]:not([hidden])');
+        const image = shot.locator('[data-review-image-link]');
+        const caption = shot.locator('[data-review-image-caption]');
+        const [imageBounds, captionBounds] = await Promise.all([image.boundingBox(), caption.boundingBox()]);
+        assert.ok(imageBounds.y + imageBounds.height <= captionBounds.y);
+        await caption.locator('summary').click();
+        assert.equal(await caption.locator('.review-image-metadata > span').count(), 2);
+        assert.equal(await caption.locator('a[target="_blank"]').isVisible(), true);
+        assert.equal(await page.locator('[data-review-poc-open]').count(), 1);
+        await page.screenshot({ path: output + '/review-' + colorScheme + '-' + width + '.png' });
+        const zoom = page.locator('[data-review-zoom-value]');
+        const originalZoom = await zoom.textContent();
+        await page.locator('[data-review-zoom="in"]').click();
+        assert.notEqual(await zoom.textContent(), originalZoom);
+      }
+
+      await chooseWorkspace('/statistics');
+      assert.equal(await productNav.locator('a[href="/statistics"]').getAttribute('aria-current'), 'true');
+      assert.equal(await page.locator('html').evaluate(node => node.scrollWidth), width);
+      const status = page.locator('[data-utility-open="status"]').first();
+      await status.focus();
+      await page.keyboard.press('Enter');
+      await page.locator('dialog [data-utility-content="status"]').waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await status.evaluate(node => node === document.activeElement), true);
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(`PASS product bar, addressable tabs, keyboard, status snapshot and language return at ${width}px`);
+      console.log('PASS Studio navigation, inbox and shortcuts at ' + width + ' px in ' + colorScheme + ' (' + locale + ')');
     }
 
-    const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
-    await context.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
-    const page = await context.newPage();
+    const native = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+    await native.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
+    const page = await native.newPage();
     await page.goto(base.href);
-    await page.locator('[data-utility-open=status]').click();
-    await page.waitForLoadState();
-    assert.equal(new URL(page.url()).pathname, '/status');
-    assert.equal(await page.locator('[data-utility-warning-dot]').isVisible(), true);
-    await context.close();
-    console.log('PASS status warning and GET fallback without JavaScript');
+    await page.locator('[data-utility-open="status"]').click();
+    await page.waitForURL(new URL('/status', base).href);
+    await native.close();
+    console.log('PASS Studio status GET fallback without JavaScript');
   } finally {
     await browser.close();
   }
