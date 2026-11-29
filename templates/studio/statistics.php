@@ -7,7 +7,7 @@ $filters = $view['filters'];
 $series = $view['series'];
 $history = $view['history'] ?? null;
 $contactHistoryUrl = '/findings?'.http_build_query(['scope' => 'all', 'event' => 'contacted'] + ($filters['tld'] === '' ? [] : ['tld' => $filters['tld']]), '', '&', PHP_QUERY_RFC3986);
-$metrics = ['reported' => 'Gemeldet', 'contacted' => 'Kontaktiert', 'confirmed' => 'Bestätigt', 'fixed' => 'Behoben'];
+$metrics = ['reported' => 'Erfasst', 'contacted' => 'Kontaktiert', 'confirmed' => 'Bestätigt', 'fixed' => 'Behoben'];
 $metricColors = ['reported' => '#80adff', 'contacted' => '#bca4ff', 'fixed' => '#77dbb0', 'confirmed' => '#e9bf7e', 'hosts' => '#9fb0c8'];
 $mainMetrics = array_keys($metrics);
 $formatShare = static fn (float $share): string => $share > 0 && $share < 1 ? '< 1%' : $t('{number} %', ['number' => $formatNumber($share)]);
@@ -134,9 +134,9 @@ ob_start();
               <?php endforeach; ?>
             </nav>
             <div class="stat-period-navigation">
-              <?php if ($period['previousUrl'] !== null): ?><a class="stat-icon-button" data-period-previous href="<?= $escape($period['previousUrl']) ?>" aria-label="<?= $escape($t('Vorheriger Zeitraum')) ?>">←</a><?php else: ?><span class="stat-icon-button" aria-disabled="true" aria-label="<?= $escape($t('Kein vorheriger Zeitraum')) ?>">←</span><?php endif; ?>
+              <?php if ($period['previousUrl'] !== null): ?><a class="stat-icon-button lbb-btn lbb-btn--small" data-period-previous href="<?= $escape($period['previousUrl']) ?>" aria-label="<?= $escape($t('Vorheriger Zeitraum')) ?>">←</a><?php else: ?><span class="stat-icon-button" aria-disabled="true" aria-label="<?= $escape($t('Kein vorheriger Zeitraum')) ?>">←</span><?php endif; ?>
               <div class="stat-period-label"><span><?= $escape($t('Aktiver Zeitraum für Aktivität')) ?></span><strong><?= $escape($periodLabel) ?></strong><small><?= $period['ongoing'] ? $escape($t('Laufender Zeitraum · ')) : '' ?>Europe/Berlin</small></div>
-              <?php if ($period['nextUrl'] !== null): ?><a class="stat-icon-button" data-period-next href="<?= $escape($period['nextUrl']) ?>" aria-label="<?= $escape($t('Nächster Zeitraum')) ?>">→</a><?php else: ?><span class="stat-icon-button" aria-disabled="true" aria-label="<?= $escape($t('Kein nächster Zeitraum')) ?>">→</span><?php endif; ?>
+              <?php if ($period['nextUrl'] !== null): ?><a class="stat-icon-button lbb-btn lbb-btn--small" data-period-next href="<?= $escape($period['nextUrl']) ?>" aria-label="<?= $escape($t('Nächster Zeitraum')) ?>">→</a><?php else: ?><span class="stat-icon-button" aria-disabled="true" aria-label="<?= $escape($t('Kein nächster Zeitraum')) ?>">→</span><?php endif; ?>
             </div>
           </div>
           <div class="stat-filter-row">
@@ -195,13 +195,13 @@ ob_start();
               <div class="stat-chart-axis-x stat-shared-axis" aria-hidden="true"><?php if ($series !== []): ?><span><?= $escape($fullRowLabel($series[0])) ?></span><?php if (count($series) > 2): ?><span><?= $escape($fullRowLabel($series[(int) floor((count($series) - 1) / 2)])) ?></span><?php endif; ?><?php if (count($series) > 1): ?><span><?= $escape($fullRowLabel($series[count($series) - 1])) ?></span><?php endif; ?><?php endif; ?></div>
             </div>
           </div>
-          <p id="statistics-chart-summary" class="studio-sr-only"><?= $escape($t('Aktivität im Zeitraum {period}. Gemeldet, Kontaktiert, Bestätigt und Behoben auf einer gemeinsamen Skala von 0 bis {maximum} Fällen. Alle Werte stehen in der aufklappbaren Tabelle.', ['period' => $periodLabel, 'maximum' => $formatNumber($axisMaximum)])) ?></p>
+          <p id="statistics-chart-summary" class="studio-sr-only"><?= $escape($t('Aktivität im Zeitraum {period}. Erfasst, Kontaktiert, Bestätigt und Behoben auf einer gemeinsamen Skala von 0 bis {maximum} Fällen. Alle Werte stehen in der aufklappbaren Tabelle.', ['period' => $periodLabel, 'maximum' => $formatNumber($axisMaximum)])) ?></p>
           <div class="stat-chart-inspection-slot" data-js-only hidden><div class="stat-chart-inspection" data-chart-tooltip hidden aria-live="polite"><strong data-chart-tooltip-date></strong><div class="stat-chart-inspection-values" data-chart-tooltip-values></div></div></div>
           <p class="stat-chart-instructions" data-js-only hidden><?= $escape($t('Tippe ins Diagramm oder bewege den Zeiger. Mit den Pfeiltasten wechselst du zwischen den Werten.')) ?></p>
           <p class="stat-empty-note" data-chart-empty-selection hidden><?= $escape($t('Wähle mindestens eine Reihe für den Verlauf.')) ?></p>
           <?php if ($isEmpty): ?><p class="stat-empty-note"><?= $escape($t('Für diese Auswahl ist noch keine Aktivität aufgezeichnet.')) ?></p><?php endif; ?>
           <?php if ($period['comparisonLabel'] !== null): ?><p class="stat-card-note"><?= $escape($localizeServiceText($period['comparisonLabel'])) ?></p><?php endif; ?>
-          <details class="stat-table-details" data-series-table><summary><?= $escape($t('Alle Diagrammwerte als Tabelle')) ?></summary><div class="stat-table-wrap"><table class="stat-table"><caption class="studio-sr-only"><?= $escape($t('Gemeldete, kontaktierte, bestätigte und behobene Fälle nach Zeitraum')) ?></caption><thead><tr><th scope="col"><?= $escape($t('Zeitraum')) ?></th><?php foreach ($metrics as $metric => $label): ?><th scope="col"><?= $escape($t($label)) ?></th><?php endforeach; ?></tr></thead><tbody><?php foreach ($series as $row): ?><tr><td><?= $escape($fullRowLabel($row)) ?></td><?php foreach ($metrics as $metric => $label): ?><td><a href="<?= $escape($row['urls'][$metric]) ?>" aria-label="<?= $escape($t('{label}: {count} · {period}', ['label' => $t($label), 'count' => $formatNumber($row[$metric]), 'period' => $fullRowLabel($row)])) ?>"><?= $escape($formatNumber($row[$metric])) ?></a></td><?php endforeach; ?></tr><?php endforeach; ?></tbody></table></div></details>
+          <details class="stat-table-details" data-series-table><summary><?= $escape($t('Alle Diagrammwerte als Tabelle')) ?></summary><div class="stat-table-wrap"><table class="stat-table"><caption class="studio-sr-only"><?= $escape($t('Erfasste, kontaktierte, bestätigte und behobene Fälle nach Zeitraum')) ?></caption><thead><tr><th scope="col"><?= $escape($t('Zeitraum')) ?></th><?php foreach ($metrics as $metric => $label): ?><th scope="col"><?= $escape($t($label)) ?></th><?php endforeach; ?></tr></thead><tbody><?php foreach ($series as $row): ?><tr><td><?= $escape($fullRowLabel($row)) ?></td><?php foreach ($metrics as $metric => $label): ?><td><a href="<?= $escape($row['urls'][$metric]) ?>" aria-label="<?= $escape($t('{label}: {count} · {period}', ['label' => $t($label), 'count' => $formatNumber($row[$metric]), 'period' => $fullRowLabel($row)])) ?>"><?= $escape($formatNumber($row[$metric])) ?></a></td><?php endforeach; ?></tr><?php endforeach; ?></tbody></table></div></details>
         </section>
 
         <?php if ($history !== null): ?>
@@ -271,7 +271,7 @@ ob_start();
           </section>
         </div>
 
-        <div class="stat-definitions"><p><?= $escape($t('Gemeldet = neue Fälle im Eingang')) ?> · <?= $escape($t('Kontaktiert = Fälle mit gespeicherter Kontaktmarkierung')) ?> · <?= $escape($t('Behoben = aufgezeichnete manuelle Behebung.')) ?></p><details><summary><?= $escape($t('Zählweise und verfügbare Historie')) ?></summary><ul><li><?= $escape($t('Jeder Fall zählt je Schritt höchstens einmal. Gemeldet zählt den Eingang, Kontaktiert die Kontaktmarkierung und Behoben die erste manuelle Behebung.')) ?></li><li><?= $escape($t('Aktivitäten bleiben im Rückblick erhalten, solange ihre Fälle gespeichert sind; verworfene Fälle und Duplikate gehören zum Rückblick.')) ?></li><li><?= $escape($t('Historische Behebungen ohne bekanntes Datum erscheinen nicht im Verlauf.')) ?></li><?php foreach ($view['notes'] as $note): ?><li><?= $escape($localizeServiceText($note)) ?></li><?php endforeach; ?></ul></details></div>
+        <div class="stat-definitions"><p><?= $escape($t('Erfasst = neue Fälle im Eingang')) ?> · <?= $escape($t('Kontaktiert = Fälle mit gespeicherter Kontaktmarkierung')) ?> · <?= $escape($t('Behoben = erste dokumentierte Behebung, automatisch oder manuell.')) ?></p><details><summary><?= $escape($t('Zählweise und verfügbare Historie')) ?></summary><ul><li><?= $escape($t('Jeder Fall zählt je Schritt höchstens einmal. Erfasst zählt den Eingang, Kontaktiert die Kontaktmarkierung und Behoben die erste dokumentierte Behebung, automatisch oder manuell.')) ?></li><li><?= $escape($t('Aktivitäten bleiben im Rückblick erhalten, solange ihre Fälle gespeichert sind; verworfene Fälle und Duplikate gehören zum Rückblick.')) ?></li><li><?= $escape($t('Historische Behebungen ohne bekanntes Datum erscheinen nicht im Verlauf.')) ?></li><?php foreach ($view['notes'] as $note): ?><li><?= $escape($localizeServiceText($note)) ?></li><?php endforeach; ?></ul></details></div>
       </div>
     </main>
 <?php

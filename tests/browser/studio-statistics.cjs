@@ -221,7 +221,7 @@ async function main() {
     await chart.focus();
     await chart.press('Home');
     assert.match(await page.locator('[data-chart-tooltip-date]').innerText(), /01\.10\.2026/);
-    assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Gemeldet\s+500/);
+    assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Erfasst\s+500/);
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Kontaktiert\s+1/);
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Behoben\s+0/);
     for (const metric of ['reported', 'contacted', 'fixed']) {
@@ -229,7 +229,7 @@ async function main() {
       assert.equal(await point.evaluate((node) => node.hasAttribute('hidden')), false, `${metric}: selected marker remains visible`);
       const expectedY = await chart.evaluate((node, count) => node.viewBox.baseVal.height * (1 - count / Number(node.dataset.chartAxisMax)), spikeBucket[metric]);
       assert.ok(Math.abs(Number(await point.getAttribute('cy')) - expectedY) < 0.01, `${metric}: selected point uses the shared count scale`);
-      const link = page.locator('[data-chart-tooltip-values] a').filter({ hasText: new RegExp({ reported: 'Gemeldet', contacted: 'Kontaktiert', fixed: 'Behoben' }[metric]) });
+      const link = page.locator('[data-chart-tooltip-values] a').filter({ hasText: new RegExp({ reported: 'Erfasst', contacted: 'Kontaktiert', fixed: 'Behoben' }[metric]) });
       assert.equal(await link.count(), 1, `${metric}: inspection supplies a dated event link`);
       assert.equal(await link.getAttribute('href'), spikeBucket.urls[metric]);
     }
@@ -277,7 +277,7 @@ async function main() {
     assert.notEqual(await page.locator('[data-chart-tooltip]').innerText(), firstInspection, 'Pointer position must select different dated values');
     const afterHover = await chartGeometry();
     for (const key of Object.keys(beforeHover)) assert.ok(Math.abs(afterHover[key] - beforeHover[key]) <= 0.5, `Hovering moved the chart ${key}`);
-    assert.match(await page.locator('[data-chart-tooltip]').innerText(), /Gemeldet|Kontaktiert|Behoben/i);
+    assert.match(await page.locator('[data-chart-tooltip]').innerText(), /Erfasst|Kontaktiert|Behoben/i);
     await snapshot('studio-statistics-shared-scale.png');
     mark('One shared scale aligns equal counts; the contact beside a 500-ingest spike remains available through dated tooltips and exact links, and toggles keep paths and chart position stable');
 
@@ -400,7 +400,7 @@ async function main() {
     assert.equal((await payload(fallback)).kpis.reported.count, 7);
     const table = fallback.locator('[data-series-table]');
     await table.evaluate((node) => { if (node instanceof HTMLDetailsElement) node.open = true; });
-    assert.match(await table.innerText(), /Gemeldet/);
+    assert.match(await table.innerText(), /Erfasst/);
     assert.match(await table.innerText(), /Kontaktiert/);
     assert.match(await table.innerText(), /Behoben/);
     assert.doesNotMatch(await table.innerText(), /Versendet/);

@@ -19,13 +19,13 @@
 .stat-segmented [aria-current="page"], .stat-segmented [aria-pressed="true"] { border-color: #435673; background: #2a3a51; color: #dce9ff; box-shadow: 0 1px 3px #0002; }
 .stat-segmented a:hover, .stat-segmented button:hover { color: #eff5ff; background: #263343; }
 .stat-period-navigation { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.stat-period-label { text-align: center; color: #cbd5e4; font-size: 12px; font-variant-numeric: tabular-nums; }
-.stat-period-label > span { display: block; margin-bottom: 3px; color: #91a8c5; font-size: 10px; }
-.stat-period-label > strong { display: block; color: #edf5ff; font-weight: 650; }
-.stat-period-label small { display: block; margin-top: 1px; color: #92a2b8; font-size: 10px; }
-.stat-icon-button { display: inline-grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border: 1px solid #3b4656; border-radius: 6px; background: #1c232d; color: #b7c8df; font-size: 17px; }
-.stat-icon-button[href]:hover { border-color: #6585b2; background: #263348; }
-.stat-icon-button[aria-disabled="true"] { opacity: .35; }
+.stat-period-label { text-align: center; color: var(--c-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.stat-period-label > span { display: block; margin-bottom: 3px; color: var(--c-muted); font-size: 10px; }
+.stat-period-label > strong { display: block; color: var(--c-text); font-weight: 650; }
+.stat-period-label small { display: block; margin-top: 1px; color: var(--c-muted); font-size: 10px; }
+.stat-icon-button { display: inline-grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; }
+.stat-icon-button.lbb-btn { font-size: 17px; }
+.stat-icon-button[aria-disabled="true"] { color: var(--c-muted); opacity: var(--opacity-disabled); }
 .stat-filter-row { display: flex; flex-wrap: wrap; align-items: end; gap: 11px; }
 .stat-filter-row label, .stat-custom label { display: grid; gap: 5px; min-width: 0; color: #a5b3c7; font-size: 10px; }
 .stat-filter-row select, .stat-custom input { min-width: 0; height: 36px; padding: 5px 10px; border: 1px solid var(--c-control); border-radius: 5px; background: #1b222c; color: #dbe6f5; font: inherit; font-size: 11px; }

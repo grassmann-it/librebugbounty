@@ -54,7 +54,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<a class="studio-header-link" href="<?= $escape($returnPath) ?>"><?= $escape($t('Bestand')) ?> <span aria-hidden="true">↗</span></a>
+<?php if ($encodedSelection === null): ?><a class="studio-header-link" href="<?= $escape($returnPath) ?>"><?= $escape($t('Bestand')) ?></a><?php endif; ?>
 <?php
 $pageTools = ob_get_clean();
 ob_start();
@@ -211,7 +211,7 @@ ob_start();
                 <?php endforeach; ?>
               </div>
             <?php endif; ?>
-            <a class="studio-export-text-link studio-export-inventory-link" href="<?= $escape($returnPath) ?>"><?= $escape($t($encodedSelection === null ? 'Auswahl im Bestand ansehen' : 'Zurück zum Bestand')) ?> <span aria-hidden="true">↗</span></a>
+            <?php if ($encodedSelection === null): ?><a class="studio-export-text-link studio-export-inventory-link" href="<?= $escape($returnPath) ?>"><?= $escape($t('Auswahl im Bestand ansehen')) ?></a><?php endif; ?>
 
             <?php if ($profile === 'urls'): ?>
               <div class="studio-export-contents"><h3><?= $escape($t('Das ist enthalten')) ?></h3><p><?= $escape($t('Eine kompakte JSON-Liste mit URL und gespeichertem Befundtyp je Fall.')) ?> <?= $escape($t('Vorhandene Claims enthalten Zustand, Quelle und Belegbezug.')) ?></p></div>
