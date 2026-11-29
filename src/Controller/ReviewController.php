@@ -1047,10 +1047,24 @@ final class ReviewController
         $i18nJson = $this->i18n->browserCatalogJson();
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($this->csrf->getToken($tokenId)->getValue()).'">';
         $i18n = $this->i18n;
-        $readFinding = $view->detail === null ? null : $this->findingReads->findOneById($view->detail->finding->getId());
+        $finding = $view->detail?->finding;
+        $readFinding = $finding === null ? null : $this->findingReads->findOneById($finding->getId());
+        $currentCapture = $retryJob = null;
+        foreach ($view->detail?->screenshotJobs ?? [] as $job) {
+            $metadata = $job->getCaptureMetadata() ?? [];
+            if (($metadata['pocUrl'] ?? $job->getUrl()) !== $finding->getPocUrl()
+                || (int) ($metadata['queuedPocRevision'] ?? 0) !== $finding->getPocRevision()) {
+                continue;
+            }
+            $currentCapture ??= $job;
+            if ($job->getStatus() === \App\Value\ScreenshotJobStatus::AVAILABLE) {
+                $retryJob = $job;
+                break;
+            }
+        }
         $status4 = $readFinding === null ? [] : $this->findingStatus->project(
             $readFinding,
-            $view->detail->screenshotJobs[0] ?? null,
+            $currentCapture,
             $view->detail->assessmentState->latestRun,
         );
         $reportProjection = $view->detail === null ? null : $this->reportProjections?->current($view->detail->finding);

@@ -71,6 +71,52 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame(1, $xpath->query('//aside/following-sibling::section[@data-review-dock]//*[@data-review-confirm]')->length);
     }
 
+    #[TestWith(['retest', 'Technischer Fehler', 'Zeitüberschreitung', 'studio-observation-history-title'])]
+    #[TestWith(['capture', 'Aufnahme fehlgeschlagen', 'Zeitüberschreitung', 'studio-job-history-title'])]
+    #[TestWith(['protection', 'Browser-Schutz aktiv', 'Schutzseite oder CAPTCHA', 'studio-job-history-title'])]
+    public function testReviewShowsTechnicalCauseAndDiagnosisInTheSharedStatus(
+        string $scenario,
+        string $label,
+        string $cause,
+        string $anchor,
+    ): void {
+        $finding = $this->finding('status-'.$scenario);
+        $image = $this->image($finding);
+        $at = new \DateTimeImmutable('2026-01-02');
+
+        if ($scenario === 'retest') {
+            $record = (new RetestRun())->setFinding($finding)->setResult('error')->setMode('browser')
+                ->setStartedAt($at)->setFinishedAt($at)->setErrorMessage('Timeout');
+        } else {
+            // A later job for a superseded PoC must not replace the current problem.
+            $this->entityManager->persist((new ScreenshotJob())->setFinding($finding)->setUrl('https://localhost/previous')
+                ->setStatus('failed')->setRequestedAt($at->modify('+1 day'))->setErrorMessage('connection refused'));
+            $record = (new ScreenshotJob())->setFinding($finding)->setUrl($finding->getPocUrl())->setRequestedAt($at);
+            if ($scenario === 'capture') {
+                $record->setStatus('failed')->setErrorMessage('Timeout');
+            } else {
+                $record->setStatus('available')->setScreenshotPath($image->getFilePath())
+                    ->setCaptureMetadata(['challengeDetected' => true, 'challengeCleared' => false]);
+            }
+        }
+        $this->entityManager->persist($record);
+        $this->entityManager->flush();
+
+        $response = $this->request('/review?images=all');
+        self::assertSame(200, $response->getStatusCode());
+        $xpath = $this->xpath($response->getContent());
+        $intake = '//dl[@class="lbb-status4"]/div[dt="Erfassung"]';
+        self::assertSame($label, $xpath->evaluate('string('.$intake.'//span)'));
+        self::assertStringContainsString($cause, $xpath->evaluate('string('.$intake.'//dd)'));
+        self::assertSame($anchor, parse_url($xpath->evaluate('string('.$intake.'//a/@href)'), PHP_URL_FRAGMENT));
+        self::assertSame(0, $xpath->query('//*[@class="review-alerts" or @class="review-queue-notice"]')->length);
+
+        if ($scenario === 'retest') {
+            $xpath = $this->xpath($this->request('/review?kind=error&images=all')->getContent());
+            self::assertSame(1, $xpath->query('//p[contains(@class,"review-queue-notice")]')->length);
+        }
+    }
+
     public function testPermanentInteractiveEntryUsesNewestAvailableJobOnlyForItsRecommendation(): void
     {
         $finding = $this->finding('interactive-trigger-selection');

@@ -172,10 +172,9 @@
 }
 .review-image-empty p { margin: 0; }
 .review-missing-symbol { font-size: var(--fs-title); }
-.review-capture-state { margin: var(--s-2) var(--s-3); color: var(--c-muted); }
-.review-capture-state p { margin: var(--s-2) 0; }
-.review-alerts:empty, .review-alerts:not(:has(:not([hidden]))) { display: none; }
-.review-alert-chip { color: var(--c-warn); }
+.review-image-warning { inset: auto auto 0 0; color: var(--c-warn); }
+.review-queue-notice { margin: 0; padding: var(--s-2) var(--s-3); font-size: var(--fs-meta); }
+.review-queue-notice a { color: inherit; text-decoration: underline; }
 .review-vnc-primary { min-width: 0; min-height: 0; height: 100%; overflow: auto; }
 .review-vnc-primary .novnc-panel { height: 100%; min-height: 0; overflow: auto; }
 .review-vnc-primary:has(.novnc-panel[data-fullscreen="true"]) { z-index: 40; overflow: visible; }

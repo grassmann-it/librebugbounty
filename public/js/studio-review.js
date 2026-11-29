@@ -117,7 +117,8 @@
         if (!panel.open && panel.contains(document.activeElement) && !summary?.contains(document.activeElement)) focusCard();
       });
     });
-    root.querySelectorAll('[data-review-open-details]').forEach((button) => on(button, 'click', () => {
+    root.querySelectorAll('[data-review-open-details]').forEach((button) => on(button, 'click', (event) => {
+      event.preventDefault();
       if (menu) menu.open = false;
       preferences.hidden = false; applyPreferences(); savePreferences();
       if (inspector) { inspector.open = true; inspector.querySelector('summary').focus(); }

@@ -10,4 +10,4 @@
 [data-review-focus-mode="true"] [data-review-focus-toggle] { position: fixed; top: var(--s-2); right: var(--s-8); }
 [data-review-focus-mode="true"] .review-workspace { grid-row: 1; }
 [data-review-chrome-hidden="true"] :is(.lbb-workspace-header, .review-overview, .review-case-column, .review-action-dock,
-  .review-filmstrip, .review-focus-menu, .review-image-tools, .review-shot figcaption, .review-capture-state) { visibility: hidden; }
+  .review-filmstrip, .review-focus-menu, .review-image-tools, .review-shot figcaption) { visibility: hidden; }

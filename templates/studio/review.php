@@ -18,7 +18,6 @@ $latestRun = $state?->latestRun;
 $isNotice = $view->notice ?? false;
 $isRecoveryReview = ($detail?->reviewDisposition['state'] ?? null) === 'active' && $finding?->getManualAssessment() !== null;
 $canKeep = ($isNotice || $isRecoveryReview) && ($fixedReviewDueAt === null || $state->needsConfirmation);
-$latestJob = $detail?->screenshotJobs[0] ?? null;
 $selectedEvidenceId = $view->selectedEvidenceId;
 $lastReviewedId = $view->lastReviewedId;
 $submitted ??= [];
@@ -55,19 +54,6 @@ $reviewSelectedCount = count(array_filter($reviewClaimRows, static function (arr
         ? (($submittedClaimSelection[$row['claim']]['selected'] ?? null) === '1')
         : (bool) ($row['selectionSeeded'] ?? false);
 }));
-$jobLabel = static fn (string $status): string => $t(match ($status) {
-    'queued' => 'Screenshot vorgemerkt',
-    'running' => 'Screenshot wird aufgenommen',
-    'available' => 'Letzte Aufnahme abgeschlossen',
-    'failed' => 'Letzte Aufnahme fehlgeschlagen',
-    default => 'Screenshot · '.$status,
-});
-$jobTone = static fn (string $status): string => match ($status) {
-    'queued', 'running' => 'pending',
-    'available' => 'success',
-    'failed' => 'error',
-    default => 'neutral',
-};
 $reviewUrl = static function (array $changes) use ($view, $reviewTrailId): string {
     $query = ['kind' => $view->kind, 'images' => $view->images, 'trail' => $reviewTrailId];
     parse_str((string) parse_url($view->currentPath, PHP_URL_QUERY), $currentQuery);
@@ -89,16 +75,6 @@ $pocUrl = $finding?->getPocUrl();
 $pocUrl = is_string($pocUrl) ? str_replace(' ', '%20', $pocUrl) : $pocUrl;
 $pocParts = is_string($pocUrl) ? parse_url($pocUrl) : false;
 $canOpenPoc = $checksAllowed && is_array($pocParts) && in_array(strtolower($pocParts['scheme'] ?? ''), ['http', 'https'], true) && ($pocParts['host'] ?? '') !== '' && !preg_match('/[\x00-\x1f\x7f]/', $pocUrl);
-$retryJob = null;
-foreach ($detail?->screenshotJobs ?? [] as $candidate) {
-    $candidateMetadata = $candidate->getCaptureMetadata() ?? [];
-    if ($candidate->getStatus() === 'available'
-        && ($candidateMetadata['pocUrl'] ?? $candidate->getUrl()) === $finding?->getPocUrl()
-        && ($candidateMetadata['queuedPocRevision'] ?? 0) === $finding?->getPocRevision()) {
-        $retryJob = $candidate;
-        break;
-    }
-}
 $latestCaptureMetadata = $retryJob?->getCaptureMetadata() ?? [];
 // Unknown/missing clearance is not proof of an unresolved protection capture.
 $hasUnresolvedChallenge = $retryJob !== null
@@ -162,7 +138,7 @@ ob_start();
           <div class="review-dock-decisions">
             <div class="review-dock-notices">
               <?php if (in_array('classification_changed', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button lbb-btn lbb-btn--small" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_change"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Klassifikationshinweis erledigen')) ?></button><?php endif; ?>
-              <?php if (($reportProjection['wafBlockReview']['pending'] ?? false) || in_array('waf_block', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button lbb-btn lbb-btn--small" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_waf_block"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($locale === 'de' ? 'Geprüft · WAF-Hinweis erledigen' : 'Reviewed · acknowledge WAF notice') ?></button><?php endif; ?>
+              <?php if (($reportProjection['wafBlockReview']['pending'] ?? false) || in_array('waf_block', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button lbb-btn lbb-btn--small" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_waf_block"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($t('Geprüft · WAF-Hinweis erledigen')) ?></button><?php endif; ?>
               <?php if ($canKeep): ?><button class="review-button lbb-btn lbb-btn--small review-button-keep" type="submit" form="review-assessment-form" name="assessment" value="keep" data-review-keep<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Bewertung behalten')) ?></button><?php endif; ?>
               <p class="review-delay-status" role="status" aria-live="polite" data-review-delay-status></p><progress class="review-delay-progress" data-review-delay-progress max="1" value="0" hidden></progress>
             </div>
@@ -228,17 +204,6 @@ ob_start();
           </details>
         <?php endif; ?>
 
-        <?php if ($finding !== null): ?>
-          <div class="review-alerts" aria-label="<?= $escape($t('Review-Hinweise')) ?>">
-            <?php if ($isNotice): ?><button type="button" class="review-alert-chip" data-review-open-details><?= $escape($t('Neue Hinweise nach deinem Urteil')) ?></button><?php endif; ?>
-            <?php if (!$checksAllowed): ?><span class="review-alert-chip"><?= $escape($t('Prüfungen gesperrt')) ?></span><?php endif; ?>
-            <?php if ($latestRun?->getResult() === 'error'): ?><button type="button" class="review-alert-chip" data-review-open-details data-review-technical-error><?= $escape($t('Technischer Fehler')) ?></button><?php endif; ?>
-            <?php if ($latestJob?->getStatus() === 'failed'): ?><button type="button" class="review-alert-chip" data-review-open-details><?= $escape($t('Letzte Aufnahme fehlgeschlagen')) ?></button><?php endif; ?>
-            <?php if ($hasUnresolvedChallenge): ?><button type="button" class="review-alert-chip" data-review-open-details><?= $escape($t('Browser-Schutz blieb aktiv; die Aufnahme kann eine Schutzseite zeigen.')) ?></button><?php endif; ?>
-            <span class="review-alert-chip" data-review-image-warning hidden><?= $escape($t('Bilddatei nicht verfügbar')) ?></span>
-          </div>
-        <?php endif; ?>
-
         <?php if ($finding === null): ?>
           <section class="review-empty" aria-labelledby="review-empty-title"<?= $isFirstStart ? ' data-first-start' : '' ?>>
             <div class="review-empty-symbol" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 40 40" fill="none"><rect x="6" y="7" width="28" height="27" rx="5" stroke="currentColor" stroke-width="1.4"/><path d="m13 20 5 5 9-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -270,6 +235,7 @@ ob_start();
                     </figure>
                   <?php endforeach; ?>
                 <?php endif; ?>
+                  <p class="review-image-warning" data-review-image-warning role="status" hidden><?= $escape($t('Bilddatei nicht verfügbar')) ?></p>
                   <div class="review-image-tools" data-review-image-tools>
                     <div class="review-viewer-tools" role="group" aria-label="<?= $escape($t('Bildansicht')) ?>" data-review-viewer-tools hidden>
                       <button type="button" class="review-button lbb-btn lbb-btn--small" data-review-zoom="out" aria-label="<?= $escape($t('Verkleinern')) ?>">−</button>
@@ -290,17 +256,6 @@ ob_start();
                 <?php endif; ?>
               <?php if ($canInteractiveReview): ?><a class="review-button lbb-btn lbb-btn--small review-interactive-entry<?= $hasUnresolvedChallenge ? ' review-interactive-recommended' : '' ?>" href="<?= $escape('/review/'.$finding->getId().'/interactive?return_to='.rawurlencode($view->currentPath)) ?>" data-review-interactive-entry><?= $escape($t('Interaktiv prüfen')) ?></a><?php else: ?><button class="review-button lbb-btn lbb-btn--small review-interactive-entry" type="button" disabled title="<?= $escape($t(!$checksAllowed ? 'Prüfungen gesperrt' : 'Für diese URL ist keine interaktive Aufnahme möglich.')) ?>"><?= $escape($t('Interaktiv prüfen')) ?></button><?php endif; ?>
                 </div>
-                <?php if ($latestJob !== null): ?>
-                  <div class="review-capture-state" data-review-evidence-meta data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>">
-                    <span class="studio-status" data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>"><?= $escape($jobLabel($latestJob->getStatus())) ?></span>
-                    <span><?= $escape($t('Beauftragt: {value}', ['value' => $formatTime($latestJob->getRequestedAt(), true)])) ?></span>
-                    <?php if ($latestJob->getStatus() === 'failed'): ?><p><?= $escape(FindingReadLabels::screenshotFailure($t, $latestJob)) ?></p><?php elseif (in_array($latestJob->getStatus(), ['queued', 'running'], true)): ?><p><?= $escape($t('Neue Aufnahme läuft im Hintergrund. Nach Abschluss die Seite neu laden.')) ?></p><?php endif; ?>
-                    <?php $metadata = $latestCaptureMetadata; ?>
-                    <?php if (($metadata['challengeDetected'] ?? false) === true): ?><p class="review-challenge"><?= $escape($t(($metadata['challengeCleared'] ?? false) === true ? 'Browser-Schutz wurde erkannt und beendet.' : 'Browser-Schutz blieb aktiv; die Aufnahme kann eine Schutzseite zeigen.')) ?></p><?php endif; ?>
-                    <?php if (($metadata['interactive'] ?? false) === true): ?><p class="review-challenge"><?= $escape($t('Interaktive Aufnahme')) ?></p><?php endif; ?>
-
-                  </div>
-                <?php endif; ?>
               </section>
 
               <aside class="review-case-column" aria-labelledby="review-case-host">
@@ -309,7 +264,21 @@ ob_start();
               <a class="review-text-link" href="<?= $escape($findingLink) ?>" data-review-return-link><?= $escape($t('Fall öffnen')) ?> <span aria-hidden="true">↗</span></a>
               <a class="review-text-link" href="#review-recovery" data-review-open-recovery><?= $escape($t('Zurückstellen')) ?></a>
             </header>
-                <?php require __DIR__.'/partials/status4.php'; ?>
+                <?php
+                $status4DiagnosisHref = match ($status4['Erfassung']['source'] ?? null) {
+                    'Bildaufnahme' => $findingLink.'#studio-job-history-title',
+                    'Retest' => $findingLink.'#studio-observation-history-title',
+                    'Cribrum' => $findingPath.'/diagnostics',
+                    default => null,
+                };
+                require __DIR__.'/partials/status4.php';
+                ?>
+                <?php if ($isNotice || $view->kind === 'error'): ?>
+                  <p class="lbb-note lbb-note--warn review-queue-notice">
+                    <?= $escape($t($isNotice ? 'Neue Hinweise nach deinem Urteil' : 'Wegen eines technischen Fehlers in der Prüfwarteschlange')) ?>
+                    <a href="#review-details" data-review-open-details><?= $escape($t('Hinweise ansehen')) ?></a>
+                  </p>
+                <?php endif; ?>
                 <?php if ($fixedReviewDueAt !== null): ?>
                   <p class="review-history"><strong><?= $escape($t('Nach uneindeutigem Retest automatisch als behoben eingestuft.')) ?></strong><br><?= $escape($t($state->needsConfirmation ? 'Manuelle Prüfung bis {date}' : 'Prüffrist am {date} abgelaufen. Der Fall bleibt behoben.', ['date' => $formatTime($fixedReviewDueAt, true)])) ?></p>
                 <?php endif; ?>
@@ -351,7 +320,7 @@ ob_start();
               <p class="review-claims-summary"><span><?= $escape($t('Verdacht bleibt Verdacht. Abwahl verwirft den Befund; Vorschlagsregeln werden vorgemerkt.')) ?></span> <span class="review-claims-links"><button type="button" data-review-open-details><?= $escape($t('Belege')) ?></button> · <a href="/settings/cribrum/rule-review"><?= $escape($t('Regeln')) ?></a></span></p>
             </fieldset>
           <?php endif; ?>
-              <details class="review-inspector" data-review-inspector<?= $hasError ? ' open' : '' ?>>
+              <details class="review-inspector" id="review-details" data-review-inspector<?= $hasError ? ' open' : '' ?>>
                 <summary><?= $escape($t('Angaben & Optionen')) ?></summary>
                 <div class="review-source">
             <?php if ($isRecoveryReview): ?>
