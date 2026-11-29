@@ -83,7 +83,7 @@ final class StudioFindingTest extends DatabaseTestCase
             $response = $this->request($path.'?'.http_build_query(['return_to' => $returnTo]));
             self::assertSame(200, $response->getStatusCode());
             $xpath = $this->xpath($response->getContent());
-            self::assertSame('nav.review', $xpath->evaluate('string(//nav[@class="studio-workspace-nav"]/a[@aria-current]/@data-shortcut-action)'));
+            self::assertSame('nav.inventory', $xpath->evaluate('string(//nav[@class="studio-workspace-nav"]/a[@aria-current]/@data-shortcut-action)'));
             $back = $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)');
             self::assertStringStartsWith(strtok($returnTo, '?').'?', $back);
             self::assertStringContainsString(str_starts_with($returnTo, '/review') ? 'kind=changed' : 'view=workbasket', $back);

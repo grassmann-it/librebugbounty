@@ -344,6 +344,10 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertStringContainsString('POST', $response->getContent());
         self::assertStringContainsString('stored fixture &lt;payload&gt;', $response->getContent());
         self::assertStringContainsString('fixture marker', $response->getContent());
+        $xpath = $this->xpath($response->getContent());
+        self::assertSame(1, $xpath->query('//a[@data-review-poc-open]')->length);
+        self::assertSame(1, $xpath->query('//*[@data-review-dock]//a[@data-review-poc-open]')->length);
+        self::assertSame(1, $xpath->query('//figcaption[@data-review-image-caption]//details//a[@href and @target="_blank"]')->length);
         $view = self::getContainer()->get(ReviewQueueService::class)->get([]);
         $skipped = $this->request($view->nextPath);
         self::assertStringContainsString('/review/'.$next->getId().'/assessment', $skipped->getContent());

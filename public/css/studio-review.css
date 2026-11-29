@@ -55,7 +55,7 @@
 .review-heading { display: flex; justify-content: space-between; gap: var(--s-4); }
 .review-heading h1 { margin: 0; font-size: var(--fs-title); }
 .review-content:has(.review-card) .review-heading > div:first-child { display: none; }
-.review-supply, .review-round, .review-round-links, .review-url-actions { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); }
+.review-supply, .review-round, .review-round-links { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); }
 .review-supply, .review-round { padding-block: var(--s-3); color: var(--c-muted); }
 .review-round { justify-content: space-between; }
 .review-filter-panel > summary, .review-inspector > summary { padding: var(--s-3); background: var(--c-raised); }
@@ -199,7 +199,6 @@
   font-size: var(--fs-meta);
 }
 .review-shot figcaption { inset: 0 auto auto 0; display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
-.review-shot figcaption > div { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
 .review-image-tools { inset: auto 0 0 auto; padding: var(--s-2); border-color: var(--line-strong); background: var(--c-overlay); box-shadow: var(--shadow-overlay); }
 .review-image-tools:not(:has([data-review-viewer-tools]:not([hidden]))) { display: none; }
 .review-viewer-tools { display: flex; align-items: center; gap: var(--s-2); }
@@ -498,7 +497,19 @@
   .review-card { flex-basis: auto; }
   .review-card-layout { display: flex; flex-direction: column; height: auto; }
   .review-evidence { flex-shrink: 0; }
-  .review-stage { flex: none; height: clamp(180px, 40dvh, 560px); }
+  .review-stage { flex: none; }
+  .review-stage :is(.review-image-link, .review-image-empty, .review-vnc-primary) {
+    flex: none;
+    block-size: clamp(180px, 40dvh, 560px);
+  }
+  .review-shot figcaption, .review-image-tools, .review-image-warning {
+    position: static;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--c-panel);
+  }
+  .review-image-tools { display: flex; justify-content: end; box-shadow: none; }
   .review-case-column { overflow: visible; border-inline: 0; border-block-start: var(--stroke) solid var(--c-line); }
   .review-action-dock { border-inline: 0; }
 }
