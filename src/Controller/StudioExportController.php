@@ -44,8 +44,8 @@ final class StudioExportController
         }
         $isFirstStart = $this->findings->count(new FindingReadFilter(scope: 'all')) === 0;
         $cribrumPreview = $this->findings->findPage($view->filter, 5);
-        $languageReturnPath = $request->getRequestUri();
         $selectionReturn = $selectedIds === null ? null : ($this->navigation->listReturnPath($query['return_to'] ?? null) ?? '/findings');
+        $languageReturnPath = $selectionReturn ?? $request->getRequestUri();
         $selectionToken = $selectedIds === null ? null : $this->csrf->getToken('inventory_export')->getValue();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $locale = $this->i18n->locale();
@@ -112,8 +112,9 @@ final class StudioExportController
     {
         if (!$request->isMethod('POST')) {
             $query = $request->query->all();
-            unset($query['ids']);
-            return $query;
+            return array_key_exists('ids', $query)
+                ? $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Wähle gültige Fälle für den Export.', '/findings')
+                : $query;
         }
         $query = $request->request->all();
         if (!array_key_exists('ids', $query)) {

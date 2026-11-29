@@ -118,10 +118,13 @@
   };
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
+    if (submitting) {
+      for (const dialog of dialogs.values()) {
+        if (dialog.open) dialog.close();
+      }
+    }
     submitting = false;
-    const retest = dialogs.get('retest');
-    if (retest.open) retest.close();
-    const confirm = retest.querySelector('[data-inventory-confirm]');
+    const confirm = dialogs.get('retest').querySelector('[data-inventory-confirm]');
     confirm.disabled = false;
     confirm.textContent = t('Retest jetzt');
     [...postForm.elements].filter(field => !['_token', 'return_to'].includes(field.name)).forEach(field => field.remove());
@@ -269,9 +272,11 @@
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.repeat || submitting || menuRow
         || document.querySelector('dialog[open]') || window.getSelection()?.toString()) return;
-    const focusedRow = event.target.closest?.('[data-inventory-row]');
+    const target = event.target;
+    const focusedRow = target.closest?.('[data-inventory-row]');
     const menuKey = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
-    if (!menuKey && event.target.closest?.('input, textarea, select, button, a, summary, [contenteditable], [role="textbox"]')) return;
+    if (!menuKey && (target.closest?.('input:not([type="checkbox"]), textarea, select, [contenteditable], [role="textbox"]')
+        || (!focusedRow && target.closest?.('button, a, summary, input')))) return;
     if (menuKey && !focusedRow) return;
     const row = focusedRow || cursor || rows[0];
     const matches = action => shortcuts?.matches(event, 'inventory.' + action);
@@ -281,12 +286,14 @@
       setCursor(rows[Math.max(0, Math.min(rows.length - 1, index))], true);
     } else if (matches('select')) {
       selected(row).click();
+    } else if (matches('range')) {
+      row.dispatchEvent(new CustomEvent('inventory-select-range', { bubbles: true }));
     } else if (matches('menu') || menuKey) {
-      openMenu(row, focusedRow === event.target ? row : triggerFor(row));
+      openMenu(row, focusedRow ? target : triggerFor(row));
     } else if (matches('search')) {
       root.querySelector('[name="q"]').focus();
     } else if (matches('copy') && canAct(row, 'copy')) {
-      void copy(row, focusedRow || row);
+      void copy(row, focusedRow ? target : row);
     } else if (matches('poc') && row.dataset.poc) {
       window.open(row.dataset.poc, '_blank', 'noopener,noreferrer');
     } else if (event.key === 'Enter' && focusedRow === event.target) {

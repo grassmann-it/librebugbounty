@@ -78,8 +78,10 @@ async function main() {
       await goto(page, detail);
       const stale = await context.newPage(); await goto(stale, detail);
       await reminder.locator('[name=due_on]').fill(yesterday); await reminder.locator('[name=next_step]').fill('Follow up manually'); await submit(reminder);
-      await submit(stale.locator('[data-disclosure-reminder-complete]'));
-      assert.equal(new URL(stale.url()).searchParams.has('error'), true); await stale.close();
+      const [conflict] = await submit(stale.locator('[data-disclosure-reminder-complete]'));
+      assert.equal(conflict.status(), 409);
+      await stale.locator('#record-reminder-complete-error').waitFor();
+      await stale.close();
       await goto(page, '/findings?reminder=overdue'); assert.equal(await page.locator('[data-finding-id]').count(), 1);
       await goto(page, '/findings?reminder=today'); assert.equal(await page.locator('[data-finding-id]').count(), 0);
       await goto(page, '/findings?view=workbasket&reminder=today');

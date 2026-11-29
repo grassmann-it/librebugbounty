@@ -17,6 +17,15 @@ $pageUrl = static fn (int $page): string => $path.'?'.http_build_query(array_rep
 $scopeUrl = static fn (string $scope): string => $path.'?'.http_build_query(array_replace($view->filterQuery, ['scope' => $scope, 'pageSize' => $pagination['pageSize']]), '', '&', PHP_QUERY_RFC3986);
 $resetUrl = $path.'?'.http_build_query(($isWorkbasket ? ['view' => 'workbasket', 'reminder' => 'open'] : []) + ['pageSize' => $pagination['pageSize']], '', '&', PHP_QUERY_RFC3986);
 $reminderUrl = static fn (string $reminder): string => $path.'?'.http_build_query(array_replace($view->filterQuery, ['view' => 'workbasket', 'reminder' => $reminder, 'pageSize' => $pagination['pageSize']]), '', '&', PHP_QUERY_RFC3986);
+$inventoryModeLinks = ['inventory' => $returnPath, 'workbasket' => $returnPath];
+if ($isWorkbasket) {
+    $inventoryModeLinks['inventory'] = $path.'?'.http_build_query(
+        array_diff_key($view->filterQuery, ['view' => true]) + ['pageSize' => $pagination['pageSize']],
+        '', '&', PHP_QUERY_RFC3986,
+    );
+} else {
+    $inventoryModeLinks['workbasket'] = $reminderUrl($filter->reminder ?: 'open');
+}
 $scopeLabels = ['active' => 'Aktiv', 'discarded' => 'Verworfen', 'duplicates' => 'Dubletten', 'all' => 'Alle'];
 $primaryFilters = ['machine' => 'Maschine', 'assessment' => 'Urteil', 'observation' => 'Technische Beobachtung', 'contact' => 'Meldung'];
 $cribrumFields = ['cribrum', 'extra_findings', 'new_findings', 'cribrum_freshness', 'cribrum_history', 'sort'];
@@ -203,6 +212,7 @@ ob_start();
           </div>
         <?php endif; ?>
 
+        <?php require __DIR__.'/inventory-selection.php'; ?>
         <div class="studio-list-pagination">
           <form method="get" action="<?= $escape($path) ?>" id="page-size-form" class="studio-list-page-size">
             <?php foreach ($view->filterQuery as $name => $value): ?><?php foreach (is_array($value) ? $value : [$value] as $item): ?><input type="hidden" name="<?= $escape($name.(is_array($value) ? '[]' : '')) ?>" value="<?= $escape($item) ?>"><?php endforeach; ?><?php endforeach; ?>
@@ -244,6 +254,7 @@ ob_start();
 <script src="/js/i18n.js" defer></script>
   <script src="/js/studio-inventory-views.js" defer></script>
   <script src="/js/studio-inventory.js" defer></script>
+  <script src="/js/studio-inventory-selection.js" defer></script>
 <?php
 $pageEnd = ob_get_clean();
 require __DIR__.'/layout.php';

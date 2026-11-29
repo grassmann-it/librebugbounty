@@ -267,6 +267,7 @@ final class StudioExportTest extends DatabaseTestCase
         $parameters = ['ids' => json_encode([...$ids, $ids[0]], JSON_THROW_ON_ERROR), '_token' => $token, 'return_to' => '/findings?scope=all'];
         self::assertSame(403, $this->request('/export/download', 'POST', ['_token' => 'invalid'] + $parameters)->getStatusCode());
         self::assertSame(400, $this->request('/export/download', 'POST', ['ids' => '[]'] + $parameters)->getStatusCode());
+        self::assertSame(400, $this->request('/export/download?ids='.rawurlencode($parameters['ids']))->getStatusCode());
         $preview = $this->request('/export', 'POST', $parameters);
         self::assertSame(200, $preview->getStatusCode());
         self::assertStringContainsString('data-export-finding-count="2"', $preview->getContent());

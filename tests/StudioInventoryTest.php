@@ -383,6 +383,32 @@ final class StudioInventoryTest extends DatabaseTestCase
         }
     }
 
+    public function testScreenshotSelectionPostsUseTheExistingQueueWithScopedCsrfAndPerCaseResults(): void
+    {
+        $active = $this->finding('selected-screenshot');
+        $archived = $this->finding('selected-archived-screenshot')->setStatus('discarded');
+        $this->entityManager->flush();
+        $html = $this->request('/findings')->getContent();
+        $token = $this->xpath($html)->evaluate('string(//*[@data-inventory-bulk]/@data-screenshot-token)');
+        $activePath = '/findings/'.$active->getId().'/screenshots';
+        $archivedPath = '/findings/'.$archived->getId().'/screenshots';
+
+        self::assertSame(403, $this->request($activePath, 'POST', ['_token' => $token])->getStatusCode());
+        self::assertSame(403, $this->request($activePath, 'POST', ['_token' => 'invalid'], 'application/json')->getStatusCode());
+        foreach ([[$activePath, 200, 'queued'], [$archivedPath, 409, 'unavailable'], [$activePath, 200, 'present']] as [$path, $code, $result]) {
+            $response = $this->request($path, 'POST', ['_token' => $token], 'application/json');
+            self::assertSame($code, $response->getStatusCode());
+            $body = json_decode($response->getContent(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame($result, $body['result']);
+            self::assertNotSame('', $body['message']);
+        }
+        $jobs = $this->entityManager->getRepository(\App\Entity\ScreenshotJob::class);
+        self::assertSame(1, $jobs->count(['finding' => $active]));
+        self::assertSame(0, $jobs->count(['finding' => $archived]));
+        $updated = $this->xpath($this->request('/findings')->getContent());
+        self::assertSame(1, $updated->query('//*[@data-finding-id="'.$active->getId().'"]//*[@data-status-stage="Erfassung"]//*[normalize-space(text())="Aufnahme ausstehend"]')->length);
+    }
+
     public function testNativeIntakePostsUseCanonicalCaseLinks(): void
     {
         $xpath = $this->xpath($this->request('/')->getContent());
@@ -432,9 +458,9 @@ final class StudioInventoryTest extends DatabaseTestCase
         $this->entityManager->flush();
     }
 
-    private function request(string $path, string $method = 'GET', array $parameters = []): Response
+    private function request(string $path, string $method = 'GET', array $parameters = [], string $accept = 'text/html'): Response
     {
-        $request = Request::create($path, $method, $parameters);
+        $request = Request::create($path, $method, $parameters, server: ['HTTP_ACCEPT' => $accept]);
         $request->setSession($this->session);
         $response = self::$kernel->handle($request);
         self::$kernel->terminate($request, $response);

@@ -92,7 +92,8 @@ final class InventoryReviewDispositionTest extends DatabaseTestCase
         self::assertSame(1, $xpath->query('//*[@data-review-deferred]')->length);
         self::assertSame(1, $xpath->query('//select[@name="review"]/option[@value="deferred" and @selected]')->length);
         self::assertStringContainsString('review=deferred', $xpath->query('//a[@data-export-selection]')->item(0)->getAttribute('href'));
-        self::assertSame(1, $xpath->query('//details[contains(@class,"studio-list-additional") and @open]')->length);
+        self::assertSame(0, $xpath->query('//details[contains(@class,"studio-list-additional") and @open]')->length);
+        self::assertSame(1, $xpath->query('//*[@data-active-filter-summary]/a[not(contains(@href, "review="))]')->length);
     }
 
     public function testCurrentPocIsDisplayedAndSearchableWhileOriginalRemainsAvailable(): void

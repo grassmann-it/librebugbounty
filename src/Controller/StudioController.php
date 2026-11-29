@@ -15,6 +15,8 @@ use App\Service\ScreenshotComparisonService;
 use App\Service\FindingProblemService;
 use App\Service\InventoryViewService;
 use App\Repository\FindingRepository;
+use App\Repository\RetestRunRepository;
+use App\Repository\ScreenshotJobRepository;
 use App\Entity\Finding;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -95,7 +97,7 @@ final class StudioController
     }
 
     #[Route(path: '/findings', name: 'studio_findings', methods: ['GET'])]
-    public function inventory(Request $request): Response
+    public function inventory(Request $request, ScreenshotJobRepository $jobs, RetestRunRepository $runs): Response
     {
         try {
             $view = $this->findingList->get($request->query->all(), '/findings');
@@ -113,12 +115,13 @@ final class StudioController
         $viewDescription = $this->inventoryViews->describe($viewQuery);
         $viewVocabulary = $this->inventoryViews->vocabulary();
         $i18n = $this->i18n;
-        $listStatuses = $view->filter->view === 'workbasket' ? [] : $this->findingStatus->projectList($view->findings);
+        $listStatuses = $view->filter->view === 'workbasket' ? [] : $this->findingStatus->projectList($view->findings, $jobs, $runs);
         $recordRecentView = !array_key_exists('page', $query) && $message === null && $error === null
             && $viewQuery !== ['scope' => 'active'];
         $csrfToken = fn (string $tokenId): string => $this->csrf->getToken($tokenId)->getValue();
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($csrfToken($tokenId)).'">';
         $inventoryExportToken = $csrfToken('inventory_export');
+        $inventoryScreenshotToken = $csrfToken('inventory_screenshot');
         return StudioView::response('inventory', get_defined_vars());
     }
 

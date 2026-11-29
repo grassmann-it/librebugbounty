@@ -21,6 +21,7 @@ use App\Value\FindingReadLabels;
 use App\Value\ScreenshotJobStatus;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -146,23 +147,28 @@ final class WebController
     #[Route(path: 'findings/{id}/screenshots', name: 'finding_screenshot_queue', methods: ['POST'])]
     public function queueScreenshot(string $id, Request $request): Response
     {
-        if (!$this->validCsrf($request, 'finding_screenshot_'.$id)) {
-            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.');
+        $asJson = $request->getPreferredFormat() === 'json';
+        $error = fn (int $status, string $message, string $result = 'unavailable'): Response => $asJson
+            ? new JsonResponse(['result' => $result, 'message' => $this->i18n->trans($message)], $status, ['Cache-Control' => 'no-store'])
+            : $this->findingError($request, $id, $status, $message);
+        if (!$this->validCsrf($request, 'finding_screenshot_'.$id)
+            && !($asJson && $this->validCsrf($request, 'inventory_screenshot'))) {
+            return $error(Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.');
         }
         $parameters = $request->request->all();
         if (!$this->validNavigationParameters($parameters)) {
-            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für den Screenshot-Auftrag.');
+            return $error(Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für den Screenshot-Auftrag.');
         }
         $returnPath = $this->navigation->findingReturnPath($id, $parameters);
 
         try {
             $finding = $this->findingService->getFindingOrFail($id);
             if ($finding->isDiscarded()) {
-                return $this->findingError($request, $id, Response::HTTP_CONFLICT, 'Verworfene Fälle werden im normalen Arbeiten ignoriert.');
+                return $error(Response::HTTP_CONFLICT, 'Verworfene Fälle werden im normalen Arbeiten ignoriert.');
             }
             $queued = $this->screenshotQueue->enqueue($finding);
 
-            return $this->redirectMessage($this->i18n->trans(
+            $message = $this->i18n->trans(
                 'Screenshot für {id} {state}.',
                 [
                     'id' => $this->shortId($finding),
@@ -176,8 +182,16 @@ final class WebController
                             default => 'Screenshot-Status unbekannt',
                         })]),
                 ],
-            ), $returnPath);
+            );
+            return $asJson
+                ? new JsonResponse(['result' => $queued->created ? 'queued' : 'present', 'message' => $message], headers: ['Cache-Control' => 'no-store'])
+                : $this->redirectMessage($message, $returnPath);
         } catch (\Throwable $exception) {
+            if ($asJson) {
+                return $exception instanceof FindingFormException
+                    ? $error(Response::HTTP_CONFLICT, $exception->getMessage())
+                    : $error(Response::HTTP_INTERNAL_SERVER_ERROR, $this->failureMessage($exception, 'Der Screenshot-Auftrag konnte nicht bestätigt werden.'), 'unknown');
+            }
             return $this->redirectFailure($exception, 'Der Screenshot-Auftrag konnte nicht bestätigt werden.', $returnPath);
         }
     }
@@ -436,13 +450,16 @@ final class WebController
 
     private function redirectFailure(\Throwable $exception, string $message, string $path): RedirectResponse
     {
-        if ($exception instanceof FindingFormException) {
-            $message = $exception->getMessage();
-        } else {
-            $this->logger->error($message.' {exception}', ['exception' => $exception]);
-        }
+        return $this->redirectError($this->i18n->trans($this->failureMessage($exception, $message)), $path);
+    }
 
-        return $this->redirectError($this->i18n->trans($message), $path);
+    private function failureMessage(\Throwable $exception, string $message): string
+    {
+        if ($exception instanceof FindingFormException) {
+            return $exception->getMessage();
+        }
+        $this->logger->error($message.' {exception}', ['exception' => $exception]);
+        return $message;
     }
 
     private function redirectWithQuery(string $path, Request $request): RedirectResponse

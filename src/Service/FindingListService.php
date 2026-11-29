@@ -68,7 +68,7 @@ final class FindingListService
         }
 
         return new FindingListView(
-            findings: $this->findings->findPage($filter, $pageSize, ($page - 1) * $pageSize),
+            findings: $this->findings->findPage($filter, $pageSize, ($page - 1) * $pageSize, includeDisclosureState: true),
             filter: $filter,
             pagination: [
                 'page' => $page,

@@ -78,7 +78,7 @@ final class ClaimStateProjection
     /** @param list<string> $ids */
     public function machineEvidenceForFindings(array $ids): array
     {
-        if ($ids === [] || !CribrumClaimService::available($this->connection)) {
+        if ($ids === []) {
             return [];
         }
 

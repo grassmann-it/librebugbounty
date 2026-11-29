@@ -5,7 +5,10 @@
   </colgroup>
   <thead role="rowgroup">
     <tr role="row">
-      <?php foreach (['Auswahl', 'Fall', 'Fallstatus', 'Cribrum-Erkenntnisse', 'Nächster Schritt', 'Eingang', 'Aktionen'] as $label): ?>
+      <th role="columnheader" scope="col">
+        <input type="checkbox" data-inventory-select-page hidden aria-label="<?= $escape($t('Alle Fälle auf dieser Seite auswählen')) ?>">
+      </th>
+      <?php foreach (['Fall', 'Fallstatus', 'Cribrum-Erkenntnisse', 'Nächster Schritt', 'Eingang', 'Aktionen'] as $label): ?>
         <th role="columnheader" scope="col"><?= $escape($t($label)) ?></th>
       <?php endforeach; ?>
     </tr>

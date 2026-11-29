@@ -3,7 +3,7 @@
 $json = static fn (mixed $value): string => json_encode($value, JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
 $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986);
 ?>
-<details class="studio-inventory-views" id="ansichten" data-inventory-views<?= $error !== null ? ' open' : '' ?>>
+<details class="studio-inventory-views" id="ansichten" data-inventory-views<?= $message !== null || $error !== null ? ' open' : '' ?>>
   <summary><?= $escape($t('Eigene Ansichten')) ?> <span data-saved-view-count><?= $escape($formatNumber(count($savedViews))) ?></span><span class="studio-view-recent-count" data-recent-count hidden></span></summary>
   <div class="studio-view-columns">
     <section aria-labelledby="saved-views-heading">

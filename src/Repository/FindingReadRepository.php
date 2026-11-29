@@ -32,9 +32,9 @@ final class FindingReadRepository
     }
 
     /** @return list<FindingReadView> */
-    public function findPage(FindingReadFilter $filter, int $limit = 50, int $offset = 0): array
+    public function findPage(FindingReadFilter $filter, int $limit = 50, int $offset = 0, bool $includeDisclosureState = false): array
     {
-        return $this->readPage($filter, $limit, $offset);
+        return $this->readPage($filter, $limit, $offset, includeDisclosureState: $includeDisclosureState);
     }
 
     public function findOneById(string $id): ?FindingReadView
@@ -43,7 +43,7 @@ final class FindingReadRepository
     }
 
     /** @return list<FindingReadView> */
-    private function readPage(FindingReadFilter $filter, int $limit, int $offset, ?string $id = null): array
+    private function readPage(FindingReadFilter $filter, int $limit, int $offset, ?string $id = null, bool $includeDisclosureState = false): array
     {
         if ($limit < 1 || $offset < 0) {
             throw new \InvalidArgumentException('Page limit must be positive and offset must not be negative.');
@@ -53,7 +53,7 @@ final class FindingReadRepository
             $where .= ($where === '' ? ' WHERE ' : ' AND ').'f.id = :id';
             $parameters['id'] = $id;
         }
-        [$workColumns, $workJoins] = $this->workStateProjection($filter->view === 'workbasket' || $id !== null);
+        [$workColumns, $workJoins] = $this->workStateProjection($includeDisclosureState || $filter->view === 'workbasket' || $id !== null);
         $hasReviewDisposition = ReviewDispositionService::available($this->connection);
         $deferredColumns = $hasReviewDisposition
             ? "CASE WHEN rd.state = 'deferred' THEN 1 ELSE 0 END AS review_deferred, CASE WHEN rd.state = 'deferred' THEN rd.due_at ELSE NULL END AS review_deferred_until, "

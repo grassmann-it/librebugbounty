@@ -21,6 +21,7 @@ final class ShortcutSettings
         'inventory.next' => 'J',
         'inventory.previous' => 'K',
         'inventory.select' => 'X',
+        'inventory.range' => 'Shift+X',
         'inventory.poc' => 'O',
         'inventory.copy' => 'C',
         'inventory.menu' => '.',
@@ -48,6 +49,7 @@ final class ShortcutSettings
         'inventory.next' => 'Bestand: Nächste Zeile',
         'inventory.previous' => 'Bestand: Vorherige Zeile',
         'inventory.select' => 'Bestand: Fall auswählen',
+        'inventory.range' => 'Bestand: Zeilenbereich auswählen',
         'inventory.poc' => 'Bestand: PoC im Browser öffnen',
         'inventory.copy' => 'Bestand: PoC-URL kopieren',
         'inventory.menu' => 'Bestand: Fallmenü öffnen',
@@ -64,7 +66,7 @@ final class ShortcutSettings
     private const ADDED_DEFAULTS = [
         'review.menu', 'review.details', 'review.controls', 'review.copy',
         'nav.intake', 'nav.review', 'nav.ai', 'nav.status',
-        'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.poc', 'inventory.copy',
+        'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.range', 'inventory.poc', 'inventory.copy',
         'inventory.menu', 'inventory.search',
     ];
 

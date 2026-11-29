@@ -6,6 +6,8 @@ use App\Dto\FindingReadView;
 use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
 use App\Pipeline\FindingState\ClaimStateProjection;
+use App\Repository\RetestRunRepository;
+use App\Repository\ScreenshotJobRepository;
 use App\Value\FindingProblemCause;
 use App\Value\FindingReadLabels;
 use App\Value\FindingStatus;
@@ -39,12 +41,24 @@ final class FindingStatusProjection
     }
 
     /** @param list<FindingReadView> $findings */
-    public function projectList(array $findings): array
+    public function projectList(array $findings, ScreenshotJobRepository $jobs, RetestRunRepository $runs): array
     {
-        $evidence = $this->claims->machineEvidenceForFindings(array_column($findings, 'id'));
+        $ids = array_column($findings, 'id');
+        $evidence = $this->claims->machineEvidenceForFindings($ids);
+        $captures = $jobs->latestCurrentForFindings($ids);
+        $observationIds = array_values(array_filter(array_column($findings, 'observationId')));
+        $observations = [];
+        foreach ($observationIds === [] ? [] : $runs->findBy(['id' => $observationIds]) as $run) {
+            $observations[$run->getId()] = $run;
+        }
         $statuses = [];
         foreach ($findings as $finding) {
-            $statuses[$finding->id] = $this->projectEvidence($finding, $evidence[$finding->id] ?? []);
+            $statuses[$finding->id] = $this->projectEvidence(
+                $finding,
+                $evidence[$finding->id] ?? [],
+                $captures[$finding->id] ?? null,
+                $observations[$finding->observationId] ?? null,
+            );
         }
 
         return $statuses;

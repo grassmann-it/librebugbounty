@@ -355,7 +355,7 @@ async function main() {
 
     const deleteList = '/findings?scope=active&q=L%C3%B6schprobe&assessment=confirmed&pageSize=10&page=1';
     await page.goto(base + deleteList);
-    const open = page.locator(`[data-finding-id="${f['delete-js'].id}"] .studio-finding-open`);
+    const open = page.locator(`[data-finding-id="${f['delete-js'].id}"] [data-inventory-open]`);
     const deleteReturn = new URL(await open.getAttribute('href'), base).searchParams.get('return_to');
     await open.click();
     await page.setViewportSize({ width: 375, height: 844 });

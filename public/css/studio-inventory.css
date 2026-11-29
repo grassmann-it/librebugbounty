@@ -223,3 +223,31 @@
   .inventory-date { grid-area: 4 / 3; }
   .lbb-ctxmenu { inset: auto var(--s-2) var(--s-2); width: auto; max-height: calc(100dvh - var(--s-3)); }
 }
+
+.lbb-bulkbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3);
+  border: var(--stroke) solid var(--c-line);
+  background: var(--c-raised);
+  color: var(--c-text);
+  font-size: var(--fs-meta);
+}
+.lbb-bulkbar p { margin: 0; margin-inline-end: auto; font-weight: var(--fw-semibold); }
+.lbb-bulkbar [aria-disabled="true"] { color: var(--c-muted); cursor: default; }
+.studio-inventory-table [data-inventory-selected] { background: var(--c-info-surface); }
+[data-inventory-select-page] { margin: 0; accent-color: var(--c-accent); cursor: pointer; }
+.inventory-bulk-dialog progress { display: block; width: 100%; accent-color: var(--c-accent); margin-block: var(--s-2) var(--s-3); }
+.inventory-bulk-dialog [data-inventory-bulk-results] { max-block-size: 42dvh; overflow: auto; margin: 0; padding-inline-start: var(--s-6); overflow-wrap: anywhere; }
+.inventory-bulk-dialog li { padding-block: var(--s-2); }
+.inventory-bulk-dialog li + li { border-block-start: var(--stroke) solid var(--c-line); }
+.inventory-bulk-dialog li a { color: var(--c-accent); text-decoration: underline; }
+.inventory-bulk-dialog li span { display: block; color: var(--c-muted); font-size: var(--fs-meta); }
+@media (max-width: 540px) {
+  .lbb-bulkbar p { flex-basis: 100%; }
+}
