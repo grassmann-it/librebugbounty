@@ -76,6 +76,11 @@ final class WorkInboxTest extends DatabaseTestCase
     {
         $empty = ['counts' => array_fill_keys(WorkInbox::GROUPS, 0), 'rows' => [], 'page' => 1, 'pages' => 1];
         self::assertSame($empty, $this->inbox->page('', '', 1));
+        $request = Request::create('/inbox', cookies: ['lbb_locale' => 'de']);
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $response = self::$kernel->handle($request);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('<h2>Keine offenen manuellen Wiedervorlagen</h2>', $response->getContent());
 
         $this->reminder('');
         $this->db->executeStatement('DROP TABLE disclosure_reminder');
@@ -86,7 +91,7 @@ final class WorkInboxTest extends DatabaseTestCase
     {
         $workbasket = $this->reminder('');
         $session = new Session(new MockArraySessionStorage());
-        $request = Request::create('/inbox?group=undated');
+        $request = Request::create('/inbox?group=undated', cookies: ['lbb_locale' => 'de']);
         $request->setSession($session);
         $response = self::$kernel->handle($request);
         self::assertSame(200, $response->getStatusCode());
@@ -94,18 +99,22 @@ final class WorkInboxTest extends DatabaseTestCase
         $html = new \DOMDocument();
         $html->loadHTML('<?xml encoding="UTF-8">'.$response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($html);
+        self::assertStringStartsWith('Wiedervorlagen · ', $xpath->evaluate('string(//title)'));
+        self::assertSame('Wiedervorlagen', $xpath->evaluate('string(//main//h1)'));
         self::assertSame(1, $xpath->query('//*[@data-inbox-row and count(.//a)=1]')->length);
         self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]/a[@href="/inbox" and @aria-current="true"]')->length);
+        self::assertSame('Wiedervorlagen', $xpath->evaluate('normalize-space(//nav[@class="studio-workspace-nav"]/a[@href="/inbox"])'));
         $href = $xpath->evaluate('string(//*[@data-inbox-row]//a/@href)');
         self::assertSame('/findings/'.$workbasket.'?tab=disclosure&return_to=%2Finbox%3Fgroup%3Dundated#wiedervorlage', $href);
 
-        $detail = Request::create(strtok($href, '#'));
+        $detail = Request::create(strtok($href, '#'), cookies: ['lbb_locale' => 'de']);
         $detail->setSession($session);
         $response = self::$kernel->handle($detail);
         self::assertSame(200, $response->getStatusCode());
         $html->loadHTML('<?xml encoding="UTF-8">'.$response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($html);
         self::assertSame('/inbox?group=undated', $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
+        self::assertSame('← Zu den Wiedervorlagen', $xpath->evaluate('normalize-space(//a[@class="studio-detail-back"])'));
         self::assertSame(1, $xpath->query('//*[@id="wiedervorlage"]')->length);
 
         $navigation = self::getContainer()->get(FindingNavigation::class);

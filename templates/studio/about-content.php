@@ -52,7 +52,7 @@
         <ul>
           <li><strong><?= $escape($t('Navigation und Darstellung')) ?></strong><p><?= $escape($t('Das Dock führt zur Erfassung, zum Review und zum Export. Über die Befehlspalette findest du Fälle und Aktionen. Wähle System, Hell oder Dunkel.')) ?></p></li>
           <li><strong><?= $escape($t('Erfassung fortsetzen')) ?></strong><p><?= $escape($t('Füge einzelne URLs oder Listen ein. Ausstehende Erfassungen bleiben im Browser gespeichert und frühere Sitzungen lassen sich fortsetzen oder zusammenführen.')) ?></p></li>
-          <li><strong><?= $escape($t('Belege prüfen und Fälle verwalten')) ?></strong><p><?= $escape($t('Im Review stehen Belege neben den Entscheidungen. Im Bestand kannst du Fälle über mehrere Seiten auswählen. Der Eingang zeigt offene Wiedervorlagen.')) ?></p></li>
+          <li><strong><?= $escape($t('Belege prüfen und Fälle verwalten')) ?></strong><p><?= $escape($t('Im Review stehen Belege neben den Entscheidungen. Im Bestand kannst du Fälle über mehrere Seiten auswählen. Unter Wiedervorlagen findest du offene Termine.')) ?></p></li>
         </ul>
       </section>
 

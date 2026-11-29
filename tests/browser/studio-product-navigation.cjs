@@ -153,6 +153,10 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       }
 
       await chooseWorkspace('/inbox');
+      const inboxLabel = locale === 'de' ? 'Wiedervorlagen' : 'Follow-ups';
+      assert.equal(await page.locator('main h1').innerText(), inboxLabel);
+      assert.ok((await page.title()).startsWith(inboxLabel + ' · '));
+      assert.equal((await productNav.locator('a[href="/inbox"]').textContent()).trim(), inboxLabel);
       assert.equal(await productNav.locator('a[href="/inbox"]').getAttribute('aria-current'), 'true');
       assert.deepEqual(await page.locator('[data-inbox-count]').allTextContents(), ['1', '1', '1', '1']);
       assert.equal(await page.locator('[data-inbox-row]').count(), 4);
@@ -193,6 +197,8 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
         await query.fill(alias);
         assert.equal(await palette.locator('[role="option"][data-href="/status"]').count(), 1);
       }
+      await query.fill(inboxLabel);
+      assert.match(await palette.locator('[role="option"][data-href="/inbox"]').innerText(), new RegExp(inboxLabel));
       await page.keyboard.press('Escape');
 
       if (mobile) {
