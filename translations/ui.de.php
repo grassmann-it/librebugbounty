@@ -35,4 +35,7 @@ return array_replace(array_combine(array_keys($english), array_keys($english)), 
     'Only XSS' => 'Nur XSS',
     'Only Information Disclosure' => 'Nur Informationsoffenlegung',
     'nav.review_ready' => 'Bildbereite Fälle: {count}',
+    'intake.case' => 'Fall',
+    'intake.cases' => 'Fälle',
+    'intake.pace_window' => 'Zeitfenster',
 ]);

@@ -20,10 +20,12 @@ import uuid
 PROJECT = Path(__file__).resolve().parents[2]
 SUITES = {
     "intake": "studio-intake.cjs",
+    "outbox": "studio-intake-outbox.cjs",
     "session": "studio-intake-session.cjs",
     "help": "studio-intake-help.cjs",
     "collapse": "studio-intake-collapse.cjs",
     "paste": "studio-intake-paste.cjs",
+    "clipboard": "studio-intake-clipboard.cjs",
     "release-update": "studio-release-update.cjs",
 }
 

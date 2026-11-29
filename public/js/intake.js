@@ -1,6 +1,70 @@
 (() => {
   'use strict';
 
+  function createIntakeClassifier({ maxUrlLength, hostnamePattern, allowIdn }) {
+    const absoluteScheme = /^[a-z][a-z0-9+.-]*:\/\//i;
+    const httpScheme = /^https?:\/\//i;
+    const whitespace = /[\p{White_Space}\uFEFF]/u;
+    const ipv4 = /^(?:(?:0|[1-9][0-9]{0,2})\.){3}(?:0|[1-9][0-9]{0,2})$/;
+    const trimAscii = (value) => value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+
+    function inspectUrl(value, source) {
+      const trimmed = value.trim();
+      const explicit = absoluteScheme.test(trimmed);
+      const url = explicit ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
+      // Backslashes in the query or fragment are payload characters (e.g. \x27); before them the browser would read "\" as "/".
+      const beforeQuery = url.split(/[?#]/, 1)[0];
+      if (/[\x00-\x1f\x7f]/.test(url) || /\\/.test(beforeQuery) || Array.from(url).length > maxUrlLength) return null;
+      // The existing form lets the server report unsupported schemes.
+      if (!httpScheme.test(url) && source !== 'form') return null;
+      const authority = url.replace(absoluteScheme, '').split(/[/?#]/, 1)[0];
+      const address = /^([^:@%]+)(?::([0-9]{1,5}))?$/.exec(authority);
+      if (!address || Number(address[2]) > 65535) return null;
+
+      const host = address[1];
+      const plainHost = host.replace(/^\.+|\.+$/g, '');
+      const idn = /[^\x00-\x7f]/.test(host);
+      if (idn && !allowIdn && source === 'batch-release') return null;
+      try {
+        const parsed = new URL(url);
+        const asciiHost = idn ? new URL('https://' + plainHost).hostname : plainHost;
+        if (!hostnamePattern.test(asciiHost)) return null;
+        if (/^[0-9.]+$/.test(plainHost) || ipv4.test(parsed.hostname)) {
+          if (!ipv4.test(plainHost) || plainHost.split('.').some((part) => Number(part) > 255)) return null;
+        }
+        return { url, unchanged: url === value, immediate: explicit && httpScheme.test(url)
+          && host === plainHost && !idn && !whitespace.test(value) };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    return function classifyIntakeText(text, source) {
+      // Live field paste preserves whole lines, including spaces and tabs inside a line.
+      const multiline = ['field-paste', 'field-paste-review', 'clipboard-fallback', 'clipboard-button', 'drop'].includes(source);
+      const values = (multiline ? text.split(/\r\n?|\n/) : [text]).map(trimAscii).filter((value) => value.trim());
+      const inspected = values.map((value) => inspectUrl(value, source));
+      const autoPaste = ['field-paste', 'background-paste', 'clipboard-button'].includes(source);
+      // A row that needs review holds the entire paste for approval.
+      const immediate = (autoPaste || (source === 'retry' && values[0] === text))
+        && inspected.every((item) => item?.unchanged && item.immediate);
+      // Add and checklist approval act on a value already visible to the user.
+      const approved = source === 'form' || source === 'batch-release';
+      const result = { submit: [], review: [], reject: [] };
+      values.forEach((value, index) => {
+        const item = inspected[index];
+        const target = !item ? result.reject : (immediate || (approved && item.unchanged)) ? result.submit : result.review;
+        target.push({ value, url: item?.url, index });
+      });
+      return result;
+    };
+  }
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = { createIntakeClassifier };
+    return;
+  }
+
   const i18n = window.LibreBugBountyI18n || { t: (key, parameters = {}) => String(key).replace(/\{([^}]+)\}/g, (match, name) => parameters[name] ?? match), dateTime: (value) => value };
   const t = i18n.t;
 
@@ -15,14 +79,22 @@
     const notesInput = form.elements.namedItem('annotate');
     const declaredTypeInput = form.elements.namedItem('declaredType');
     const submitButton = form.querySelector('button[type="submit"]');
+    const submitLabel = submitButton.querySelector('[data-intake-submit-label]');
+    const configurationBanner = form.querySelector('[data-intake-configuration]');
+    const configurationLink = form.querySelector('[data-intake-configuration-link]');
+    const clipboardButton = form.querySelector('[data-intake-clipboard]');
+    const pastePreference = root.querySelector('[data-intake-paste-preference]');
+    const urlField = urlInput?.closest('.intake-url-field');
+    const urlStatus = form.querySelector('#studio-intake-url-status');
+    const preferenceStatus = form.querySelector('#studio-intake-preference-status');
     const list = root.querySelector('#intake-history-list');
     const notice = root.querySelector('#intake-notice');
     const statusNotice = root.querySelector('#intake-status-notice');
     const storageNotice = root.querySelector('#intake-storage-notice');
     const history = root.querySelector('#intake-history');
     const toasts = root.querySelector('#intake-toasts');
-    if (![urlInput, payloadInput, notesInput, submitButton, list, notice, statusNotice, storageNotice, history, toasts].every(Boolean)) return;
-    const submitLabel = submitButton.textContent.trim();
+    if (![urlInput, payloadInput, notesInput, submitButton, clipboardButton, pastePreference, urlField, urlStatus, preferenceStatus,
+      list, notice, statusNotice, storageNotice, history, toasts].every(Boolean)) return;
     const batchPanel = form.querySelector('[data-intake-batch]');
     const batchTitle = batchPanel.querySelector('h2');
     const batchList = batchPanel.querySelector('[data-intake-batch-list]');
@@ -32,33 +104,41 @@
     const batchStatus = root.querySelector('[data-intake-batch-status]');
     const batchOptions = form.querySelector('[data-intake-batch-options]');
     const singleOptions = form.querySelector('[data-intake-single-options]');
-    const detailFields = [payloadInput, notesInput, declaredTypeInput].filter(Boolean);
+    const options = form.querySelector('details.intake-options');
     const batchViews = new WeakMap();
-    const validationInput = document.createElement('input');
-    validationInput.type = 'url';
-    validationInput.required = true;
+    const classifyIntakeText = createIntakeClassifier({
+      maxUrlLength: Number(root.dataset.intakeUrlMaxLength),
+      hostnamePattern: new RegExp(root.dataset.intakeHostnamePattern, 'i'),
+      allowIdn: root.dataset.intakeIdn === '1',
+    });
     const countLabel = root.querySelector('[data-intake-count]');
+    const historyTitle = root.querySelector('[data-intake-history-title]');
     const payloadLabel = root.querySelector('[data-intake-payload-label]');
     const storageKey = root.dataset.intakeStorageKey || 'librebugbounty.intake.v1';
     const createEndpoint = root.dataset.intakeCreateUrl || '/api/findings';
+    const batchEndpoint = root.dataset.intakeBatchUrl || createEndpoint.replace(/\/$/, '') + '/batch';
+    let batchSupported = true;
     const statusEndpoint = root.dataset.intakeStatusUrl || '/api/findings/status';
     const activityEndpoint = root.dataset.intakeActivityUrl || '/api/intake/activity';
     const activity = root.querySelector('[data-intake-activity]');
-    const activityToggle = root.querySelector('[data-intake-activity-toggle]');
-    const activityDetails = root.querySelector('#intake-activity-details');
-    const resultsAll = root.querySelector('[data-intake-results-all]');
-    const resultsReview = root.querySelector('[data-intake-results-review]');
-    const resultsErrors = root.querySelector('[data-intake-results-errors]');
+    const paceToggle = root.querySelector('[data-intake-pace-toggle]');
+    const paceMenu = root.querySelector('[data-intake-pace-menu]');
+    const paceOptions = [...paceMenu.querySelectorAll('[role="menuitemradio"]')];
     const errorsOnly = root.querySelector('[data-intake-errors-only]');
+    const errorsLabel = root.querySelector('[data-intake-errors-label]');
+    const reviewLinks = document.querySelectorAll('[data-footer-review-count]');
     const refreshButton = root.querySelector('[data-intake-refresh]');
     const table = root.querySelector('[data-intake-table]');
     const emptyState = root.querySelector('[data-intake-empty]');
     const renderedRows = new Map();
     const sessionOnly = root.querySelector('[data-intake-session-only]');
-    const periodControl = root.querySelector('[data-intake-period]');
-    const minutesControl = root.querySelector('[data-intake-minutes]');
     const activityNotice = root.querySelector('[data-intake-activity-notice]');
+    const sessionActionNotice = root.querySelector('[data-intake-session-action-notice]');
+    const previousSession = root.querySelector('[data-intake-session-summary]');
     const endSessionButton = root.querySelector('[data-intake-session-end]');
+    const endSessionConfirmation = root.querySelector('[data-intake-session-end-confirmation]');
+    const confirmEndSessionButton = root.querySelector('[data-intake-session-confirm-end]');
+    const cancelEndSessionButton = root.querySelector('[data-intake-session-cancel-end]');
     const resumeSessionButton = root.querySelector('[data-intake-session-resume]');
     const preferencesKey = 'librebugbounty.intake.preferences.v1';
     const maxEntries = 50;
@@ -66,8 +146,11 @@
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let entries = [];
     let saving = false;
+    let clipboardRead;
+    let pasteShortcut;
+    let savedPastePreference = root.dataset.intakePasteSubmit === '1';
+    let savingPastePreference = false;
     let batchRows = [];
-    let batchRun;
     let batchRowId = 0;
     let polling = false;
     let pollTimer;
@@ -76,16 +159,18 @@
     let submissionController;
     let statusController;
     let activityController;
+    let pendingActivityQuery;
     let activityTimer;
     let activitySequence = 0;
     let activityActionPending = false;
+    let endSessionTarget = null;
     let activitySnapshot = null;
     let activityEntries = [];
     let knownGeneration = 0;
     let knownScope = '';
     let previousMilestoneCount = null;
-    let announceMilestone = false;
-    let statsExpanded = false;
+    let pacePeriod = 'session';
+    let paceMinutes = '15';
     let statusReadSequence = 0;
     const latestStatuses = new Map();
     let channel;
@@ -94,10 +179,50 @@
     const findingLink = (id) => uuidPattern.test(text(id)) ? '/findings/' + encodeURIComponent(id) : null;
     const declaredType = (value) => declaredTypeInput && Array.from(declaredTypeInput.options).some((option) => option.value === value) ? value : 'unclassified';
     const draft = () => ({ url: urlInput.value, payload: payloadInput.value, defaultPayload: payloadInput.defaultValue, notes: notesInput.value, declaredType: declaredType(declaredTypeInput?.value) });
-    const unconfirmedError = 'Die Speicherung wurde nicht bestätigt. Die Anfrage kann angekommen sein. Deine Eingabe bleibt erhalten; eine erneute Übernahme erfolgt nur auf deinen Klick.';
+    const outboxKey = storageKey + '.outbox';
+    const journalKey = outboxKey + '.pending';
+    const outboxNotice = root.querySelector('[data-intake-outbox]');
+    const outboxStorageError = 'Die Ausgangswarteschlange konnte im Browser nicht gespeichert werden.';
+    const receiptGone = 'Der bereits gespeicherte Fall wurde inzwischen entfernt.';
+    const manualReviewError = 'Bitte prüfe den Bestand. Bei erneutem Senden wird die URL auf Duplikate geprüft.';
+    const legacyRetryErrors = [
+      'Die Speicherung konnte nach mehreren Versuchen nicht bestätigt werden.',
+      'The save could not be confirmed after several attempts.',
+      'Die Speicherung wurde nicht bestätigt. Die Anfrage kann angekommen sein. Deine Eingabe bleibt erhalten; eine erneute Übernahme erfolgt nur auf deinen Klick.',
+      'Die frühere Speicheranfrage wurde nicht bestätigt. Du kannst die Eingabe bewusst erneut übernehmen.',
+      'Die Speicherung konnte nicht bestätigt werden. Bitte prüfe den Bestand, bevor du die Eingabe erneut sendest.',
+      'Die Datenbank ist gerade belegt. Bitte versuche es in wenigen Sekunden erneut.',
+    ];
+    const validationStatuses = [400, 409, 422];
+    const staged = new Map();
+    const batchPending = new Map();
+    const seenReceipts = new Set();
+    let outbox = [];
+    let outboxTimer;
+    let outboxOperations = Promise.resolve();
+    let draining = false;
+    let recoverOutboxOnDrain = true;
+    let pageActive = true;
+    let editingId;
+    let configurationEdit;
+    let configurationRead;
+    let savingConfiguration = false;
+    let submittingEdit = false;
+    const batchLimit = 25;
+    const requestTimeout = 30000;
+    const activityTimeout = 30000;
+    const minBackoff = 2000;
+    const maxBackoff = 60000;
+    const maxJitter = 500;
+    const leaseDuration = 2 * requestTimeout;
+    // Intake receipts are retained for seven days. Leave a day of margin for automatic retries.
+    const automaticRetryWindow = 6 * 24 * 60 * 60 * 1000;
+    const database = openOutboxDatabase();
+    const sameDraft = (snapshot) => Object.entries(draft()).every(([key, value]) => value === snapshot[key]);
     const updatePayloadLabel = () => { if (payloadLabel) payloadLabel.textContent = payloadInput.value.trim() || payloadInput.placeholder; };
-    const failedSave = (entry) => ['failed', 'unconfirmed'].includes(entry.saveState);
-    const failedEntry = (entry) => failedSave(entry) || entry.status?.screenshot.state === 'failed';
+    const failedSave = (entry) => ['failed', 'unconfirmed', 'manual-review'].includes(entry.saveState);
+    const needsAttention = (entry) => failedSave(entry) || entry.saveState === 'deleted';
+    const failedEntry = (entry) => needsAttention(entry) || entry.status?.screenshot.state === 'failed';
     const observationLabelKeys = {
       still_vulnerable: 'Nachweis (still_vulnerable)',
       fixed: 'Kein Nachweis (fixed)',
@@ -117,7 +242,7 @@
     function persist() {
       updatePayloadLabel();
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, entries, draft: draft(), batchRows, errorsOnly: errorsOnly.checked }));
+        sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, entries, draft: draft(), batchRows, editingId, configurationEdit, errorsOnly: errorsOnly.checked }));
       } catch (_) {
         storageNotice.textContent = t('Der Sitzungsverlauf kann in diesem Browser gerade nicht gespeichert werden. Er bleibt bis zum Neuladen sichtbar.');
       }
@@ -165,10 +290,18 @@
 
     function restoreState() {
       batchRows = [];
+      editingId = undefined;
+      configurationEdit = undefined;
       try {
         const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
         if (stored && stored.version === 1 && Array.isArray(stored.entries)) {
           errorsOnly.checked = stored.errorsOnly === true;
+          editingId = text(stored.editingId) || undefined;
+          const savedConfiguration = stored.configurationEdit;
+          if (findingLink(savedConfiguration?.id) && typeof savedConfiguration.url === 'string'
+            && stored.draft?.url === savedConfiguration.url && savedConfiguration.initial) {
+            configurationEdit = savedConfiguration;
+          }
           if (Array.isArray(stored.batchRows)) {
             batchRows = stored.batchRows.filter((row) => typeof row?.value === 'string').map((row) => ({
               value: row.value, error: text(row.error), knownDuplicate: row.knownDuplicate === true,
@@ -179,7 +312,8 @@
             const findingId = findingLink(entry.findingId) ? entry.findingId : null;
             const saveState = ['confirmed', 'failed', 'unconfirmed'].includes(entry.saveState) ? entry.saveState : 'unconfirmed';
             const errorKey = text(entry.errorKey) || (saveState === 'failed'
-              ? 'Die Eingabe wurde nicht gespeichert. Bitte prüfen oder die Seite neu laden.' : '');
+              ? legacyRetryErrors.find((key) => entry.error === key || entry.error === t(key))
+                || 'Die Eingabe wurde nicht gespeichert. Bitte prüfen oder die Seite neu laden.' : '');
             restored.add(entry.localId);
             return {
               localId: entry.localId, url: entry.url, notes: text(entry.notes), payload: text(entry.payload), declaredType: declaredType(entry.declaredType),
@@ -191,7 +325,9 @@
               submittedAt: text(entry.submittedAt), findingId, outcome: entry.outcome === 'duplicate' ? 'duplicate' : 'stored',
               saveState: saveState === 'confirmed' && !findingId ? 'unconfirmed' : saveState,
               missing: entry.missing === true, status: normalizeStatus(entry.status, true),
-              errorKey,
+              attempts: Number(entry.attempts) || 0, failureStatus: entry.failureStatus,
+              idempotencyKey: text(entry.idempotencyKey) || undefined,
+              errorKey, errorParameters: entry.errorParameters,
               error: saveState === 'unconfirmed'
                 ? t('Die frühere Speicheranfrage wurde nicht bestätigt. Du kannst die Eingabe bewusst erneut übernehmen.')
                 : saveState === 'failed'
@@ -209,7 +345,7 @@
               const followsDefault = typeof stored.draft.defaultPayload === 'string'
                 ? stored.draft.payload === stored.draft.defaultPayload
                 : !stored.draft.url.trim() && !text(stored.draft.notes).trim();
-              payloadInput.value = followsDefault ? payloadInput.defaultValue : stored.draft.payload;
+              payloadInput.value = !configurationEdit && followsDefault ? payloadInput.defaultValue : stored.draft.payload;
             }
           }
         }
@@ -218,28 +354,30 @@
       }
     }
     restoreState();
+    renderConfiguration();
 
     try {
       const preferences = JSON.parse(localStorage.getItem(preferencesKey) || 'null');
-      if (preferences && sessionOnly && periodControl && minutesControl) {
+      if (preferences && sessionOnly) {
         sessionOnly.checked = preferences.sessionOnly !== false;
-        if (['session', 'today', 'window'].includes(preferences.period)) periodControl.value = preferences.period;
-        if ([5, 10, 15, 30, 60, 120].includes(Number(preferences.minutes))) minutesControl.value = String(preferences.minutes);
-        statsExpanded = preferences.statsExpanded === true;
+        const period = String(preferences.period);
+        const minutes = String(preferences.minutes);
+        if (paceOptions.some(option => option.dataset.intakePeriod === period)) pacePeriod = period;
+        if (paceOptions.some(option => option.dataset.intakeMinutes === minutes)) paceMinutes = minutes;
       }
     } catch (_) { /* Preferences are optional; server-backed sessions do not depend on web storage. */ }
-    applyStatsExpansion();
+    syncPaceOptions();
 
-    function applyStatsExpansion() {
-      if (!activityToggle || !activityDetails) return;
-      activityToggle.setAttribute('aria-expanded', String(statsExpanded));
-      activityDetails.hidden = !statsExpanded;
-      if (!statsExpanded) root.querySelector('[data-intake-milestone-notice]').textContent = '';
+    function syncPaceOptions() {
+      for (const option of paceOptions) {
+        const selected = option.dataset.intakePeriod === pacePeriod || option.dataset.intakeMinutes === paceMinutes;
+        option.setAttribute('aria-checked', String(selected));
+      }
     }
 
     function persistPreferences() {
       try {
-        localStorage.setItem(preferencesKey, JSON.stringify({ sessionOnly: sessionOnly.checked, period: periodControl.value, minutes: Number(minutesControl.value), statsExpanded }));
+        localStorage.setItem(preferencesKey, JSON.stringify({ sessionOnly: sessionOnly.checked, period: pacePeriod, minutes: Number(paceMinutes) }));
       } catch (_) { /* Keep the selected controls usable in memory. */ }
     }
 
@@ -257,37 +395,149 @@
       return t('Keine aufgezeichnete manuelle Bewertung');
     }
 
-    function retryButton(entry) {
-      const retry = element('button', '↻', 'lbb-btn lbb-btn--small lbb-btn--ghost');
-      retry.title = t('Eingabe ins Formular übernehmen');
-      retry.setAttribute('aria-label', retry.title);
-      retry.dataset.intakeRowAction = 'retry';
-      retry.type = 'button';
-      retry.addEventListener('click', () => {
-        if (saving) return;
-        urlInput.value = entry.url;
-        notesInput.value = entry.notes;
-        payloadInput.value = entry.payload;
-        if (declaredTypeInput) declaredTypeInput.value = declaredType(entry.declaredType);
-        persist();
-        urlInput.focus();
-        form.scrollIntoView({ block: 'nearest' });
-      });
-      return retry;
+    function entryDraft(entry, classified) {
+      return {
+        url: (classified.review[0] ?? classified.reject[0])?.value ?? entry.url,
+        notes: entry.notes,
+        payload: entry.payload ?? payloadInput.defaultValue,
+        declaredType: declaredType(entry.declaredType),
+      };
     }
 
-    function chip(label, tone, tooltip = '') {
-      const badge = element('span', label, 'lbb-badge lbb-badge--' + tone);
+    function hasDraft() {
+      const current = draft();
+      return current.url || current.notes !== notesInput.defaultValue
+        || current.payload !== current.defaultPayload || current.declaredType !== 'unclassified';
+    }
+
+    function mayReplaceDraft(next) {
+      const current = draft();
+      return !hasDraft() || Object.keys(next).every((key) => current[key] === next[key])
+        || window.confirm(t('Aktuellen Entwurf ersetzen?'));
+    }
+
+    function restoreEntryDraft(entry, next, configure = false, savedConfiguration) {
+      clearUrlStatus();
+      notice.textContent = '';
+      editingId = entry.outbox && failedSave(entry) ? entry.localId : undefined;
+      configurationEdit = savedConfiguration;
+      urlInput.value = next.url;
+      notesInput.value = next.notes;
+      payloadInput.value = next.payload;
+      if (declaredTypeInput) declaredTypeInput.value = next.declaredType;
+      options.open = true;
+      renderConfiguration();
+      renderBatch();
+      persist();
+      form.scrollIntoView({ block: configure ? 'start' : 'nearest' });
+      (configure ? (declaredTypeInput ?? payloadInput) : urlInput).focus();
+    }
+
+    function renderConfiguration() {
+      configurationBanner.hidden = !configurationEdit;
+      if (configurationEdit) configurationLink.href = findingLink(configurationEdit.id);
+      urlInput.readOnly = Boolean(configurationEdit);
+      clipboardButton.hidden = Boolean(configurationEdit);
+      submitLabel.textContent = t(configurationEdit ? 'Änderungen speichern' : 'Hinzufügen');
+    }
+
+    function configurationError(data, id) {
+      notice.textContent = text(data?.error) || t('Die Änderungen konnten nicht bestätigt werden. Dein Entwurf bleibt erhalten.');
+      if (data?.detailUrl === findingLink(id)) {
+        const link = element('a', t('Fall öffnen'));
+        link.href = findingLink(id);
+        notice.append(' ', link);
+      }
+      notice.scrollIntoView({ block: 'nearest' });
+    }
+
+    function configurationSnapshot(data) {
+      const { id, url, notes, payload, declaredType } = data;
+      const initial = entryDraft(data, { review: [], reject: [] });
+      initial.notes = initial.notes.replace(/\r\n?/g, '\n');
+      initial.payload = initial.payload.replace(/[\r\n]/g, '');
+      return { id, url, initial, previous: { notes, payload, declaredType } };
+    }
+
+    async function requestConfiguration(id, changes) {
+      const response = await fetch(createEndpoint.replace(/\/$/, '') + '/' + encodeURIComponent(id) + '/intake-configuration', {
+        method: changes ? 'PATCH' : 'GET', credentials: 'same-origin', cache: 'no-store',
+        headers: changes ? { Accept: 'application/json', 'Content-Type': 'application/json' } : { Accept: 'application/json' },
+        body: changes ? JSON.stringify({ ...changes, _token: form.dataset.intakeConfigurationToken }) : undefined,
+        signal: AbortSignal.timeout(requestTimeout),
+      });
+      const data = await response.json();
+      return { data, confirmed: response.ok && data.id === id && typeof data.url === 'string'
+        && ['notes', 'payload', 'declaredType'].every((key) => typeof data[key] === 'string') };
+    }
+
+    async function openSavedConfiguration(entry) {
+      if (savingConfiguration) return;
+      const request = { draft: draft(), edit: configurationEdit, lifecycle };
+      configurationRead = request;
+      const current = () => configurationRead === request && pageActive && lifecycle === request.lifecycle
+        && configurationEdit === request.edit && sameDraft(request.draft);
+      try {
+        const { data, confirmed } = await requestConfiguration(entry.findingId);
+        if (!current()) return;
+        if (!confirmed) return configurationError(data, entry.findingId);
+        const edit = configurationSnapshot(data);
+        if (mayReplaceDraft(edit.initial)) {
+          restoreEntryDraft(entry, edit.initial, true, edit);
+        }
+      } catch (_) {
+        if (current()) configurationError(null, entry.findingId);
+      }
+    }
+
+    function closeConfiguration() {
+      configurationEdit = undefined;
+      urlInput.value = '';
+      notesInput.value = notesInput.defaultValue;
+      payloadInput.value = payloadInput.defaultValue;
+      declaredTypeInput.value = 'unclassified';
+      renderConfiguration();
+      renderBatch();
+      persist();
+      urlInput.focus();
+    }
+
+    configurationBanner.querySelector('[data-intake-configuration-cancel]').addEventListener('click', () => {
+      if (savingConfiguration || !mayReplaceDraft(configurationEdit.initial)) return;
+      closeConfiguration();
+      notice.textContent = '';
+    });
+
+    function closeRowDetails(details, restoreFocus = true) {
+      details.open = false;
+      if (restoreFocus) details.querySelector('summary').focus({ preventScroll: true });
+    }
+
+    function rowAction(label, action, handler, icon) {
+      const button = element('button', icon ?? t(label), 'lbb-btn lbb-btn--small');
+      if (icon) {
+        button.classList.add('lbb-btn--ghost');
+        button.title = t(label);
+        button.setAttribute('aria-label', button.title);
+      }
+      button.type = 'button';
+      button.dataset.intakeRowAction = action;
+      button.addEventListener('click', handler);
+      return button;
+    }
+
+    function chip(label, tone, tooltip = '', quiet = false) {
+      const badge = element('span', label, 'lbb-badge lbb-badge--' + tone + (quiet ? ' intake-chip-quiet' : ''));
       if (tooltip) badge.title = tooltip;
       return badge;
     }
 
-    function studioEntry(entry) {
-      const row = element('tr');
+    function studioEntry(entry, row = element('tr')) {
       row.dataset.intakeEntry = entry.localId;
       row.dataset.saveState = entry.saveState;
       row.classList.toggle('intake-row-error', failedEntry(entry));
       if (entry.findingId) row.dataset.findingId = entry.findingId;
+      else delete row.dataset.findingId;
 
       const saved = entry.saveState === 'confirmed';
       const href = saved && !entry.missing ? findingLink(entry.findingId) : null;
@@ -309,16 +559,22 @@
       name.scope = 'row';
       name.append(finding);
 
-      const saveLabels = { saving: 'Speichert …', failed: 'Nicht gespeichert', unconfirmed: 'Nicht bestätigt' };
+      const saveLabels = {
+        waiting: 'Wartet', sending: 'Sendet', failed: entry.outbox ? 'Fehlgeschlagen' : 'Nicht gespeichert',
+        unconfirmed: 'Nicht bestätigt', 'manual-review': 'Manuell prüfen', deleted: 'Gelöscht',
+      };
       const saveLabel = entry.missing ? 'Nicht auffindbar' : saved
         ? (entry.outcome === 'duplicate' ? 'Schon vorhanden' : 'Gespeichert') : saveLabels[entry.saveState];
-      const saveTone = failedSave(entry) || entry.missing ? 'err' : saved && entry.outcome !== 'duplicate' ? 'info' : 'outline';
+      const saveText = entry.saveState === 'waiting' && entry.attempts
+        ? t('Wartet ({count}. Versuch)', { count: formatNumber(entry.attempts + 1) })
+        : t(saveLabel);
+      const saveTone = needsAttention(entry) || entry.missing ? 'err' : saved && entry.outcome !== 'duplicate' ? 'info' : 'outline';
       const saveCell = element('td', undefined, 'intake-save-column');
-      saveCell.append(chip(t(saveLabel), saveTone));
+      saveCell.append(chip(saveText, saveTone, '', saveTone === 'info'));
 
       const screenshot = href ? entry.status?.screenshot : null;
       const imageCell = element('td');
-      const captureOnPhone = !failedSave(entry) && !entry.missing &&
+      const captureOnPhone = saved && !entry.missing &&
         (entry.outcome !== 'duplicate' || screenshot?.state === 'failed');
       const imageInfo = element('span', undefined, captureOnPhone ? '' : 'intake-desktop-status');
       if (screenshot) {
@@ -328,13 +584,14 @@
         };
         const [label, tone] = imageChips[screenshot.state];
         row.dataset.screenshotState = screenshot.state;
-        imageInfo.append(chip(t(label), tone, t(screenshot.labelKey)));
+        imageInfo.append(chip(t(label), tone, t(screenshot.labelKey), screenshot.state === 'available'));
       } else {
+        delete row.dataset.screenshotState;
         imageInfo.textContent = href ? t('Lädt …') : '—';
       }
       imageCell.append(imageInfo);
       if (!captureOnPhone) {
-        const phoneStatus = chip(t(saveLabel), saveTone);
+        const phoneStatus = chip(saveText, saveTone, '', saveTone === 'info');
         phoneStatus.classList.add('intake-phone-status');
         imageCell.append(phoneStatus);
       }
@@ -342,7 +599,7 @@
       const machine = href ? entry.status?.machine : null;
       const machineCell = element('td', undefined, 'intake-machine');
       const machineDetails = [machine?.source && t(machine.source), Number.isFinite(Date.parse(machine?.at)) && i18n.dateTime(new Date(machine.at))].filter(Boolean).join(' · ');
-      if (machine) machineCell.append(chip(t(machine.label), machine.tone, machineDetails));
+      if (machine) machineCell.append(chip(t(machine.label), machine.tone, machineDetails, machine.tone === 'info'));
       else machineCell.textContent = '—';
 
       const timeCell = element('td', undefined, 'intake-time');
@@ -353,10 +610,12 @@
       }
       timeCell.append(time);
 
-      const actions = element('td', undefined, 'intake-row-action');
+      const actions = row.lastElementChild ?? element('td', undefined, 'intake-row-action');
+      const previousTools = actions.firstElementChild;
       const tools = element('div', undefined, 'intake-row-tools');
-      if (failedSave(entry)) tools.append(retryButton(entry));
       const details = element('details', undefined, 'intake-row-details');
+      details.setAttribute('name', 'intake-row-details');
+      details.open = previousTools?.querySelector('details').open ?? false;
       const summary = element('summary', '⋯');
       summary.setAttribute('aria-label', t('Details zu {host}', { host: domain }));
       summary.dataset.intakeRowAction = 'details';
@@ -364,8 +623,48 @@
       info.append(element('code', entry.url));
       if (entry.outcome === 'duplicate') info.append(element('p', t('Schon vorhanden')));
       if (machine) info.append(element('p', [t('Maschine'), t(machine.label), machineDetails].filter(Boolean).join(' · ')));
-      const error = entry.error || screenshot?.error;
+      const error = entry.errorKey ? t(entry.errorKey, entry.errorParameters) : entry.error || screenshot?.error;
       if (error) info.append(element('p', error, 'intake-row-message'));
+      const menuActions = element('div', undefined, 'intake-menu-actions');
+      if (failedSave(entry)) {
+        // Send again / ↻ always sends with the stored values (Tom); it never moves the URL into the form.
+        // The server validates the URL and de-duplicates, so an invalid or already saved URL cannot create a second case.
+        const resend = async () => {
+          if (details.open) closeRowDetails(details);
+          // Same client gate as a normal submit (userinfo, invalid hosts/ports, non-http schemes stay blocked).
+          if (!classifyIntakeText(entry.url, 'form').submit.length) {
+            urlStatus.dataset.tone = 'error';
+            urlStatus.textContent = t('Die URL oder ihre Domain ist ungültig.');
+            return;
+          }
+          if (entry.outbox) {
+            await updateFailed(entry, true);
+            return;
+          }
+          enqueue([{ ...newEntry({
+            url: entry.url, notes: entry.notes ?? '', payload: entry.payload ?? payloadInput.defaultValue,
+            declaredType: declaredType(entry.declaredType),
+          }), allowDuplicate: true }]);
+        };
+        tools.append(rowAction('Erneut senden', 'retry', resend, '↻'));
+        menuActions.append(rowAction('Erneut senden', 'resend', resend));
+      }
+      if (entry.outbox && needsAttention(entry)) menuActions.append(rowAction('Entfernen', 'remove', () => updateFailed(entry, false)));
+      if (entry.saveState !== 'deleted') menuActions.append(rowAction('Mit anderer Konfiguration senden', 'configure', () => {
+        if (entry.findingId) {
+          closeRowDetails(details);
+          openSavedConfiguration(entry);
+          return;
+        }
+        const next = entryDraft(entry, classifyIntakeText(entry.url, 'configure'));
+        if (!mayReplaceDraft(next)) {
+          summary.focus({ preventScroll: true });
+          return;
+        }
+        closeRowDetails(details, false);
+        restoreEntryDraft(entry, next, true);
+      }));
+      info.append(menuActions);
       if (entry.notes) info.append(element('p', t('Notiz') + ': ' + entry.notes));
       if (screenshot?.state === 'failed') {
         const evidence = element('a', t('Bildaufnahme öffnen'));
@@ -375,8 +674,21 @@
       }
       details.append(summary, info);
       tools.append(details);
-      actions.append(tools);
-      row.append(name, saveCell, imageCell, machineCell, timeCell, actions);
+      const cells = [name, saveCell, imageCell, machineCell, timeCell];
+      if (previousTools) {
+        // Keep the live region mounted while status and controls change.
+        const status = actions.lastElementChild;
+        if (status.textContent !== saveText) status.textContent = saveText;
+        previousTools.replaceWith(tools);
+        cells.forEach((cell, index) => row.cells[index].replaceWith(cell));
+      } else {
+        const status = element('span', saveText, 'lbb-visually-hidden');
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        status.setAttribute('aria-atomic', 'true');
+        actions.append(tools, status);
+        row.append(...cells, actions);
+      }
       return row;
     }
 
@@ -398,7 +710,10 @@
     }
 
     function visibleEntries() {
-      const recovering = entries.filter((entry) => ['failed', 'unconfirmed', 'saving'].includes(entry.saveState));
+      const queued = openOutboxEntries();
+      const recovering = [...queued.filter(needsAttention), ...queued.filter((entry) => entry.saveState === 'sending'),
+        ...queued.filter((entry) => entry.saveState === 'waiting'),
+        ...entries.filter((entry) => failedSave(entry) && !staged.has(entry.localId))];
       const recoveringIds = new Set(recovering.map((entry) => entry.localId));
       const offlineGlobal = !activitySnapshot && sessionOnly?.checked === false;
       const globalHistory = [...activityEntries];
@@ -437,23 +752,23 @@
 
     function render() {
       renderBatch();
+      const queued = openOutboxEntries();
+      const counts = { waiting: 0, sending: 0, failed: 0 };
+      for (const entry of queued) counts[needsAttention(entry) ? 'failed' : entry.saveState]++;
+      const summary = queued.length ? t('{waiting} warten · {sending} sendet · {failed} fehlgeschlagen', counts) : '';
+      if (outboxNotice.textContent !== summary) outboxNotice.textContent = summary;
       const recent = visibleEntries();
       const globalHistory = activitySnapshot ? activitySnapshot.history.scope === 'all' : sessionOnly?.checked === false;
       const failed = recent.filter(failedEntry);
       const displayed = errorsOnly.checked ? failed : recent;
-      const captured = new Set(recent.filter((entry) => entry.saveState === 'confirmed' && !entry.missing && entry.outcome === 'stored')
-        .map((entry) => entry.findingId));
-      const reviewCount = activitySnapshot?.reviewReadyCount;
-      const capturedCount = globalHistory ? captured.size : Math.max(captured.size, Number(currentSession()?.count) || 0);
-      resultsAll.textContent = t('{count} erfasst', { count: formatNumber(capturedCount) });
-      resultsReview.textContent = Number.isInteger(reviewCount) ? t('{count} prüfen', { count: formatNumber(reviewCount) }) : t('Prüfen');
-      resultsErrors.textContent = t('{count} fehlgeschlagen', { count: formatNumber(failed.length) });
-
-      countLabel.textContent = t('Letzte {count}', { count: displayed.length });
+      errorsLabel.textContent = failed.length ? t('Nur Fehler ({count})', { count: formatNumber(failed.length) }) : t('Nur Fehler');
+      historyTitle.textContent = t(errorsOnly.checked ? 'Fehler im Verlauf' : 'Verlauf');
+      countLabel.textContent = formatNumber(displayed.length);
+      countLabel.hidden = displayed.length === 0;
       table.hidden = displayed.length === 0;
       emptyState.hidden = displayed.length > 0;
       emptyState.querySelector('p').textContent = t(errorsOnly.checked ? 'Keine Fehler im Verlauf' : globalHistory ? 'Noch keine Fälle im Bestand' : 'Bereit für die erste URL');
-      emptyState.querySelector('span').textContent = t(errorsOnly.checked ? 'Deaktiviere den Fehlerfilter für alle Einträge.' : globalHistory ? 'Neue gespeicherte Fälle erscheinen hier.' : 'Einfügen, Enter. Dein Verlauf erscheint hier.');
+      emptyState.querySelector('span').textContent = t(errorsOnly.checked ? 'Deaktiviere den Fehlerfilter für alle Einträge.' : 'Neue gespeicherte Fälle erscheinen hier.');
 
       renderRows(displayed);
       const hint = root.querySelector('[data-intake-history-hint]');
@@ -475,10 +790,7 @@
         const signature = JSON.stringify(entry);
         let view = renderedRows.get(entry.localId);
         if (view?.signature !== signature) {
-          const row = studioEntry(entry);
-          row.querySelector('details').open = view?.row.querySelector('details').open ?? false;
-          view?.row.replaceWith(row);
-          view = { row, signature };
+          view = { row: studioEntry(entry, view?.row), signature };
           renderedRows.set(entry.localId, view);
         }
         if (list.children[index] !== view.row) list.insertBefore(view.row, list.children[index] ?? null);
@@ -503,44 +815,91 @@
       return t('{hours} Std {minutes} Min', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
     };
 
+    const shortDate = new Intl.DateTimeFormat(i18n.languageTag || 'de-DE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
+    const formatCases = (count) => t(count === 1 ? '{count} Fall' : '{count} Fälle', { count: formatNumber(count) });
+    const milestones = [10, 25, 50, 100];
+    const nextMilestone = count => milestones.find(goal => count < goal) ?? (Math.floor(count / 100) + 1) * 100;
+
+    function sessionRange(session) {
+      const start = new Date(session.startedAt);
+      const end = new Date(session.endedAt || session.lastActivityAt);
+      const startDate = shortDate.format(start);
+      const endDate = shortDate.format(end);
+      return startDate + ' ' + formatTime(start) + '–' + (endDate === startDate ? '' : endDate + ' ') + formatTime(end);
+    }
+
     function renderActivity() {
       if (!activity || !activitySnapshot) return;
-      const stats = activitySnapshot.stats || {};
-      const session = currentSession();
-      const active = activitySnapshot.activeSession;
-      const count = Math.max(0, Number(stats.count) || 0);
-      const minutes = Number(stats.minutes) || Number(minutesControl?.value) || 15;
-      root.querySelector('[data-intake-stat-count]').textContent = formatNumber(count);
-      const milestone = [10, 25, 50, 100].find((goal) => count < goal) || (Math.floor(count / 100) + 1) * 100;
-      root.querySelector('[data-intake-milestone-label]').textContent = [10, 25, 50, 100].includes(count)
-        ? t('{count} geschafft · weiter bis {next}', { count: formatNumber(count), next: formatNumber(milestone) })
-        : t('Etappe {count}', { count: formatNumber(milestone) });
-      root.querySelector('[data-intake-stat-pace]').textContent = t('{count} letzte {minutes} Min · davor {previous}', { count: formatNumber(stats.currentCount), minutes, previous: formatNumber(stats.previousCount) });
-      const partialComparison = ['session', 'today'].includes(stats.period) && Number(stats.durationSeconds) < minutes * 120;
-      root.querySelector('[data-intake-stat-average]').textContent = stats.averagePerWindow === null
-        ? t('Anlaufphase · Ø ab {minutes} Min', { minutes })
-        : partialComparison
-          ? t('Ø {count}/{minutes} Min · Anlaufphase', { count: formatNumber(stats.averagePerWindow, 1), minutes })
-          : t('Ø {count} pro {minutes} Min', { count: formatNumber(stats.averagePerWindow, 1), minutes });
-      root.querySelector('[data-intake-stat-time]').textContent = session
-        ? t('{duration} · seit {time}', { duration: formatDuration(session.durationSeconds), time: formatTime(session.startedAt) })
-        : t('Noch keine Session');
-      endSessionButton.hidden = !active;
-      endSessionButton.disabled = activityActionPending || saving;
-      root.querySelector('[data-intake-activity-context]').textContent = t(stats.period === 'session'
-        ? 'Nur deine URL-Erfassungen · 2 Std. 30 Min. ohne Erfassung trennen Sessions.'
-        : 'Gesamter Bestand · inklusive Importe · Tagesgrenze Europe/Berlin.');
-      const summary = root.querySelector('[data-intake-session-summary]');
-      const resumable = activitySnapshot.resumableSession;
-      summary.hidden = !resumable;
-      if (resumable) {
-        root.querySelector('[data-intake-session-summary-text]').textContent = t('{count} neue Fälle in {duration}. {ending}', {
-          count: formatNumber(resumable.count), duration: formatDuration(resumable.durationSeconds),
-          ending: t(resumable.state === 'idle' ? 'Nach 2 Std. 30 Min. ohne Erfassung pausiert.' : 'Session abgeschlossen.'),
-        });
+      const { activeSession: active, resumableSession: resumable, personalTodayCount, stats } = activitySnapshot;
+      const count = active?.count ?? personalTodayCount ?? 0;
+      const sessionTitle = root.querySelector('#intake-session-title');
+      sessionTitle.textContent = t(active ? 'Diese Session' : 'Heute selbst erfasst');
+      const countDisplay = root.querySelector('[data-intake-session-count]');
+      countDisplay.querySelector('strong').textContent = formatNumber(count);
+      countDisplay.querySelector('[data-intake-case-label]').textContent = t(count === 1 ? 'intake.case' : 'intake.cases');
+
+      const next = nextMilestone(count);
+      const stretch = nextMilestone(next);
+      const values = { count: formatNumber(count), next: formatNumber(next), rest: formatNumber(next - count), stretch: formatNumber(stretch) };
+      const bar = root.querySelector('[data-intake-milestone]');
+      bar.max = next;
+      bar.value = count;
+      bar.parentElement.style.setProperty('--intake-milestone-position', (next / stretch * 100) + '%');
+      bar.setAttribute('aria-label', t('Fortschritt zur Etappe {next}', values));
+      bar.setAttribute('aria-valuetext', t('{count} von {next}', values));
+      root.querySelector('[data-intake-milestone-label]').textContent = t('noch {rest} bis Etappe {next} · Stretch {stretch}', values);
+
+      const meta = root.querySelector('[data-intake-session-meta]');
+      root.querySelector('[data-intake-session-loading]').hidden = true;
+      meta.hidden = !active;
+      if (active) {
+        meta.textContent = t('seit {time} · {duration}', { time: formatTime(active.startedAt), duration: formatDuration(active.durationSeconds) });
       }
+      if (endSessionTarget && (endSessionTarget.id !== active?.id || endSessionTarget.generation !== knownGeneration)) {
+        endSessionTarget = null;
+      }
+      endSessionButton.hidden = !active || endSessionTarget !== null;
+      endSessionButton.disabled = activityActionPending || saving;
+      endSessionConfirmation.hidden = endSessionTarget === null;
+      confirmEndSessionButton.disabled = activityActionPending || saving;
+      paceToggle.disabled = false;
+
+      const minutes = stats.minutes;
+      root.querySelector('[data-intake-pace-count]').textContent = formatNumber(stats.currentCount);
+      root.querySelector('[data-intake-pace-window]').textContent = t('in den letzten {minutes} Min', { minutes });
+      root.querySelector('[data-intake-stat-pace]').textContent = t('Davor {count}', { count: formatNumber(stats.previousCount) });
+      const average = root.querySelector('[data-intake-stat-average]');
+      average.hidden = stats.period !== 'session' || (!active && !resumable);
+      if (!average.hidden) {
+        average.textContent = stats.averagePerWindow === null
+          ? t('Ø ab {minutes} Min', { minutes })
+          : t('Ø {count} pro {minutes} Min', { count: formatNumber(stats.averagePerWindow, 1), minutes });
+      }
+      if (resumable) {
+        previousSession.querySelector('[data-intake-session-summary-text]').textContent = t('Vorige Session · {cases} · {duration}', {
+          cases: formatCases(resumable.count), duration: formatDuration(resumable.durationSeconds),
+        });
+        resumeSessionButton.textContent = t(active ? 'Zusammenführen' : 'Fortsetzen');
+        resumeSessionButton.setAttribute('aria-label', t(active ? 'Mit voriger Session zusammenführen' : 'Vorige Session fortsetzen'));
+      } else if (previousSession.contains(document.activeElement)) {
+        sessionTitle.focus({ preventScroll: true });
+      }
+      previousSession.hidden = !resumable;
       resumeSessionButton.disabled = activityActionPending || saving;
-      activity.hidden = false;
+    }
+
+    function updateReviewBadge(count) {
+      if (!Number.isInteger(count)) return;
+      const label = t('nav.review_ready', { count: formatNumber(count) });
+      for (const link of reviewLinks) {
+        const badge = link.querySelector('[data-footer-count="review"]');
+        const accessibleCount = link.querySelector('[data-footer-count-label="review"]');
+        const visible = count > 99 ? '99+' : formatNumber(count);
+        if (badge.textContent !== visible) badge.textContent = visible;
+        if (accessibleCount.textContent !== label) accessibleCount.textContent = label;
+        badge.hidden = accessibleCount.hidden = false;
+        badge.dataset.studioReviewReadyCount = String(count);
+      }
     }
 
     function rememberStatus(id, status, missing, sequence) {
@@ -562,18 +921,28 @@
       }
       if (generation < knownGeneration) return false;
       knownGeneration = generation;
-      activitySnapshot = data;
-      const session = data.activeSession || data.resumableSession;
-      if (statsExpanded && announceMilestone && session && previousMilestoneCount?.id === session.id) {
-        const crossed = [10, 25, 50, 100].filter((goal) => previousMilestoneCount.count < goal && Number(session.count) >= goal).pop();
-        if (crossed) root.querySelector('[data-intake-milestone-notice]').textContent = t('Etappe {count} erreicht. Gut erfasst!', { count: crossed });
+      const active = data.activeSession;
+      const sameSession = previousMilestoneCount?.id === active?.id;
+      const priorCount = sameSession ? previousMilestoneCount?.count ?? 0 : 0;
+      if (active && activitySnapshot && (sameSession || !activitySnapshot.activeSession)) {
+        const reached = active.count >= 100 ? Math.floor(active.count / 100) * 100
+          : milestones.findLast((goal) => active.count >= goal);
+        if (reached > priorCount) {
+          root.querySelector('[data-intake-milestone-notice]').textContent = t('Etappe {count} geschafft', { count: formatNumber(reached) });
+        }
       }
-      previousMilestoneCount = session ? { id: session.id, count: Number(session.count) || 0 } : null;
-      announceMilestone = false;
+      previousMilestoneCount = active ? { id: active.id, count: Math.max(active.count, priorCount) } : null;
+      activitySnapshot = data;
+      delete activity.dataset.stale;
+      activityNotice.textContent = '';
+      updateReviewBadge(data.reviewReadyCount);
+      const session = active || data.resumableSession;
       activityEntries = data.history.findings.filter((finding) => findingLink(finding.id)).map((finding) => {
         const current = rememberStatus(finding.id, normalizeStatus(finding.status), false, statusRead);
         return {
-          localId: 'finding-' + finding.id, findingId: finding.id, url: text(finding.url), notes: '', payload: '',
+          localId: 'finding-' + finding.id, findingId: finding.id, url: text(finding.url),
+          notes: text(finding.notes), payload: typeof finding.payload === 'string' ? finding.payload : undefined,
+          declaredType: declaredType(finding.declaredType),
           submittedAt: text(finding.createdAt), saveState: 'confirmed', outcome: 'stored', missing: current.missing,
           status: current.status, errorKey: '', error: '',
         };
@@ -618,7 +987,7 @@
     }
 
     function activityQuery() {
-      return new URLSearchParams({ period: periodControl?.value || 'session', minutes: minutesControl?.value || '15', history: sessionOnly?.checked === false ? 'all' : 'session' });
+      return new URLSearchParams({ period: pacePeriod, minutes: paceMinutes, history: sessionOnly?.checked === false ? 'all' : 'session' });
     }
 
     function scheduleActivity() {
@@ -626,37 +995,42 @@
       if (document.visibilityState === 'visible') activityTimer = setTimeout(refreshActivity, idlePollDelay);
     }
 
-    async function refreshActivity() {
-      if (!activity || saving || activityActionPending || document.visibilityState !== 'visible') return;
+    async function refreshActivity({ force = false } = {}) {
+      if (!activity || activityActionPending || document.visibilityState !== 'visible') return;
+      const query = String(activityQuery());
+      // Focus and visibility events share an in-flight read for the same view.
+      if (!force && query === pendingActivityQuery) return;
       clearTimeout(activityTimer);
       activityController?.abort();
       const controller = new AbortController();
       activityController = controller;
+      pendingActivityQuery = query;
       const sequence = ++activitySequence;
       const statusRead = ++statusReadSequence;
       const requestLifecycle = lifecycle;
-      const timeout = setTimeout(() => controller.abort(), 10000);
+      const timeout = setTimeout(() => controller.abort(), activityTimeout);
       activity.setAttribute('aria-busy', 'true');
       try {
-        const response = await fetch(activityEndpoint + '?' + activityQuery(), { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        const response = await fetch(activityEndpoint + '?' + query, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('activity unavailable');
         const data = await response.json();
         if (requestLifecycle !== lifecycle || sequence !== activitySequence) return;
-        if (!response.ok) throw new Error('activity unavailable');
-        if (!applyActivity(data, statusRead)) return;
-        activityNotice.textContent = '';
+        applyActivity(data, statusRead);
       } catch (_) {
         if (requestLifecycle !== lifecycle || sequence !== activitySequence) return;
-        activity.hidden = false;
         if (activitySnapshot) {
           sessionOnly.checked = activitySnapshot.history.scope !== 'all';
-          periodControl.value = activitySnapshot.stats.period;
-          minutesControl.value = String(activitySnapshot.stats.minutes);
           persistPreferences();
+          activity.dataset.stale = '';
+          activityNotice.textContent = t('Stand {time} · Aktualisierung fehlgeschlagen', { time: formatTime(activitySnapshot.now) });
+        } else {
+          root.querySelector('[data-intake-session-loading]').hidden = true;
+          activityNotice.textContent = t('Erfassungsfortschritt derzeit nicht verfügbar');
         }
-        activityNotice.textContent = t('Fortschritt und gemeinsamer Verlauf sind gerade nicht erreichbar. Deine Eingabe bleibt benutzbar.');
       } finally {
         clearTimeout(timeout);
         if (requestLifecycle === lifecycle && sequence === activitySequence) {
+          pendingActivityQuery = undefined;
           activity.removeAttribute('aria-busy');
           scheduleActivity();
         }
@@ -666,34 +1040,45 @@
     async function changeSession(action) {
       const target = action === 'end' ? activitySnapshot?.activeSession : activitySnapshot?.resumableSession;
       if (!target || saving || activityActionPending) return;
+      const active = activitySnapshot.activeSession;
+      const confirmedMerge = action === 'resume' && active?.count > 0;
+      if (confirmedMerge && !window.confirm(t('Aktuelle Session ({activeCases} seit {activeStart}) in vorige Session ({previousCases}, {previousRange}) zusammenführen?', {
+        activeCases: formatCases(active.count),
+        activeStart: shortDate.format(new Date(active.startedAt)) + ' ' + formatTime(active.startedAt),
+        previousCases: formatCases(target.count),
+        previousRange: sessionRange(target),
+      }))) return;
+      sessionActionNotice.textContent = '';
       activityActionPending = true;
       ++activitySequence;
       activityController?.abort();
+      pendingActivityQuery = undefined;
       clearTimeout(activityTimer);
       renderActivity();
       const controller = new AbortController();
       activityController = controller;
       const requestLifecycle = lifecycle;
       const statusRead = ++statusReadSequence;
-      const timeout = setTimeout(() => controller.abort(), 10000);
+      const timeout = setTimeout(() => controller.abort(), activityTimeout);
       try {
         const body = { _token: form.elements.namedItem('_token').value, action, sessionId: target.id,
           expectedSessionGeneration: Number(activitySnapshot?.sessionGeneration) || 0,
-          expectedActiveSessionId: activitySnapshot?.activeSession?.id || null };
+          expectedActiveSessionId: active?.id || null, confirmedMerge };
         const response = await fetch(activityEndpoint + '?' + activityQuery(), { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body), signal: controller.signal });
         const data = await response.json();
         if (requestLifecycle !== lifecycle) return;
         if (!response.ok) {
-          if (response.status === 409) activityNotice.textContent = t('Die Session hat sich in einem anderen Tab geändert. Der aktuelle Stand wird geladen.');
+          if (response.status === 409) sessionActionNotice.textContent = t('Die Session hat sich in einem anderen Tab geändert. Der aktuelle Stand wird geladen.');
           else throw new Error('session action unavailable');
         } else {
           applyActivity(data, statusRead);
-          activityNotice.textContent = t(action === 'end' ? 'Session beendet. Die nächste Erfassung startet eine neue Session.' : 'Vorige Session wird fortgesetzt.');
+          sessionActionNotice.textContent = t(action === 'end' ? 'Session beendet. Die nächste Erfassung startet eine neue Session.'
+            : active ? 'Sessions wurden zusammengeführt.' : 'Vorige Session wird fortgesetzt.');
           channel?.postMessage({ type: 'activity' });
         }
       } catch (_) {
         if (requestLifecycle !== lifecycle) return;
-        activityNotice.textContent = t('Die Sessionänderung wurde nicht bestätigt. Der aktuelle Stand wird neu geladen.');
+        sessionActionNotice.textContent = t('Die Sessionänderung wurde nicht bestätigt. Der aktuelle Stand wird neu geladen.');
       } finally {
         clearTimeout(timeout);
         if (requestLifecycle !== lifecycle) return;
@@ -752,7 +1137,7 @@
 
     function schedulePoll(delay) {
       clearTimeout(pollTimer);
-      if (batchRun || document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible') return;
       if (idsToRefresh().length > 0) {
         pollTimer = setTimeout(poll, delay);
         return;
@@ -766,7 +1151,7 @@
     }
 
     async function poll() {
-      if (batchRun || polling || document.visibilityState !== 'visible') return;
+      if (polling || document.visibilityState !== 'visible') return;
       clearTimeout(pollTimer);
       const fullRefresh = refreshAll;
       const ids = idsToRefresh();
@@ -779,7 +1164,7 @@
       const statusRead = ++statusReadSequence;
       const controller = new AbortController();
       statusController = controller;
-      const timeout = setTimeout(() => controller.abort(), 10000);
+      const timeout = setTimeout(() => controller.abort(), requestTimeout);
       let nextDelay = 2000;
       try {
         const query = new URLSearchParams();
@@ -819,7 +1204,7 @@
         }
         changes.forEach((change) => toast(change.entry, change.previousStatus, change.wasMissing));
       } catch (_) {
-        if (requestLifecycle !== lifecycle || batchRun) return;
+        if (requestLifecycle !== lifecycle) return;
         statusNotice.textContent = t('Der Ergebnisstand konnte gerade nicht aktualisiert werden. Der letzte bekannte Stand bleibt sichtbar.');
         nextDelay = 5000;
       } finally {
@@ -830,158 +1215,667 @@
       }
     }
 
-    function beginSave() {
-      if (saving) return false;
-      if (activityActionPending) {
-        notice.textContent = t('Die Session wird gerade aktualisiert. Bitte danach erneut erfassen.');
-        return false;
-      }
-      saving = true;
-      ++activitySequence;
-      activityController?.abort();
-      clearTimeout(activityTimer);
-      submitButton.disabled = true;
-      submitButton.textContent = t('Speichert …');
-      form.setAttribute('aria-busy', 'true');
-      renderActivity();
-      return true;
+    function newId() {
+      if (crypto.randomUUID) return crypto.randomUUID();
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 15) | 64;
+      bytes[8] = (bytes[8] & 63) | 128;
+      const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
     }
 
-    function finishSave(confirmed) {
-      saving = false;
-      submitButton.disabled = false;
-      submitButton.textContent = submitLabel;
-      form.removeAttribute('aria-busy');
-      render();
-      renderActivity();
-      persist();
-      if (confirmed) {
-        poll();
-        channel?.postMessage({ type: 'activity' });
-      }
-      refreshActivity();
+    function openOutboxDatabase() {
+      return new Promise((resolve) => {
+        try {
+          const request = indexedDB.open(outboxKey, 1);
+          request.onupgradeneeded = () => {
+            request.result.createObjectStore('outbox');
+          };
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = request.onblocked = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
     }
 
-    function createEntry(submitted) {
+    async function withOutboxLock(name, task, db) {
+      const key = outboxKey + '.' + name;
+      if (navigator.locks) {
+        return navigator.locks.request(key, { ifAvailable: true }, (lock) => lock ? task() : false);
+      }
+      const owner = newId();
+      const access = (update) => db
+        ? outboxTransaction(db, key, update)
+        : localOutboxRecord(key, update);
+      const lease = await access((current) => {
+        const now = Date.now();
+        return !current || current.until <= now ? { owner, until: now + leaseDuration } : current;
+      });
+      if (lease?.owner !== owner) return false;
+      try {
+        if (!db) {
+          // localStorage has no compare-and-set. Allow competing writes to
+          // settle, then verify ownership before entering the critical section.
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const current = await access();
+          if (current?.owner !== owner || current.until <= Date.now()) return false;
+        }
+        return await task();
+      } finally {
+        await access((current) => current?.owner === owner ? null : current);
+      }
+    }
+
+    function outboxTransaction(db, key, update) {
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction('outbox', update ? 'readwrite' : 'readonly');
+        const store = transaction.objectStore('outbox');
+        const request = store.get(key);
+        let value;
+        transaction.oncomplete = () => resolve(value);
+        transaction.onabort = () => reject(transaction.error);
+        request.onsuccess = () => {
+          try {
+            const current = request.result;
+            value = update ? update(current) : current;
+            if (update && value !== current) store.put(value, key);
+          } catch (error) {
+            reject(error);
+            transaction.abort();
+          }
+        };
+      });
+    }
+
+    async function localOutboxRecord(key, update) {
+      const current = JSON.parse(localStorage.getItem(key) || 'null');
+      const value = update ? update(current) : current;
+      if (update && value !== current) localStorage.setItem(key, JSON.stringify(value));
+      return value;
+    }
+
+    async function readOutbox(update) {
+      const db = await database;
+      const change = update && ((items) => update(items || []));
+      if (db) return await outboxTransaction(db, outboxKey, change) || [];
+      if (!update) return await localOutboxRecord(outboxKey) || [];
+      for (;;) {
+        const result = await withOutboxLock('storage', () => localOutboxRecord(outboxKey, change));
+        if (result !== false) return result;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+
+    function openOutboxEntries() {
+      const committed = outbox.filter((entry) => entry.saveState !== 'confirmed' && !staged.has(entry.localId));
+      return [...committed, ...staged.values()];
+    }
+
+    function persistJournal() {
+      try {
+        if (staged.size) sessionStorage.setItem(journalKey, JSON.stringify([...staged.values()]));
+        else sessionStorage.removeItem(journalKey);
+      } catch (_) { /* The normal outbox transaction still persists the entries. */ }
+    }
+
+    function signalOutbox() {
+      channel?.postMessage({ type: 'outbox' });
+      try { localStorage.setItem(outboxKey + '.signal', newId()); } catch (_) { /* Broadcast and polling also wake peers. */ }
+    }
+
+    function scheduleOutbox(delay = 0) {
+      clearTimeout(outboxTimer);
+      if (pageActive) outboxTimer = setTimeout(drainOutbox, Math.min(delay, 2147483647));
+    }
+
+    function refreshOutbox(update, ownReceipt) {
+      const operation = outboxOperations.then(async () => {
+        let changed = false;
+        const items = await readOutbox(update && ((current) => {
+          const next = update(current);
+          changed = next !== current;
+          return next;
+        }));
+        outbox = items;
+        // Retire the old history row only after the outbox has persisted its retry.
+        const ids = new Set(items.map((item) => item.localId));
+        const history = entries.filter((entry) => !failedSave(entry) || !ids.has(entry.localId));
+        const migrated = history.length !== entries.length;
+        entries = history;
+        let confirmed = false;
+        for (const entry of items) {
+          if (entry.saveState !== 'confirmed' || seenReceipts.has(entry.localId)) continue;
+          seenReceipts.add(entry.localId);
+          if (entries.some((item) => item.localId === entry.localId)) continue;
+          acceptReceipt(entry, ownReceipt?.ids.has(entry.localId) ? ownReceipt.sequence : 0);
+          confirmed = true;
+        }
+        render();
+        renderActivity();
+        if (migrated || confirmed) persist();
+        if (confirmed) {
+          poll();
+          refreshActivity({ force: true });
+        }
+        if (changed) signalOutbox();
+        return items;
+      });
+      outboxOperations = operation.catch(() => {});
+      return operation;
+    }
+
+    function wakeOutbox() {
+      refreshOutbox().then(() => scheduleOutbox()).catch(showOutboxStorageError);
+    }
+
+    function canRecoverSave(entry) {
+      if (!['failed', 'unconfirmed'].includes(entry.saveState) || validationStatuses.includes(entry.failureStatus)) return false;
+      const temporary = entry.saveState === 'unconfirmed'
+        || [408, 429].includes(entry.failureStatus) || entry.failureStatus >= 500
+        || legacyRetryErrors.some((key) => entry.errorKey === key || entry.error === key || entry.error === t(key));
+      return temporary && classifyIntakeText(entry.url, 'form').submit.length > 0;
+    }
+
+    function queueRecoveredSave(entry) {
+      // History predating the outbox can have a local ID that was never sent to the server.
+      const key = entry.idempotencyKey || entry.localId;
       return {
-        localId: globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(16).slice(2),
-        sessionId: activitySnapshot?.activeSession?.id || null, legacy: false,
-        url: submitted.url.trim(), notes: submitted.notes, payload: submitted.payload, declaredType: submitted.declaredType,
-        submittedAt: new Date().toISOString(), saveState: 'saving', findingId: null,
-        outcome: null, status: null, missing: false, errorKey: '', error: '',
+        ...entry, idempotencyKey: uuidPattern.test(key) ? entry.idempotencyKey : newId(),
+        saveState: 'waiting', outbox: true, attempts: Number(entry.attempts) || 0, retryAt: 0,
+        failureStatus: undefined, errorKey: '', error: '', errorParameters: undefined,
       };
     }
 
-    function recordEntry(entry) {
-      entries.unshift(entry);
-      entries = entries.slice(0, maxEntries);
+    function deletedResponse() {
+      return { saveState: 'deleted', failureStatus: 410, errorKey: receiptGone, errorParameters: undefined, retryAt: 0, manualRetry: false };
     }
 
-    async function saveEntry(entry) {
-      const controller = new AbortController();
-      submissionController = controller;
-      const requestLifecycle = lifecycle;
-      const statusRead = ++statusReadSequence;
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      try {
-        const body = new URLSearchParams({ url: entry.url, payload: entry.payload, annotate: entry.notes, declaredType: entry.declaredType || 'unclassified', browserIntake: '1', _token: form.elements.namedItem('_token').value });
-        const response = await fetch(createEndpoint, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, credentials: 'same-origin', body, signal: controller.signal });
-        const data = await response.json();
-        if (requestLifecycle !== lifecycle) return;
-        if (!response.ok) {
-          if ([422, 403].includes(response.status)) {
-            entry.saveState = 'failed';
-            entry.errorKey = text(data.errorKey);
-            entry.error = t(entry.errorKey || text(data.error)) || t('Die Eingabe wurde nicht gespeichert. Bitte prüfen oder die Seite neu laden.');
-            return response.status;
-          }
-          throw new Error('save unconfirmed');
-        }
-        if (!['stored', 'duplicate'].includes(data.outcome) || !findingLink(data.finding?.id)) throw new Error('save unconfirmed');
-        entry.saveState = 'confirmed';
-        entry.findingId = data.finding.id;
-        entry.outcome = data.outcome;
-        entry.sessionId = text(data.intakeSessionId) || entry.sessionId;
-        entry.pendingHistoryScope = data.outcome === 'stored' ? text(data.intakeScopeId) : '';
-        entry.duplicateReceiptScope = data.outcome === 'duplicate' ? text(data.intakeScopeId) : '';
-        if (text(data.intakeScopeId) && data.intakeScopeId !== knownScope) {
-          knownScope = data.intakeScopeId;
-          knownGeneration = 0;
-        }
-        knownGeneration = Math.max(knownGeneration, Number(data.intakeSessionGeneration) || 0);
-        const status = normalizeStatus(data.status);
-        const current = rememberStatus(entry.findingId, status?.id === entry.findingId ? status : null, false, statusRead);
-        entry.status = current.status;
-        entry.missing = current.missing;
-      } catch (_) {
-        if (requestLifecycle !== lifecycle) return;
-        entry.saveState = 'unconfirmed';
-        entry.errorKey = unconfirmedError;
-        entry.error = t(unconfirmedError);
-      } finally {
-        clearTimeout(timeout);
+    function restoreOutboxEntry(entry) {
+      if (entry.saveState === 'confirmed' || entry.saveState === 'deleted') return entry;
+      if (entry.failureStatus === 410 || entry.errorKey === receiptGone) {
+        return { ...entry, outbox: true, ...deletedResponse() };
       }
+      return canRecoverSave(entry) ? queueRecoveredSave(entry) : entry;
     }
 
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (saving || !form.reportValidity() || !beginSave()) return;
-      const submitted = draft();
-      const entry = createEntry(submitted);
-      recordEntry(entry);
-      notice.textContent = t('Wird gespeichert …');
-      render();
-      persist();
-      const requestLifecycle = lifecycle;
-      await saveEntry(entry);
-      if (requestLifecycle !== lifecycle) return;
-      if (entry.saveState === 'confirmed') {
-        announceMilestone = entry.outcome === 'stored';
-        const activeField = document.activeElement;
-        // Preserve edits typed while the request was still in flight.
-        if (urlInput.value === submitted.url) urlInput.value = '';
-        if (notesInput.value === submitted.notes) notesInput.value = '';
-        notice.textContent = t(entry.outcome === 'duplicate' ? 'Bereits vorhanden. Der bestehende Fall bleibt erhalten.'
-          : 'Gespeichert. Bereit für die nächste URL.');
-        if (![urlInput, payloadInput, notesInput, declaredTypeInput].includes(activeField)) urlInput.focus();
-      } else {
-        notice.textContent = entry.saveState === 'failed' ? entry.error : t('Speicherung nicht bestätigt. Deine Eingabe bleibt erhalten.');
-      }
-      finishSave(entry.saveState === 'confirmed');
-    });
-
-    function batchUrl(value) {
-      const trimmed = value.trim();
-      // A pasted bare domain is shorthand for HTTPS. Preserve the submitted
-      // path, query and encoding, since the API compares exact URL strings.
-      const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
-      validationInput.value = url;
-      const authority = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1];
-      const host = authority?.split('@').pop().match(/^([^:\\%]+)(?::[0-9]+)?$/)?.[1]?.replace(/^\.+|\.+$/g, '');
-      if (!host || !validationInput.validity.valid || Array.from(url).length > 4096) return '';
-      try {
-        const ascii = /[^\x00-\x7f]/.test(host) ? new URL('http://' + host).hostname : host;
-        return /^(?=.{1,255}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(ascii) ? url : '';
-      } catch (_) {
-        return '';
-      }
+    function firstSentTime(entry) {
+      // Older records only have the submission time. A newly queued, unsent entry has null.
+      return entry.firstSentAt === undefined ? Date.parse(entry.submittedAt) || 0 : entry.firstSentAt;
     }
 
-    function checkBatch() {
-      if (batchRows.length === 0) return [];
+    function automaticRetryDeadline(entry) {
+      const sentAt = firstSentTime(entry);
+      return sentAt === null ? Infinity : sentAt + automaticRetryWindow;
+    }
+
+    function retryEntry(entry) {
+      return {
+        ...entry, saveState: 'waiting', attempts: 0, retryAt: 0, errorKey: '', error: '',
+        manualRetry: entry.saveState === 'manual-review' || automaticRetryDeadline(entry) <= Date.now(),
+      };
+    }
+
+    function recoverOutbox() {
+      return refreshOutbox((items) => {
+        const ids = new Set(items.map((item) => item.localId));
+        const fromHistory = entries.flatMap((entry) => {
+          if (ids.has(entry.localId)) return [];
+          const recovered = restoreOutboxEntry(entry);
+          return recovered === entry ? [] : [recovered];
+        });
+        const updated = items.map(restoreOutboxEntry);
+        if (!fromHistory.length && updated.every((item, index) => item === items[index])) return items;
+        return [...updated, ...fromHistory];
+      });
+    }
+
+    function showOutboxStorageError() {
+      storageNotice.textContent = t(outboxStorageError);
+    }
+
+    function knownUrls(exceptId) {
       const history = activitySnapshot?.history;
       const sessionUrls = history?.scope === 'all' ? history.sessionUrls || [] : activityEntries.filter((entry) => !entry.missing).map((entry) => entry.url);
       const sessionId = currentSession()?.id;
       const snapshotBehind = knownScope && knownGeneration > Number(activitySnapshot?.sessionGeneration);
       const local = entries.filter((entry) => entry.saveState === 'confirmed' && !entry.missing && (!activitySnapshot
         || entry.sessionId === sessionId || (snapshotBehind && entry.pendingHistoryScope === knownScope)));
-      const known = new Set([...sessionUrls, ...local.map((entry) => entry.status?.url || entry.url)]);
+      return new Set([...sessionUrls, ...local.map((entry) => entry.url),
+        ...openOutboxEntries().filter((entry) => entry.localId !== exceptId).map((entry) => entry.url)]);
+    }
+
+    function newEntry(submitted) {
+      return {
+        localId: newId(), url: submitted.url, notes: submitted.notes,
+        payload: submitted.payload, declaredType: submitted.declaredType,
+        submittedAt: new Date().toISOString(), saveState: 'waiting', outbox: true,
+        attempts: 0, retryAt: 0, firstSentAt: null,
+      };
+    }
+
+    const duplicateNotice = 'Diese URL ist bereits in der Ausgangswarteschlange oder in dieser Session.';
+
+    async function enqueue(pending, onDuplicate = () => { notice.textContent = t(duplicateNotice); }) {
+      if (!pending.length) return;
+      pending.forEach((entry) => staged.set(entry.localId, entry));
+      persistJournal();
+      render();
+      let duplicate = false;
+      let replacementState;
+      const replaced = [];
+      try {
+        await refreshOutbox((items) => {
+          const updated = [...items];
+          for (const { replaces, allowDuplicate, ...entry } of pending) {
+            if (updated.some((item) => item.localId === entry.localId)) continue;
+            const previous = replaces && updated.find((item) => item.localId === replaces);
+            if (replaces) {
+              const original = previous || staged.get(replaces);
+              if (!original || !failedSave(original)) {
+                replacementState = original?.saveState || 'missing';
+                continue;
+              }
+            }
+            if (!allowDuplicate && updated.some((item) => item.localId !== replaces && item.url === entry.url
+              && (item.saveState !== 'confirmed' || !activitySnapshot || item.receipt.intakeSessionId === currentSession()?.id))) {
+              duplicate = true;
+              continue;
+            }
+            if (previous) updated.splice(updated.indexOf(previous), 1);
+            if (replaces) replaced.push(replaces);
+            updated.push(entry);
+          }
+          return updated;
+        });
+        pending.forEach((entry) => staged.delete(entry.localId));
+        replaced.forEach((id) => staged.delete(id));
+        persistJournal();
+        if (duplicate) onDuplicate?.();
+        if (storageNotice.textContent === t(outboxStorageError)) storageNotice.textContent = '';
+        render();
+        scheduleOutbox();
+        return replacementState || (duplicate ? 'duplicate' : undefined);
+      } catch (_) {
+        for (const entry of pending) {
+          staged.set(entry.localId, { ...entry, saveState: 'failed', errorKey: outboxStorageError });
+        }
+        persistJournal();
+        showOutboxStorageError();
+        render();
+      }
+    }
+
+    async function updateFailed(entry, retry) {
+      if (staged.has(entry.localId)) {
+        if (retry) return enqueue([{ ...retryEntry(entry), allowDuplicate: true }]);
+        else {
+          staged.delete(entry.localId);
+          forgetRemovedEdit(entry);
+          persistJournal();
+          render();
+        }
+        return;
+      }
+      let skipped;
+      try {
+        await refreshOutbox((items) => {
+          const current = items.find((item) => item.localId === entry.localId);
+          if (!current || !(retry ? failedSave(current) : needsAttention(current))) {
+            skipped = current?.saveState || 'missing';
+            return items;
+          }
+          if (!retry) return items.filter((item) => item !== current);
+          return items.map((item) => item === current ? retryEntry(item) : item);
+        });
+        if (!retry && !skipped) forgetRemovedEdit(entry);
+        scheduleOutbox();
+        return skipped;
+      } catch (_) {
+        showOutboxStorageError();
+        return 'storage-error';
+      }
+    }
+
+    function forgetRemovedEdit(entry) {
+      if (editingId !== entry.localId) return;
+      editingId = undefined;
+      persist();
+    }
+
+    function acceptReceipt(entry, statusRead) {
+      const data = entry.receipt;
+      const scope = text(data.intakeScopeId);
+      if (statusRead && scope && scope !== knownScope) {
+        knownScope = scope;
+        knownGeneration = 0;
+      }
+      if (scope && scope === knownScope) {
+        knownGeneration = Math.max(knownGeneration, Number(data.intakeSessionGeneration) || 0);
+      }
+      const id = data.finding.id;
+      const status = normalizeStatus(data.status);
+      const current = rememberStatus(id, status?.id === id ? status : null, false, statusRead);
+      const { receipt, outbox, attempts, retryAt, firstSentAt, manualRetry, ...historyEntry } = entry;
+      entries = [...entries, {
+        ...historyEntry,
+        notes: text(data.finding.notes ?? (data.outcome === 'stored' ? entry.notes : '')),
+        payload: text(data.finding.payload ?? (data.outcome === 'stored' ? entry.payload : '')),
+        declaredType: declaredType(data.finding.declaredType ?? (data.outcome === 'stored' ? entry.declaredType : 'unclassified')),
+        findingId: id, outcome: data.outcome, sessionId: text(data.intakeSessionId) || null, legacy: false,
+        pendingHistoryScope: data.outcome === 'stored' ? scope : '',
+        duplicateReceiptScope: data.outcome === 'duplicate' ? scope : '',
+        status: current.status, missing: current.missing,
+      }].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)).slice(0, maxEntries);
+    }
+
+    function retryAfter(response) {
+      const value = response.headers.get('Retry-After')?.trim();
+      if (!value) return 0;
+      if (/^\d+$/.test(value)) return Math.min(Number(value) * 1000, Number.MAX_SAFE_INTEGER - Date.now());
+      const date = Date.parse(value);
+      return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
+    }
+
+    function failedResponse(data, failureStatus) {
+      return { saveState: 'failed', failureStatus, errorKey: text(data?.errorKey), errorParameters: data?.errorParameters,
+        error: text(data?.error) || t('Die Eingabe wurde nicht gespeichert. Bitte prüfen oder die Seite neu laden.') };
+    }
+
+    function confirmedResponse(data, batch) {
+      if (!(batch ? ['created', 'duplicate'] : ['stored', 'duplicate']).includes(data?.outcome)
+          || !findingLink(data.finding?.id)) return;
+      const receipt = batch ? { ...data, outcome: data.stored === true ? 'stored' : 'duplicate' } : data;
+      return { saveState: 'confirmed', receipt };
+    }
+
+    async function sendOutboxEntries(entriesToSend) {
+      const requestLifecycle = lifecycle;
+      const controller = new AbortController();
+      submissionController = controller;
+      const sequence = ++statusReadSequence;
+      const timeout = setTimeout(() => controller.abort(), requestTimeout);
+      const batch = entriesToSend.length > 1;
+      const ids = new Set(entriesToSend.map((entry) => entry.localId));
+      const _token = form.elements.namedItem('_token').value;
+      const fields = (entry) => ({
+        url: entry.url, payload: entry.payload, annotate: entry.notes,
+        declaredType: entry.declaredType || 'unclassified', browserIntake: '1',
+      });
+      let results;
+      let fallback = false;
+      let wait = 0;
+      let retryError;
+      try {
+        const first = entriesToSend[0];
+        const response = await fetch(batch ? batchEndpoint : createEndpoint, {
+          method: 'POST', credentials: 'same-origin', signal: controller.signal,
+          body: batch ? JSON.stringify({ _token, entries: entriesToSend.map((entry) => ({
+            ...fields(entry), idempotencyKey: entry.idempotencyKey || entry.localId,
+          })) }) : new URLSearchParams({ ...fields(first), _token }),
+          headers: batch ? { Accept: 'application/json', 'Content-Type': 'application/json' }
+            : { Accept: 'application/json', 'Idempotency-Key': first.idempotencyKey || first.localId },
+        });
+        if (batch && [404, 405].includes(response.status)) {
+          batchSupported = false;
+          fallback = true;
+        } else {
+          wait = retryAfter(response);
+          const data = await response.json().catch(() => null);
+          if (response.status === 410) {
+            results = entriesToSend.map(deletedResponse);
+          } else if (validationStatuses.includes(response.status)) {
+            results = entriesToSend.map(() => failedResponse(data, response.status));
+          } else if (response.ok && !batch) {
+            results = [confirmedResponse(data, false)];
+          } else if (response.ok && Array.isArray(data?.results) && data.results.length === entriesToSend.length) {
+            results = data.results.map((item) => {
+              if (item?.status === 410 || item?.errorKey === receiptGone) return deletedResponse();
+              return item?.outcome === 'invalid' ? failedResponse(item) : confirmedResponse(item, true);
+            });
+          } else if (!response.ok) {
+            retryError = { errorKey: text(data?.errorKey), error: text(data?.error), errorParameters: data?.errorParameters };
+          }
+        }
+      } catch (_) { /* Network errors and timeouts use the same retry policy. */ }
+      finally {
+        clearTimeout(timeout);
+        submissionController = undefined;
+      }
+      if (!pageActive || requestLifecycle !== lifecycle) return;
+
+      const now = Date.now();
+      const jitter = Math.floor(Math.random() * maxJitter);
+      const updates = new Map(entriesToSend.map((entry, index) => {
+        const backoff = Math.min(maxBackoff - maxJitter, minBackoff * 2 ** (entry.attempts - 1));
+        const result = fallback ? { saveState: 'waiting', attempts: entry.attempts - 1, retryAt: 0 } : results?.[index] || {
+          ...retryError, saveState: 'waiting', retryAt: now + Math.max(backoff, wait) + jitter,
+        };
+        return [entry.localId, { attempt: entry.attempts, result }];
+      }));
+      await refreshOutbox((items) => {
+        const updated = items.map((item) => {
+          const update = updates.get(item.localId);
+          return item.saveState === 'sending' && item.attempts === update?.attempt
+            ? { ...item, manualRetry: fallback && item.manualRetry, ...update.result } : item;
+        });
+        const expired = updated.filter((item) => item.saveState === 'confirmed').slice(0, -maxEntries);
+        return updated.filter((item) => !expired.includes(item));
+      }, { ids, sequence });
+    }
+
+    async function drainOutbox() {
+      if (!pageActive || draining) return;
+      if (activityActionPending) { scheduleOutbox(500); return; }
+      draining = true;
+      let nextDelay = null;
+      try {
+        const items = await (recoverOutboxOnDrain ? recoverOutbox() : refreshOutbox());
+        recoverOutboxOnDrain = false;
+        if (!items.some((entry) => ['waiting', 'sending'].includes(entry.saveState))) return;
+        nextDelay = await withOutboxLock('sender', async () => {
+          if (!pageActive || activityActionPending) return 500;
+          const sending = [];
+          let delay = null;
+          await refreshOutbox((items) => {
+            const now = Date.now();
+            const online = navigator.onLine !== false;
+            const selected = new Map();
+            for (const item of items) {
+              if (!['waiting', 'sending'].includes(item.saveState)) continue;
+              const deadline = item.saveState === 'waiting' && item.manualRetry ? Infinity : automaticRetryDeadline(item);
+              if (deadline <= now) {
+                selected.set(item.localId, {
+                  ...item, saveState: 'manual-review', retryAt: 0, manualRetry: false,
+                  errorKey: manualReviewError, errorParameters: undefined,
+                });
+                continue;
+              }
+              const sendAt = !online ? Infinity : item.saveState === 'waiting' ? item.retryAt : now;
+              if (!online || sendAt > now) {
+                const remaining = Math.min(deadline, sendAt) - now;
+                if (Number.isFinite(remaining)) delay = delay === null ? remaining : Math.min(delay, remaining);
+                continue;
+              }
+              const next = {
+                ...item, saveState: 'sending', failureStatus: undefined, errorKey: '', error: '', errorParameters: undefined,
+                firstSentAt: firstSentTime(item) ?? now,
+                attempts: (Number(item.attempts) || 0) + 1,
+              };
+              sending.push(next);
+              selected.set(item.localId, next);
+              if (sending.length >= (batchSupported ? batchLimit : 1)) break;
+            }
+            saving = sending.length > 0;
+            return selected.size ? items.map((item) => selected.get(item.localId) || item) : items;
+          });
+          if (sending.length && pageActive) {
+            await sendOutboxEntries(sending);
+            return 0;
+          }
+          return delay;
+        }, await database);
+        if (nextDelay === false) nextDelay = 750;
+      } catch (_) {
+        showOutboxStorageError();
+        nextDelay = 2000;
+      } finally {
+        draining = saving = false;
+        if (pageActive) {
+          renderActivity();
+          if (nextDelay !== null) scheduleOutbox(nextDelay);
+        }
+      }
+    }
+
+    function confirmDuplicate(confirm, message = duplicateNotice) {
+      const button = element('button', t('Trotzdem senden'), 'lbb-btn lbb-btn--small');
+      button.type = 'button';
+      button.addEventListener('click', confirm);
+      notice.replaceChildren(t(message) + ' ', button);
+    }
+
+    async function submitDraft(confirmed = false) {
+      const submitted = draft();
+      if (configurationEdit) {
+        await saveConfiguration(submitted);
+        return;
+      }
+      if (/^(?!https?:)[a-z][a-z0-9+.-]*:\/\//i.test(submitted.url.trim())) {
+        urlFeedback('Die URL oder ihre Domain ist ungültig.', true);
+        return;
+      }
+      const { submit, review, reject } = classifyIntakeText(submitted.url, 'form');
+      const url = submit[0]?.url;
+      if (!url) {
+        if (review.length) insertUrls({ submit, review, reject }, 'Die URL oder ihre Domain ist ungültig.');
+        else if (reject.length) urlFeedback('Die URL oder ihre Domain ist ungültig.', true);
+        return;
+      }
+      const replaces = editingId;
+      if (replaces && submittingEdit) return;
+      clearUrlStatus();
+      const allowDuplicate = confirmed;
+      const confirmSubmission = () => {
+        if (urlInput.value === url && form.reportValidity()) submitDraft(true);
+      };
+      if (!allowDuplicate && knownUrls(replaces).has(url)) {
+        confirmDuplicate(confirmSubmission);
+        return;
+      }
+
+      const original = openOutboxEntries().find((entry) => entry.localId === replaces);
+      const unchanged = original && ['url', 'notes', 'payload', 'declaredType'].every((key) => original[key] === (key === 'url' ? url : submitted[key]));
+      const pending = { ...newEntry({ ...submitted, url }), replaces, allowDuplicate };
+      if (replaces) {
+        submittingEdit = true;
+        let skipped;
+        try {
+          skipped = unchanged ? await updateFailed(original, true) : await enqueue([pending], null);
+        } finally {
+          submittingEdit = false;
+        }
+        if (editingId !== replaces || Object.entries(draft()).some(([key, value]) => value !== submitted[key])) return;
+        if (skipped === 'confirmed' || skipped === 'missing') {
+          confirmDuplicate(() => {
+            if (editingId !== replaces || urlInput.value !== url || !form.reportValidity()) return;
+            editingId = undefined;
+            submitDraft(true);
+          }, 'Bereits gesendet – Entwurf als neuen Eintrag senden?');
+        } else if (skipped === 'duplicate') {
+          confirmDuplicate(confirmSubmission);
+        } else if (skipped === 'waiting' || skipped === 'sending') {
+          notice.textContent = t('Der Eintrag wird bereits gesendet. Dein Entwurf bleibt erhalten.');
+        }
+        if (skipped) return;
+      } else {
+        enqueue([pending], () => {
+          // Another tab may have queued this URL before the outbox transaction.
+          if (!urlInput.value && !notesInput.value && payloadInput.value === submitted.payload
+            && declaredType(declaredTypeInput?.value) === submitted.declaredType) {
+            urlInput.value = submitted.url;
+            notesInput.value = submitted.notes;
+            editingId = replaces;
+            persist();
+          }
+          confirmDuplicate(() => {
+            if (urlInput.value === url) {
+              if (form.reportValidity()) submitDraft(true);
+            } else {
+              notice.textContent = '';
+              enqueue([{ ...pending, allowDuplicate: true }]);
+            }
+          });
+        });
+      }
+      notice.textContent = '';
+      editingId = undefined;
+      urlInput.value = '';
+      notesInput.value = '';
+      persist();
+      urlInput.focus();
+    }
+
+    async function saveConfiguration(submitted) {
+      if (savingConfiguration) return;
+      const edit = configurationEdit;
+      const version = lifecycle;
+      const current = () => pageActive && lifecycle === version && configurationEdit === edit;
+      const changes = { expectedPrevious: {} };
+      for (const [key, field] of [['notes', 'annotate'], ['payload', 'payload'], ['declaredType', 'declaredType']]) {
+        if (submitted[key] !== edit.initial[key]) {
+          changes[field] = submitted[key];
+          changes.expectedPrevious[field] = edit.previous?.[key] ?? edit.initial[key];
+        }
+      }
+      savingConfiguration = true;
+      submitButton.disabled = true;
+      notice.textContent = t('Änderungen werden gespeichert …');
+      try {
+        const { data, confirmed } = await requestConfiguration(edit.id, changes);
+        if (!current()) return;
+        if (!confirmed) return configurationError(data, edit.id);
+        const snapshot = configurationSnapshot(data);
+        const saved = snapshot.initial;
+        for (const entry of [...entries, ...activityEntries]) {
+          if (entry.findingId === edit.id) Object.assign(entry, saved);
+        }
+        if (sameDraft(submitted)) {
+          closeConfiguration();
+        } else {
+          if (notesInput.value === submitted.notes) notesInput.value = saved.notes;
+          if (payloadInput.value === submitted.payload) payloadInput.value = saved.payload;
+          if (declaredTypeInput.value === submitted.declaredType) declaredTypeInput.value = saved.declaredType;
+          edit.initial = saved;
+          edit.previous = snapshot.previous;
+        }
+        persist();
+        render();
+        notice.textContent = t('Änderungen am Fall gespeichert.');
+        refreshActivity({ force: true });
+      } catch (_) {
+        if (current()) configurationError(null, edit.id);
+      } finally {
+        savingConfiguration = false;
+        submitButton.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submitDraft();
+    });
+
+    function checkBatch(rows = batchRows) {
+      if (rows.length === 0) return [];
+      const known = knownUrls();
       const seen = new Set();
-      return batchRows.map((row) => {
-        const url = batchUrl(row.value);
+      return rows.map((row) => {
+        const { submit, review } = classifyIntakeText(row.value, 'batch-release');
+        const url = (submit[0] ?? review[0])?.url;
         const repeated = seen.has(url);
         if (url) seen.add(url);
-        return { row, url, repeated, duplicate: row.knownDuplicate || known.has(url) };
+        return { row, url, approved: submit.length > 0, repeated, duplicate: row.knownDuplicate || known.has(url) };
       });
     }
 
@@ -1022,26 +1916,28 @@
     }
 
     function renderBatch() {
-      batchPanel.hidden = batchRows.length === 0 && !batchRun;
-      batchOptions.hidden = batchPanel.hidden;
-      singleOptions.hidden = !batchPanel.hidden;
-      batchCancel.hidden = !batchRun;
-      batchCancel.setAttribute('aria-disabled', String(Boolean(batchRun?.cancelled)));
-      batchClear.disabled = saving;
+      const cancelFocused = document.activeElement === batchCancel;
+      const unsent = new Set(openOutboxEntries().filter((entry) => entry.saveState === 'waiting' && entry.attempts === 0).map((entry) => entry.localId));
+      for (const id of batchPending.keys()) {
+        if (!unsent.has(id)) batchPending.delete(id);
+      }
+      batchCancel.hidden = batchPending.size === 0;
+      batchPanel.hidden = Boolean(configurationEdit) || (batchRows.length === 0 && batchCancel.hidden);
+      if (cancelFocused && batchCancel.hidden) (batchPanel.hidden ? urlInput : batchTitle).focus();
+      batchOptions.hidden = Boolean(configurationEdit) || batchRows.length === 0;
+      singleOptions.hidden = !batchOptions.hidden;
+      batchClear.hidden = batchRows.length === 0;
+      batchSubmit.hidden = batchRows.length === 0;
       const checked = checkBatch();
       const count = checked.filter(({ url, repeated, duplicate }) => url && !repeated && !duplicate).length;
       batchSubmit.textContent = count ? t('Alle hinzufügen ({count})', { count }) : t('Alle hinzufügen');
-      batchSubmit.disabled = saving || count === 0;
+      batchSubmit.disabled = count === 0;
       const items = checked.map(({ row, url, repeated, duplicate }, index) => {
         const { item, input, remove, status } = batchRowView(row);
-        input.disabled = remove.disabled = Boolean(batchRun);
         input.setAttribute('aria-label', t('URL in Zeile {line}', { line: index + 1 }));
         remove.setAttribute('aria-label', t('Zeile {line} entfernen', { line: index + 1 }));
         input.setAttribute('aria-invalid', String(!url));
-        if (batchRun?.current === row) {
-          status.textContent = t('Speichert …');
-          status.dataset.tone = 'pending';
-        } else if (!url || row.error) {
+        if (!url || (row.error && !repeated && !duplicate)) {
           status.textContent = url ? t(row.error) : t('Die URL oder ihre Domain ist ungültig.');
           status.dataset.tone = 'error';
         } else {
@@ -1063,133 +1959,269 @@
       batchStatus.textContent = t('Prüfliste geleert.');
     });
 
-    batchCancel.addEventListener('click', () => {
-      if (!batchRun || batchRun.cancelled) return;
-      batchRun.cancelled = true;
-      batchCancel.setAttribute('aria-disabled', 'true');
-      batchStatus.textContent = t('Wartet auf die laufende Speicherung und bricht dann ab.');
-    });
-
-    batchSubmit.addEventListener('click', async () => {
-      const queue = checkBatch().filter(({ url, repeated, duplicate }) => url && !repeated && !duplicate);
-      if (queue.length === 0 || !beginSave()) return;
-      const submitted = draft();
-      const requestLifecycle = lifecycle;
-      const run = { current: null, cancelled: false };
-      batchRun = run;
-      clearTimeout(pollTimer);
-      statusController?.abort();
-      detailFields.forEach((field) => { field.disabled = true; });
-      notice.textContent = '';
-      let done = 0;
-      let saved = 0;
-      let confirmed = false;
-      let stopped = false;
-      const progress = () => ({ done, total: queue.length, saved });
-      batchStatus.textContent = t('{done} von {total} verarbeitet · {saved} hinzugefügt', progress());
-      for (const { row, url } of queue) {
-        run.current = row;
-        // A reload after dispatch leaves the URL available for a deliberate retry.
-        row.error = unconfirmedError;
+    batchCancel.addEventListener('click', async () => {
+      const candidates = new Map(batchPending);
+      const cancelled = [];
+      try {
+        await refreshOutbox((items) => items.filter((entry) => {
+          if (!candidates.has(entry.localId) || entry.saveState !== 'waiting' || entry.attempts !== 0) return true;
+          cancelled.push(candidates.get(entry.localId));
+          return false;
+        }));
+        batchRows.unshift(...cancelled);
+        batchStatus.textContent = t('{count} URLs zurück in der Prüfliste.', { count: cancelled.length });
         renderBatch();
-        if (done === 0) batchCancel.focus();
+        (batchPanel.hidden ? urlInput : batchTitle).focus();
         persist();
-        const entry = createEntry({ ...submitted, url });
-        const responseStatus = await saveEntry(entry);
-        if (requestLifecycle !== lifecycle) return;
-        run.current = null;
-        done++;
-        row.error = entry.errorKey || entry.error;
-        if (entry.saveState === 'confirmed') {
-          confirmed = true;
-          recordEntry(entry);
-          if (entry.outcome === 'stored') {
-            announceMilestone = true;
-            saved++;
-            batchRows = batchRows.filter((item) => item !== row);
-          } else {
-            row.knownDuplicate = true;
-          }
-        }
-        render();
-        persist();
-        if (run.cancelled) break;
-        // A missing receipt can leave a write in progress on the server.
-        stopped = entry.saveState === 'unconfirmed' || responseStatus === 403;
-        if (stopped) break;
-        batchStatus.textContent = t('{done} von {total} verarbeitet · {saved} hinzugefügt', progress());
+      } catch (_) {
+        showOutboxStorageError();
       }
-      const returnFocus = document.activeElement === batchCancel;
-      batchRun = null;
-      detailFields.forEach((field) => { field.disabled = false; });
-      batchStatus.textContent = run.cancelled
-        ? t('Abgebrochen · {done} von {total} verarbeitet · {saved} hinzugefügt', progress())
-        : stopped ? t('Angehalten · {done} von {total} verarbeitet · {saved} hinzugefügt', progress())
-          : t('Sammelerfassung fertig · {done} von {total} verarbeitet · {saved} hinzugefügt', progress());
-      finishSave(confirmed);
-      if (!confirmed) schedulePoll(0);
-      if (returnFocus) (batchPanel.hidden ? urlInput : batchTitle).focus();
     });
 
-    urlInput.addEventListener('paste', (event) => {
-      const values = (event.clipboardData?.getData('text/plain') || '').split(/\r\n?|\n/).map((value) => value.trim()).filter(Boolean);
-      if (event.defaultPrevented || values.length < 2) return;
-      event.preventDefault();
-      if (saving) return;
-      batchRows.push(...values.map((value) => ({ value, error: '', knownDuplicate: false })));
-      renderBatch();
-      persist();
-      batchStatus.textContent = t('Zeilen in der Prüfliste: {count}.', { count: batchRows.length });
-      batchTitle.focus();
-    });
-
-    // With manual intake, a second paste of the same complete URL must not
-    // append another copy while the first request or draft is still present.
-    // Different URLs and partial query edits retain their native paste behavior.
-    urlInput.addEventListener('paste', (event) => {
-      if (root.dataset.intakePasteSubmit === '1' || event.defaultPrevented) return;
-      const value = event.clipboardData?.getData('text/plain').trim() || '';
-      if (value === urlInput.value.trim() && /^https?:\/\/[^\s/?#]+(?:[/?#]|$)/i.test(value)) event.preventDefault();
-    });
-
-    if (root.dataset.intakePasteSubmit === '1') {
-      document.addEventListener('paste', (event) => {
-        if (event.defaultPrevented || !(event.target instanceof Element)) return;
-        const target = event.target;
-        // A dialog owns paste even when focus is on one of its buttons.
-        if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
-          || target.closest('dialog, [role="dialog"], iframe')) return;
-        if (target !== urlInput && (target.isContentEditable || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
-        const value = event.clipboardData?.getData('text/plain').trim() || '';
-        if (!value || /\s/u.test(value)) return;
-        // Recognize candidates only. Keep URL, query and payload verbatim; the
-        // server remains responsible for URL validation and normalization.
-        const explicitScheme = /^https?:\/\//i.test(value);
-        const candidate = explicitScheme ? value.replace(/^https?:\/\//i, '') : value;
-        const host = candidate.split(/[/?#]/, 1)[0];
-        const label = '[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?';
-        const hostname = explicitScheme ? `(?:${label}(?:\\.${label})*|\\[[0-9a-f:]+\\])` : `${label}(?:\\.${label})+`;
-        if (!new RegExp(`^${hostname}(?::[0-9]+)?$`, 'iu').test(host)) return;
-        // Do not let a second URL paste replace the in-flight draft either.
-        event.preventDefault();
-        if (saving) return;
-        urlInput.value = value;
+    function submitBatch(rows, focusTarget) {
+      if (configurationEdit) return false;
+      const checked = checkBatch(rows).filter(({ url, repeated, duplicate }) => url && !repeated && !duplicate);
+      const queue = checked.filter(({ approved }) => approved);
+      for (const { row, url, approved } of checked) {
+        if (approved) continue;
+        // Show a changed URL in the checklist before it can be approved.
+        row.value = url;
+        batchViews.get(row).input.value = url;
+      }
+      if (!queue.length) {
+        renderBatch();
         persist();
-        const originalType = urlInput.type;
-        try {
-          // Native type=url rejects schema-less candidates before submit fires.
-          // Relax only this synchronous paste submission, retaining other checks.
-          urlInput.type = 'text';
-          form.requestSubmit(submitButton);
-        } finally {
-          urlInput.type = originalType;
-        }
+        return false;
+      }
+      const submitted = draft();
+      const queued = new Set(queue.map(({ row }) => row));
+      batchRows = batchRows.filter((row) => !queued.has(row));
+      const pending = queue.map(({ row, url }) => {
+        const entry = newEntry({ ...submitted, url });
+        batchPending.set(entry.localId, row);
+        return entry;
       });
+      enqueue(pending);
+      persist();
+      batchStatus.textContent = t('{count} URLs in der Ausgangswarteschlange.', { count: queue.length });
+      (focusTarget ?? (batchRows.length ? batchTitle : urlInput)).focus();
+      return true;
     }
 
+    batchSubmit.addEventListener('click', (event) => {
+      if (event.detail <= 1) submitBatch(batchRows);
+    });
+
+    function canAutoSubmitPaste() {
+      return pastePreference.checked && !urlInput.value && !(options.open && (payloadInput.value !== payloadInput.defaultValue
+        || notesInput.value !== notesInput.defaultValue || declaredType(declaredTypeInput?.value) !== 'unclassified'));
+    }
+
+    function clearUrlStatus() {
+      clipboardRead = undefined;
+      urlStatus.textContent = '';
+      delete urlStatus.dataset.tone;
+    }
+
+    function urlFeedback(message, error = false) {
+      urlStatus.dataset.tone = error ? 'error' : 'success';
+      urlStatus.textContent = t(message);
+      urlInput.focus();
+    }
+
+    function insertUrls({ submit, review, reject }, emptyMessage, keepRejectedText = false, protectDraft = false) {
+      clearUrlStatus();
+      const values = [...submit, ...review, ...reject].sort((first, second) => first.index - second.index);
+      if (values.length > 1) {
+        notice.textContent = '';
+        const needsReview = new Set(review);
+        const rows = values.map((item) => ({
+          value: item.url ?? item.value,
+          error: needsReview.has(item) ? 'URL vor dem Hinzufügen prüfen.' : '',
+          knownDuplicate: false,
+        }));
+        batchRows.push(...rows);
+        if (submit.length && submitBatch(rows, urlInput)) return;
+        renderBatch();
+        persist();
+        batchStatus.textContent = t('Zeilen in der Prüfliste: {count}.', { count: batchRows.length });
+        if (!submit.length && !review.length && emptyMessage) urlFeedback(emptyMessage, true);
+        batchTitle.focus();
+        return;
+      }
+      if (!submit.length && !review.length) {
+        // Keep a single unrecognised line visible for correction; never drop pasted text.
+        if (keepRejectedText && values.length === 1 && !urlInput.value) urlInput.value = values[0].value;
+        if (emptyMessage) urlFeedback(emptyMessage, true);
+        return;
+      }
+      if (protectDraft && !mayReplaceDraft({ url: values[0].url })) return;
+      notice.textContent = '';
+      urlInput.value = values[0].url;
+      if (submit.length) form.requestSubmit(submitButton);
+      else {
+        persist();
+        urlFeedback('URL ins Feld übernommen.');
+      }
+    }
+
+    async function readClipboard(source) {
+      if (clipboardRead) return;
+      clearUrlStatus();
+      const request = { draft: draft() };
+      clipboardRead = request;
+      let value;
+      try {
+        if (window.isSecureContext) value = await navigator.clipboard?.readText?.();
+      } catch (_) { /* Browsers can deny clipboard reads. */ }
+      if (clipboardRead !== request) return;
+      clipboardRead = undefined;
+      if (!sameDraft(request.draft) || !pageActive || configurationEdit) return;
+      if (source === 'clipboard-fallback' && !batchPanel.hidden) return;
+      if (typeof value !== 'string') {
+        // Once a site's clipboard read was blocked, browsers stop asking; say where to allow it again.
+        let state;
+        try { state = (await navigator.permissions?.query?.({ name: 'clipboard-read' }))?.state; } catch (_) { /* Firefox has no clipboard-read permission. */ }
+        urlFeedback(state === 'denied'
+          ? 'Der Browser blockiert die Zwischenablage für diese Seite. Klicke links in der Adressleiste auf das Seitensymbol, setze „Zwischenablage“ auf „Zulassen“ und lade neu. Strg+V funktioniert immer.'
+          : 'Erlaube den Zugriff auf die Zwischenablage, wenn der Browser fragt (in Firefox auf „Einfügen“ klicken), oder füge mit Strg+V ein.', true);
+        return;
+      }
+      insertUrls(classifyIntakeText(value, source), 'Die Zwischenablage enthält keine gültige URL.', false, source === 'clipboard-button');
+    }
+
+    submitButton.addEventListener('click', (event) => {
+      if (urlInput.value) {
+        // A second click can land after the first clipboard read filled the field.
+        if (event.detail > 1) event.preventDefault();
+      } else if (event.detail > 0 && batchPanel.hidden) {
+        event.preventDefault();
+        readClipboard('clipboard-fallback');
+      }
+    });
+    if (/\bFirefox\//.test(navigator.userAgent)) {
+      // Firefox asks with a "Paste" menu on every button read; say how to avoid it.
+      clipboardButton.title = t('Firefox zeigt beim Button jedes Mal ein „Einfügen“-Menü. Ohne Menü: Strg+V mit „Absenden bei Strg+V“ nutzen, oder in about:config dom.events.testing.asyncClipboard auf true setzen (gilt für alle Seiten). Chrome und Chromium fragen nur beim ersten Mal.');
+    }
+    clipboardButton.addEventListener('click', (event) => {
+      if (event.detail <= 1) readClipboard('clipboard-button');
+    });
+
+    urlField.addEventListener('dragover', (event) => {
+      if (!event.dataTransfer.types.some((type) => type === 'text/plain' || type === 'text/uri-list')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      urlField.dataset.dragOver = '';
+    });
+    urlField.addEventListener('dragleave', (event) => {
+      if (!urlField.contains(event.relatedTarget)) delete urlField.dataset.dragOver;
+    });
+    urlField.addEventListener('drop', (event) => {
+      delete urlField.dataset.dragOver;
+      const links = event.dataTransfer.getData('text/uri-list').split(/\r\n?|\n/)
+        .filter((line) => !line.startsWith('#')).join('\n');
+      const value = links.trim() ? links : event.dataTransfer.getData('text/plain');
+      if (!value) return;
+      event.preventDefault();
+      if (configurationEdit) return;
+      insertUrls(classifyIntakeText(value, 'drop'), 'Der abgelegte Text enthält keine gültige URL.', false, true);
+    });
+
+    const isPasteKey = (event) => event.key.toLowerCase() === 'v';
+    document.addEventListener('keydown', (event) => {
+      if (!isPasteKey(event)) return;
+      if (event.repeat) {
+        if (pasteShortcut?.handled) event.preventDefault();
+      } else {
+        pasteShortcut = event.ctrlKey || event.metaKey ? { handled: false } : undefined;
+      }
+    }, true);
+    document.addEventListener('keyup', (event) => {
+      if (!isPasteKey(event)) return;
+      const shortcut = pasteShortcut;
+      pasteShortcut = undefined;
+      shortcut?.submit?.();
+    }, true);
+    window.addEventListener('blur', () => { pasteShortcut = undefined; });
+
+    function insertPastedUrls(event, classified, emptyMessage, keepRejectedText) {
+      event.preventDefault();
+      if (pasteShortcut?.handled) return;
+      if (pasteShortcut) pasteShortcut.handled = true;
+      if (!classified.submit.length) {
+        insertUrls(classified, emptyMessage, keepRejectedText);
+        return;
+      }
+      const snapshot = draft();
+      const version = lifecycle;
+      const submit = () => {
+        if (!pageActive || lifecycle !== version || configurationEdit || !sameDraft(snapshot)) return;
+        const urls = canAutoSubmitPaste() ? classified : { ...classified, submit: [], review: classified.submit };
+        insertUrls(urls, emptyMessage, keepRejectedText);
+      };
+      if (pasteShortcut) pasteShortcut.submit = submit;
+      else setTimeout(submit, 150);
+    }
+
+    urlInput.addEventListener('paste', (event) => {
+      if (configurationEdit) { event.preventDefault(); return; }
+      if (event.defaultPrevented) return;
+      const value = event.clipboardData?.getData('text/plain');
+      if (!value) return;
+      const classified = classifyIntakeText(value, canAutoSubmitPaste() ? 'field-paste' : 'field-paste-review');
+      // In a filled field a single pasted string can be a native edit to the URL.
+      if (urlInput.value && classified.submit.length + classified.review.length + classified.reject.length <= 1) return;
+      insertPastedUrls(event, classified, 'Die Zwischenablage enthält keine gültige URL.', true);
+    });
+
+    document.addEventListener('paste', (event) => {
+      if (event.defaultPrevented || !(event.target instanceof Element) || !canAutoSubmitPaste()) return;
+      const target = event.target;
+      // A dialog owns paste even when focus is on one of its buttons.
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
+        || target.closest('dialog, [role="dialog"], iframe')) return;
+      if (target.isContentEditable || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      const value = event.clipboardData?.getData('text/plain') || '';
+      let classified = classifyIntakeText(value, 'background-paste');
+      if (!classified.submit.length && !classified.review.length) {
+        classified = classifyIntakeText(value, 'field-paste-review');
+        if (classified.review.length + classified.reject.length < 2) return;
+      }
+      insertPastedUrls(event, classified);
+    });
+
+    pastePreference.checked = savedPastePreference;
+    pastePreference.addEventListener('change', async () => {
+      if (savingPastePreference) return;
+      savingPastePreference = true;
+      preferenceStatus.textContent = '';
+      try {
+        while (pastePreference.checked !== savedPastePreference) {
+          const enabled = pastePreference.checked;
+          const value = enabled ? '1' : '0';
+          const response = await fetch('/intake/paste-preference', {
+            method: 'POST', credentials: 'same-origin', keepalive: true,
+            body: new URLSearchParams({ _token: pastePreference.dataset.csrf, paste_submit: value }),
+          });
+          if (response.status !== 204) throw new Error('Paste preference save failed');
+          savedPastePreference = enabled;
+          root.dataset.intakePasteSubmit = value;
+        }
+      } catch (_) {
+        pastePreference.checked = savedPastePreference;
+        preferenceStatus.textContent = t('Die Einstellung konnte nicht gespeichert werden.');
+      } finally {
+        savingPastePreference = false;
+      }
+    });
+
+    urlInput.addEventListener('input', () => {
+      clearUrlStatus();
+      notice.textContent = '';
+    });
     form.addEventListener('input', persist);
     declaredTypeInput?.addEventListener('change', persist);
-    const refreshVisible = () => {
+    const refreshVisible = ({ force = false } = {}) => {
       if (document.visibilityState !== 'visible') {
         clearTimeout(pollTimer);
         clearTimeout(activityTimer);
@@ -1197,7 +2229,8 @@
       }
       refreshAll = true;
       poll();
-      refreshActivity();
+      refreshActivity({ force });
+      wakeOutbox();
     };
     document.addEventListener('visibilitychange', refreshVisible);
     window.addEventListener('focus', refreshVisible);
@@ -1210,18 +2243,19 @@
       lifecycle++;
       statusController?.abort();
       activityController?.abort();
+      pendingActivityQuery = undefined;
       ++activitySequence;
       restoreState();
-      batchRun = null;
-      detailFields.forEach((field) => { field.disabled = false; });
+      renderConfiguration();
+      clearUrlStatus();
       batchStatus.textContent = '';
-      saving = false;
+      pageActive = true;
+      recoverOutboxOnDrain = true;
       polling = false;
       activityActionPending = false;
+      endSessionTarget = null;
+      closePaceMenu();
       openChannel();
-      submitButton.disabled = false;
-      submitButton.textContent = submitLabel;
-      form.removeAttribute('aria-busy');
       notice.textContent = '';
       toasts.replaceChildren();
       updatePayloadLabel();
@@ -1230,7 +2264,11 @@
     });
     window.addEventListener('pagehide', () => {
       persist();
+      clipboardRead = undefined;
+      pasteShortcut = undefined;
       lifecycle++;
+      pageActive = false;
+      clearTimeout(outboxTimer);
       submissionController?.abort();
       statusController?.abort();
       activityController?.abort();
@@ -1239,17 +2277,85 @@
       channel?.close();
       channel = null;
     });
-    if (sessionOnly && periodControl && minutesControl) {
-      activityToggle?.addEventListener('click', () => {
-        statsExpanded = !statsExpanded;
-        applyStatsExpansion();
-        persistPreferences();
-      });
-      [sessionOnly, periodControl, minutesControl].forEach((control) => control.addEventListener('change', () => {
+    function openPaceMenu(option) {
+      paceMenu.hidden = false;
+      paceToggle.setAttribute('aria-expanded', 'true');
+      option.focus({ preventScroll: true });
+    }
+
+    function closePaceMenu(restoreFocus = false) {
+      if (paceMenu.hidden) return;
+      paceMenu.hidden = true;
+      paceToggle.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) paceToggle.focus({ preventScroll: true });
+    }
+
+    const paceSettings = paceToggle.parentElement;
+    paceToggle.addEventListener('click', () => {
+      if (paceMenu.hidden) openPaceMenu(paceOptions[0]);
+      else closePaceMenu(true);
+    });
+    paceToggle.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      openPaceMenu(event.key === 'ArrowDown' ? paceOptions[0] : paceOptions.at(-1));
+    });
+    paceMenu.addEventListener('click', (event) => {
+      const option = event.target.closest('[role="menuitemradio"]');
+      if (!option) return;
+      closePaceMenu(true);
+      if (option.getAttribute('aria-checked') === 'true') return;
+      pacePeriod = option.dataset.intakePeriod ?? pacePeriod;
+      paceMinutes = option.dataset.intakeMinutes ?? paceMinutes;
+      syncPaceOptions();
+      persistPreferences();
+      refreshActivity();
+    });
+    paceMenu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' || event.key === 'Tab') {
+        if (event.key === 'Escape') event.preventDefault();
+        closePaceMenu(true);
+      } else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault();
+        const index = paceOptions.indexOf(event.target);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? paceOptions.length - 1
+          : (index + (event.key === 'ArrowUp' ? -1 : 1) + paceOptions.length) % paceOptions.length;
+        paceOptions[next].focus();
+      }
+    });
+    paceSettings.addEventListener('focusout', (event) => {
+      if (!paceSettings.contains(event.relatedTarget)) closePaceMenu();
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!paceSettings.contains(event.target)) closePaceMenu();
+    });
+    if (sessionOnly) {
+      sessionOnly.addEventListener('change', () => {
         persistPreferences();
         refreshActivity();
-      }));
-      endSessionButton?.addEventListener('click', () => changeSession('end'));
+      });
+      const cancelEndSession = () => {
+        endSessionTarget = null;
+        renderActivity();
+        endSessionButton.focus({ preventScroll: true });
+      };
+      endSessionButton?.addEventListener('click', () => {
+        if (!activitySnapshot?.activeSession || saving || activityActionPending) return;
+        endSessionTarget = { id: activitySnapshot.activeSession.id, generation: knownGeneration };
+        renderActivity();
+        cancelEndSessionButton.focus({ preventScroll: true });
+      });
+      confirmEndSessionButton?.addEventListener('click', () => {
+        if (!endSessionTarget || saving || activityActionPending) return;
+        endSessionTarget = null;
+        void changeSession('end');
+      });
+      cancelEndSessionButton?.addEventListener('click', cancelEndSession);
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !endSessionTarget) return;
+        event.preventDefault();
+        cancelEndSession();
+      });
       resumeSessionButton?.addEventListener('click', () => changeSession('resume'));
     }
     function openChannel() {
@@ -1257,32 +2363,67 @@
       try {
         channel = new BroadcastChannel('librebugbounty.intake.activity');
         channel.addEventListener('message', (event) => {
-          if (event.data?.type === 'activity') refreshActivity();
+          if (event.data?.type === 'activity') refreshActivity({ force: true });
+          if (event.data?.type === 'outbox') wakeOutbox();
         });
       } catch (_) { /* Focus and periodic refresh still synchronize tabs. */ }
     }
     openChannel();
+    window.addEventListener('storage', (event) => {
+      if (event.key === outboxKey || event.key === outboxKey + '.signal') wakeOutbox();
+    });
+    window.addEventListener('online', wakeOutbox);
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(journalKey) || '[]');
+      const journalEntries = pending.map(restoreOutboxEntry);
+      enqueue(journalEntries.filter((entry) => entry.saveState === 'waiting'));
+      journalEntries.filter(needsAttention).forEach((entry) => staged.set(entry.localId, entry));
+      persistJournal();
+    } catch (_) { /* A malformed handoff cannot prevent reading the outbox. */ }
+    wakeOutbox();
     function setErrorFilter() {
       persist();
       render();
     }
     errorsOnly.addEventListener('change', setErrorFilter);
-    for (const [link, checked] of [[resultsAll, false], [resultsErrors, true]]) {
-      link.addEventListener('click', () => {
-        errorsOnly.checked = checked;
-        setErrorFilter();
-        history.focus({ preventScroll: true });
-      });
-    }
-    list.addEventListener('keydown', (event) => {
-      const details = event.target.closest('.intake-row-details[open]');
-      if (event.key !== 'Escape' || !details) return;
-      details.open = false;
-      details.querySelector('summary').focus();
+    const closeOtherRowDetails = (current) => {
+      for (const details of list.querySelectorAll('.intake-row-details[open]')) {
+        if (details !== current) closeRowDetails(details, false);
+      }
+    };
+    list.addEventListener('click', (event) => {
+      const summary = event.target.closest?.('.intake-row-details > summary');
+      if (!summary) return;
+      event.preventDefault();
+      const details = summary.parentElement;
+      const opening = !details.open;
+      if (opening) closeOtherRowDetails(details);
+      details.open = opening;
+      summary.focus({ preventScroll: true });
     });
-    refreshButton.addEventListener('click', refreshVisible);
+    list.addEventListener('toggle', (event) => {
+      const details = event.target;
+      if (details.open && details.matches('.intake-row-details')) closeOtherRowDetails(details);
+    }, true);
+    document.addEventListener('click', (event) => {
+      const details = list.querySelector('.intake-row-details[open]');
+      if (!details || details.contains(event.target) || !(event.target instanceof Element)) return;
+      const summary = event.target.closest('.intake-row-details > summary');
+      if (summary && list.contains(summary)) return;
+      const focused = document.activeElement;
+      const clickedFocusable = focused === event.target || focused?.tabIndex >= 0 || focused?.isContentEditable;
+      closeRowDetails(details, !clickedFocusable || details.contains(focused));
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const details = list.querySelector('.intake-row-details[open]');
+      if (!details) return;
+      event.preventDefault();
+      closeRowDetails(details);
+    });
+    refreshButton.addEventListener('click', () => refreshVisible({ force: true }));
     root.querySelector('[data-intake-history-actions]').hidden = false;
-    form.querySelector('[data-intake-batch-hint]').hidden = false;
+    root.querySelector('[data-intake-shortcuts]').hidden = false;
     updatePayloadLabel();
     render();
     poll();

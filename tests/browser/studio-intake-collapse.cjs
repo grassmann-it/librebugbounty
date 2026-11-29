@@ -1,5 +1,5 @@
 /*
- * Focused acceptance for the collapsible intake statistics. Use a fresh isolated
+ * Focused acceptance for the intake cards and pace menu. Use a fresh isolated
  * tests/Support/studio_browser_router.php fixture; never the live application.
  * STUDIO_BROWSER_BASE and STUDIO_BROWSER_OUTPUT select the fixture/artifacts.
  * No target URL is visited, and no screenshot/recheck worker runs.
@@ -15,9 +15,9 @@ const base = process.env.STUDIO_BROWSER_BASE || 'http://127.0.0.1:8097';
 const origin = new URL(base).origin;
 const output = process.env.STUDIO_BROWSER_OUTPUT || path.resolve(__dirname, '../../var/211-intake-collapse-browser');
 const preferencesKey = 'librebugbounty.intake.preferences.v1';
-const toggleSelector = '[data-intake-activity-toggle]';
-const detailsSelector = '#intake-activity-details';
-const summarySelector = '[data-intake-results-all]';
+const toggleSelector = '[data-intake-pace-toggle]';
+const menuSelector = '#intake-pace-menu';
+const summarySelector = '[data-intake-session-count]';
 
 async function main() {
   await fs.mkdir(output, { recursive: true });
@@ -73,24 +73,30 @@ async function main() {
   const draft = page => page.locator('#intake-form').evaluate(form => ({ url: form.elements.url.value, payload: form.elements.payload.value, notes: form.elements.annotate.value }));
   const preferences = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), preferencesKey);
 
-  async function assertExpanded(page, expanded) {
-    assert.equal(await page.locator(toggleSelector).getAttribute('aria-expanded'), String(expanded));
-    assert.deepEqual((await page.locator(toggleSelector).getAttribute('aria-controls')).split(/\s+/), ['intake-activity-details', 'intake-activity-controls']);
-    assert.equal(await page.locator(detailsSelector).isVisible(), expanded);
-    assert.equal(await page.locator('#intake-activity-controls').isVisible(), expanded);
-    for (const selector of ['[data-intake-period]', '[data-intake-minutes]', '[data-intake-stat-count]', '[data-intake-activity-context]']) {
-      assert.equal(await page.locator(selector).isVisible(), expanded, selector);
-    }
+  async function assertMenu(page, open) {
+    assert.equal(await page.locator(toggleSelector).getAttribute('aria-expanded'), String(open));
+    assert.equal(await page.locator(toggleSelector).getAttribute('aria-controls'), 'intake-pace-menu');
+    assert.equal(await page.locator(toggleSelector).getAttribute('aria-haspopup'), 'menu');
+    assert.equal(await page.locator(menuSelector).isVisible(), open);
+    assert.equal(await page.locator(menuSelector).getAttribute('aria-labelledby'), 'intake-pace-toggle');
+    assert.equal(await page.locator('.intake-pace [data-intake-stat-pace]').isVisible(), true);
     assert.equal(await page.locator(summarySelector).isVisible(), true);
-    if (!expanded) {
-      for (const selector of ['[data-intake-session-end]', '[data-intake-session-resume]']) assert.equal(await page.locator(selector).isVisible(), false);
-    }
-    assert.ok((await page.locator(toggleSelector).innerText()).trim(), 'Toggle has a visible label');
+    assert.equal(await page.locator('[data-intake-milestone]').isVisible(), true);
+    const active = await page.locator('[data-intake-session-meta]').isVisible();
+    assert.equal(await page.locator('[data-intake-session-end]').isVisible(), active);
+    assert.equal(await page.locator('[data-intake-session-loading]').isVisible(), false);
+    assert.ok((await page.locator(toggleSelector).getAttribute('aria-label')).trim());
   }
 
-  async function selectControl(page, selector, value, parameter) {
+  const option = (page, parameter, value) => page.locator(`[data-intake-${parameter}="${value}"]`);
+  const focused = locator => locator.evaluate(node => node === document.activeElement);
+  const checkedOptions = page => page.locator(`${menuSelector} [aria-checked="true"]`).evaluateAll(nodes =>
+    nodes.map(node => node.dataset.intakePeriod ?? node.dataset.intakeMinutes));
+
+  async function selectPace(page, parameter, value) {
     const response = page.waitForResponse(response => new URL(response.url()).pathname === '/api/intake/activity' && new URL(response.url()).searchParams.get(parameter) === value);
-    await page.locator(selector).selectOption(value);
+    await page.locator(toggleSelector).click();
+    await option(page, parameter, value).click();
     assert.equal((await response).status(), 200);
   }
 
@@ -100,8 +106,7 @@ async function main() {
     await page.locator('#studio-url').press('Enter');
     assert.equal((await response).status(), 201);
     await page.waitForFunction(() => !document.querySelector('#intake-form').hasAttribute('aria-busy'));
-    await page.waitForFunction(() => document.querySelector('[data-intake-stat-count]')?.textContent.trim() === '1');
-    await page.waitForFunction((selector) => /\b1\b/.test(document.querySelector(selector)?.textContent || ''), summarySelector);
+    await page.locator(summarySelector).filter({ hasText: /^1 / }).waitFor();
   }
 
   async function layout(page, locale, width) {
@@ -109,13 +114,159 @@ async function main() {
     await page.evaluate(() => { document.querySelector('#intake-form details').open = false; window.scrollTo(0, 0); });
     const geometry = await page.evaluate(() => {
       const rect = selector => { const { x, right, height } = document.querySelector(selector).getBoundingClientRect(); return { x, right, height }; };
-      return { width: innerWidth, scrollWidth: document.documentElement.scrollWidth, activity: rect('[data-intake-activity]'), toggle: rect('[data-intake-activity-toggle]'), summary: rect('[data-intake-results-all]') };
+      return { width: innerWidth, scrollWidth: document.documentElement.scrollWidth, activity: rect('[data-intake-activity]'), toggle: rect('[data-intake-pace-toggle]'), summary: rect('[data-intake-session-count]') };
     });
     assert.ok(geometry.scrollWidth <= width, `${locale} ${width}: horizontal overflow: ${JSON.stringify(geometry)}`);
     for (const key of ['activity', 'toggle', 'summary']) assert.ok(geometry[key].x >= 0 && geometry[key].right <= width + 1, `${locale} ${width}: ${key} outside viewport`);
-    await assertExpanded(page, false);
+    await assertMenu(page, false);
     await page.screenshot({ path: path.join(output, `intake-collapse-${locale}-${width}.png`), fullPage: true });
     mark(`${locale.toUpperCase()} ${width}px: result count and accessible toggle fit the viewport`);
+  }
+
+  async function checkLivePace(context) {
+    const page = await context.newPage();
+    let count = 37;
+    let readyCount = 7;
+    let offline = true;
+    let releaseActivity;
+    let activityRequests = 0;
+    await page.route('**/api/intake/activity?*', async route => {
+      ++activityRequests;
+      if (releaseActivity) await new Promise(resolve => { releaseActivity = resolve; });
+      if (offline) return route.fulfill({ status: 503, json: {} });
+      const response = await route.fetch();
+      const data = await response.json();
+      data.now = '2026-11-29T22:35:00+01:00';
+      data.activeSession = {
+        id: '00000000-0000-4000-8000-000000000001', startedAt: '2026-11-29T21:48:00+01:00',
+        durationSeconds: 47 * 60, count,
+      };
+      data.resumableSession = {
+        id: '00000000-0000-4000-8000-000000000002', startedAt: '2026-11-27T13:40:00+01:00',
+        endedAt: '2026-11-27T22:00:00+01:00', durationSeconds: 500 * 60, count: 642,
+      };
+      Object.assign(data.stats, { currentCount: 12, previousCount: 9, averagePerWindow: 17 });
+      data.reviewReadyCount = readyCount;
+      await route.fulfill({ response, json: data });
+    });
+    await page.addInitScript(key => localStorage.removeItem(key), preferencesKey);
+    await page.clock.install();
+    await page.setViewportSize({ width: 900, height: 900 });
+    await page.goto(base + '/');
+    const notice = page.locator('[data-intake-activity-notice]');
+    await notice.filter({ hasText: 'Erfassungsfortschritt derzeit nicht verfügbar' }).waitFor();
+    const progress = page.locator('[data-intake-milestone]');
+    assert.equal(await progress.isVisible(), true);
+    assert.equal(await progress.getAttribute('value'), null);
+    assert.equal(await page.locator(menuSelector).isVisible(), false);
+    assert.equal(await page.locator('#studio-url').isEditable(), true);
+    const refresh = () => page.locator('[data-intake-refresh]').click();
+    offline = false;
+    await refresh();
+
+    const links = page.locator('[data-footer-review-count]');
+    const badges = links.locator('[data-footer-count="review"]');
+    const labels = links.locator('[data-footer-count-label="review"]');
+    await badges.first().filter({ hasText: /^7$/ }).waitFor();
+    assert.deepEqual(await badges.allTextContents(), ['7', '7']);
+    assert.deepEqual(await links.evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))), ['/review', '/review']);
+    assert.equal(await page.locator('footer a[href="/findings"] .lbb-footer-count').count(), 0);
+    assert.equal(await progress.getAttribute('aria-valuetext'), '37 von 50');
+    assert.equal(await progress.getAttribute('max'), '50');
+    assert.equal(await progress.locator('..').evaluate(node => node.style.getPropertyValue('--intake-milestone-position')), '50%');
+    assert.equal(await page.locator('[data-intake-milestone-label]').innerText(), 'noch 13 bis Etappe 50 · Stretch 100');
+    const previous = page.locator('.intake-session [data-intake-session-summary]');
+    assert.equal(await previous.isVisible(), true);
+    assert.equal(await page.locator('[data-intake-pace-count]').innerText(), '12');
+    assert.equal(await page.locator('[data-intake-stat-pace]').innerText(), 'Davor 9');
+    assert.equal(await page.locator('[data-intake-stat-average]').innerText(), 'Ø 17 pro 15 Min');
+    await selectPace(page, 'period', 'today');
+    await page.locator('[data-intake-stat-average]').waitFor({ state: 'hidden' });
+    assert.equal(await progress.getAttribute('aria-valuetext'), '37 von 50');
+    await selectPace(page, 'period', 'session');
+    await page.locator('[data-intake-stat-average]').waitFor();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.locator(toggleSelector).click();
+    const menuBox = await page.locator(menuSelector).boundingBox();
+    assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= 320, 'The menu fits on a 320px viewport');
+    assert.equal(await previous.isVisible(), true);
+    await page.keyboard.press('Escape');
+
+    const screenshotDir = process.env.STUDIO_PACE_SCREENSHOT_DIR || output;
+    await fs.mkdir(screenshotDir, { recursive: true });
+    await page.setViewportSize({ width: 915, height: 900 });
+    await page.screenshot({ path: path.join(screenshotDir, 'pace-collapsed.png') });
+    await page.locator(toggleSelector).click();
+    await page.screenshot({ path: path.join(screenshotDir, 'pace-expanded.png') });
+    await page.locator(toggleSelector).click();
+
+    readyCount = 126;
+    count = 199;
+    await page.clock.fastForward(31000);
+    await badges.first().filter({ hasText: /^99\+$/ }).waitFor();
+    assert.deepEqual(await badges.allTextContents(), ['99+', '99+']);
+    assert.deepEqual(await labels.allTextContents(), ['126 Fälle zu prüfen', '126 Fälle zu prüfen']);
+    assert.equal(await badges.first().getAttribute('aria-hidden'), 'true');
+    assert.equal(await links.first().getAttribute('title'), '126 Fälle zu prüfen');
+    count = 200;
+    await refresh();
+    const milestoneNotice = page.locator('[data-intake-milestone-notice]');
+    assert.equal(await milestoneNotice.getAttribute('role'), 'status');
+    await page.waitForFunction(() => document.querySelector('[data-intake-milestone-notice]').textContent === 'Etappe 200 geschafft');
+    assert.equal(await progress.getAttribute('aria-valuetext'), '200 von 300');
+    await assertMenu(page, false);
+
+    releaseActivity = () => {};
+    const requestsBefore = activityRequests;
+    await refresh();
+    await page.waitForFunction(() => document.querySelector('[data-intake-activity]').hasAttribute('aria-busy'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.clock.fastForward(6000);
+    assert.equal(activityRequests, requestsBefore + 1, 'Focus shares the pending activity request');
+    assert.equal(await notice.textContent(), '');
+    const release = releaseActivity;
+    releaseActivity = undefined;
+    release();
+    await page.locator('[data-intake-activity][aria-busy]').waitFor({ state: 'detached' });
+
+    offline = true;
+    await refresh();
+    await notice.filter({ hasText: 'Stand 22:35 · Aktualisierung fehlgeschlagen' }).waitFor();
+    assert.equal(await notice.getAttribute('role'), 'status');
+    assert.equal(await page.locator('[data-intake-activity]').getAttribute('data-stale'), '');
+    assert.equal(await progress.getAttribute('aria-valuetext'), '200 von 300');
+    assert.deepEqual(await badges.allTextContents(), ['99+', '99+']);
+    assert.equal(await page.locator('#studio-url').isEditable(), true);
+    offline = false;
+    readyCount = 8;
+    count = 4;
+    await refresh();
+    await badges.first().filter({ hasText: /^8$/ }).waitFor();
+    assert.equal(await page.locator('[data-intake-activity]').getAttribute('data-stale'), null);
+    assert.equal(await notice.textContent(), '');
+    assert.equal(await previous.isVisible(), true);
+
+    const desktop = page.locator('.lbb-product-bar > .studio-workspace-nav');
+    const picker = page.locator('[data-workspace-picker]');
+    for (const width of [700, 701, 820, 860, 861, 960, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await desktop.isVisible(), width > 860, `${width}px desktop navigation`);
+      assert.equal(await picker.isVisible(), width <= 860, `${width}px workspace picker`);
+      if (width > 860) {
+        const boxes = await desktop.locator('a').evaluateAll(links => links.map(link => {
+          const { left, right } = link.getBoundingClientRect();
+          return { left, right, scroll: link.scrollWidth, client: link.clientWidth };
+        }));
+        assert.equal(boxes.length, 6);
+        assert.ok(boxes.every(({ left, right, scroll, client }) => left >= 0 && right <= width && scroll <= client), JSON.stringify(boxes));
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-workspace-picker] > summary').click();
+    const mobileReview = page.getByRole('link', { name: 'Prüfen 8 Fälle zu prüfen' });
+    assert.equal(await mobileReview.getAttribute('href'), '/review');
+    await page.close();
+    mark('Live Review badge in both footers, stale and recovery states, milestone announcement and previous-session summary');
   }
 
   try {
@@ -124,92 +275,111 @@ async function main() {
     assert.equal(initial.isolated, true, 'Use the isolated acceptance router');
     assert.deepEqual(initial.counts, { finding: 0, screenshot_job: 0, retest_run: 0, evidence: 0, queued: 0 }, 'Use a fresh fixture');
     const page = await openIntake(context);
-    await assertExpanded(page, false);
-    await page.locator(toggleSelector).click();
-    await assertExpanded(page, true);
-    const expandedHeight = await page.locator('[data-intake-activity]').evaluate(node => node.getBoundingClientRect().height);
-    mark('Without a saved preference the result bar is visible and session details are collapsed');
+    const toggle = page.locator(toggleSelector);
+    await assertMenu(page, false);
+    assert.deepEqual(await checkedOptions(page), ['session', '15']);
+    assert.equal(await page.locator('[data-intake-session-summary]').isVisible(), false);
+    const historyTop = async () => (await page.locator('#intake-history').boundingBox()).y;
+    const closedTop = await historyTop();
+    await toggle.click();
+    await assertMenu(page, true);
+    assert.equal(await historyTop(), closedTop, 'Opening the menu keeps the history in place');
+    assert.equal(await page.getByRole('group', { name: 'Bezug' }).getByRole('menuitemradio').count(), 2);
+    assert.equal(await page.getByRole('group', { name: 'Zeitfenster' }).getByRole('menuitemradio').count(), 3);
+    await page.locator('#studio-url').click();
+    await assertMenu(page, false);
+    mark('The cards remain visible, the radio menu overlays the layout and an outside click closes it');
 
     await page.locator('#intake-form details').evaluate(node => { node.open = true; });
     await page.locator('#studio-url').fill('https://intake-collapse.example/draft');
     await page.locator('#studio-payload').fill('UNCHANGED MARKER');
     await page.locator('#studio-notes').fill('Draft note\nkept across collapse and reload');
     const before = await draft(page);
-    await selectControl(page, '[data-intake-period]', 'today', 'period');
-    await selectControl(page, '[data-intake-minutes]', '30', 'minutes');
+    await selectPace(page, 'period', 'today');
+    await selectPace(page, 'minutes', '30');
     const scopeResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/intake/activity' && new URL(response.url()).searchParams.get('history') === 'all');
     await page.locator('[data-intake-session-only]').uncheck();
     assert.equal((await scopeResponse).status(), 200);
-    await page.locator(toggleSelector).click();
-    await assertExpanded(page, false);
-    assert.ok(await page.locator('[data-intake-activity]').evaluate(node => node.getBoundingClientRect().height) < expandedHeight, 'Collapsing reduces the visible statistics');
+    await assertMenu(page, false);
     assert.deepEqual(await draft(page), before);
-    assert.deepEqual(await preferences(page), { sessionOnly: false, period: 'today', minutes: 30, statsExpanded: false });
-    assert.match(await page.locator(summarySelector).innerText(), /erfasst/i);
-    assert.equal(posts.length, 0, 'The toggle and filters do not submit a finding or change the session');
-    mark('Collapse hides session controls, keeps the result count visible and preserves the draft and selected filters');
+    assert.deepEqual(await preferences(page), { sessionOnly: false, period: 'today', minutes: 30 });
 
-    await page.locator(toggleSelector).focus();
-    await page.keyboard.press('Enter');
-    await assertExpanded(page, true);
-    assert.equal(await page.locator(toggleSelector).evaluate(node => node === document.activeElement), true);
+    await toggle.press('Enter');
+    await assertMenu(page, true);
+    assert.equal(await focused(option(page, 'period', 'session')), true);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focused(option(page, 'period', 'today')), true);
+    await page.keyboard.press('End');
+    assert.equal(await focused(option(page, 'minutes', '60')), true);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focused(option(page, 'period', 'session')), true);
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await focused(option(page, 'minutes', '60')), true);
+    await page.keyboard.press('Home');
+    assert.equal(await focused(option(page, 'period', 'session')), true);
+    await page.keyboard.press('Escape');
+    await assertMenu(page, false);
+    assert.equal(await focused(toggle), true);
+    await toggle.press('ArrowUp');
+    assert.equal(await focused(option(page, 'minutes', '60')), true);
+    const sixty = page.waitForResponse(response => new URL(response.url()).pathname === '/api/intake/activity' && new URL(response.url()).searchParams.get('minutes') === '60');
     await page.keyboard.press('Space');
-    await assertExpanded(page, false);
+    assert.equal((await sixty).status(), 200);
+    await assertMenu(page, false);
+    assert.equal(await focused(toggle), true);
+    assert.deepEqual(await checkedOptions(page), ['today', '60']);
+    await toggle.press('ArrowDown');
+    assert.equal(await focused(option(page, 'period', 'session')), true);
+    await page.keyboard.press('Tab');
+    await assertMenu(page, false);
+    assert.equal(await focused(page.locator('[data-intake-errors-only]')), true);
+    await toggle.press('Space');
+    await assertMenu(page, true);
     assert.equal(posts.length, 0);
     await page.reload();
     await ready(page);
-    await assertExpanded(page, false);
+    await assertMenu(page, false);
     assert.deepEqual(await draft(page), before);
-    assert.equal(await page.locator('[data-intake-period]').inputValue(), 'today');
-    assert.equal(await page.locator('[data-intake-minutes]').inputValue(), '30');
+    assert.deepEqual(await checkedOptions(page), ['today', '60']);
     assert.equal(await page.locator('[data-intake-session-only]').isChecked(), false);
-    mark('Enter and Space toggle the section with focus retained; collapse, filters and draft survive reload');
+    mark('Keyboard navigation, Escape, Tab and radio selection manage focus; only the selected filters and draft survive reload');
 
     const nextTab = await openIntake(context);
-    await assertExpanded(nextTab, false);
-    assert.equal(await nextTab.locator('[data-intake-period]').inputValue(), 'today');
-    assert.equal(await nextTab.locator('[data-intake-minutes]').inputValue(), '30');
+    await assertMenu(nextTab, false);
+    assert.deepEqual(await checkedOptions(nextTab), ['today', '60']);
     assert.equal(await nextTab.locator('[data-intake-session-only]').isChecked(), false);
     assert.equal(await nextTab.locator('#studio-url').inputValue(), '');
-    mark('A new tab uses the saved collapsed preference and filters while keeping a separate draft');
+    await nextTab.close();
+    mark('A new tab uses the saved filters and keeps a separate draft');
 
     await enter(page, 'https://intake-collapse.example/new');
-    await assertExpanded(page, false);
-    assert.match(await page.locator(summarySelector).innerText(), /\b1\b/);
-    assert.match(await page.locator(summarySelector).innerText(), /erfasst/i);
-    mark('New intake updates the compact count while statistics remain collapsed');
+    await assertMenu(page, false);
+    assert.equal(await page.locator(summarySelector).innerText(), '1 Fall');
+    mark('New intake updates the compact count while the settings menu stays closed');
     for (const width of [960, 390, 320]) await layout(page, 'de', width);
-    await page.locator(toggleSelector).click();
-    await assertExpanded(page, true);
-    assert.deepEqual(await preferences(page), { sessionOnly: false, period: 'today', minutes: 30, statsExpanded: true });
-    await page.reload();
-    await ready(page);
-    await assertExpanded(page, true);
-    mark('Expanded preference also survives reload without resetting history scope or comparison settings');
 
     const englishContext = await makeContext('en');
     const english = await openIntake(englishContext);
     assert.equal(await english.locator('html').getAttribute('lang'), 'en');
-    await assertExpanded(english, false);
-    await english.evaluate(key => localStorage.setItem(key, JSON.stringify({ sessionOnly: true, period: 'window', minutes: 15 })), preferencesKey);
+    await assertMenu(english, false);
+    await english.evaluate(key => localStorage.setItem(key, JSON.stringify({ sessionOnly: true, period: 'window', minutes: 120, statsExpanded: true })), preferencesKey);
     await english.reload();
     await ready(english);
-    await assertExpanded(english, false);
-    assert.equal(await english.locator('[data-intake-period]').inputValue(), 'window');
-    assert.equal(await english.locator('[data-intake-minutes]').inputValue(), '15');
-    mark('Existing preferences retain their period and default to collapsed session details');
-    assert.match(await english.locator(summarySelector).innerText(), /captured/i);
+    await assertMenu(english, false);
+    assert.deepEqual(await checkedOptions(english), ['session', '15']);
+    mark('Legacy settings outside the available options fall back to Session and 15 min');
     for (const width of [960, 390, 320]) await layout(english, 'en', width);
 
     const storageContext = await makeContext('de', true);
     const storage = await openIntake(storageContext);
-    await assertExpanded(storage, false);
+    await assertMenu(storage, false);
     await enter(storage, 'https://intake-collapse-storage.example/new');
-    await assertExpanded(storage, false);
-    await storage.locator(toggleSelector).focus();
-    await storage.keyboard.press('Enter');
-    await assertExpanded(storage, true);
-    mark('Unavailable browser storage leaves mouse/keyboard toggling and collapsed intake-count updates usable');
+    await selectPace(storage, 'minutes', '30');
+    await assertMenu(storage, false);
+    assert.deepEqual(await checkedOptions(storage), ['session', '30']);
+    mark('Unavailable browser storage still permits intake and in-memory pace settings');
+
+    await checkLivePace(context);
 
     const database = await (await context.request.get(base + '/__studio_acceptance_counts')).json();
     assert.deepEqual(database.counts, { finding: 2, screenshot_job: 2, retest_run: 0, evidence: 0, queued: 2 });

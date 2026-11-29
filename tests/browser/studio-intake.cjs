@@ -57,9 +57,19 @@ async function main() {
   };
   const mark = (message) => { checks.push(message); console.log('PASS ' + message); };
   const expectHistoryCount = async (target, count) => {
-    await target.waitForFunction((count) => document.querySelector('h2[data-intake-count]')?.textContent.trim() === `Letzte ${count}`, count);
+    await target.waitForFunction((count) => document.querySelector('[data-intake-count]')?.textContent.trim() === (count ? String(count) : ''), count);
     assert.equal(await target.locator('#intake-history-list [data-intake-entry]').count(), count);
     assert.equal(await target.locator('[data-intake-local-pending], [data-intake-local-list]').count(), 0, 'History must have no second local-review region');
+  };
+  const idle = () => page.locator('[data-save-state="waiting"], [data-save-state="sending"]').first().waitFor({ state: 'detached' });
+  const submitDuplicate = async (value) => {
+    const before = posts.length;
+    await url.fill(value);
+    await url.press('Enter');
+    assert.equal(await url.inputValue(), value);
+    assert.match(await page.locator('#intake-notice').innerText(), /bereits/);
+    await page.getByRole('button', { name: 'Trotzdem senden', exact: true }).waitFor();
+    assert.equal(posts.length, before);
   };
   const submitUrl = async (value, expectedStatus = 201) => {
     await url.fill(value);
@@ -67,7 +77,7 @@ async function main() {
     const response = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
     await url.press('Enter');
     assert.equal((await response).status(), expectedStatus);
-    await page.waitForFunction(() => !document.querySelector('#intake-form').hasAttribute('aria-busy'));
+    await idle();
     return Date.now() - start;
   };
   const expandDetails = async () => {
@@ -279,43 +289,72 @@ async function main() {
     await unfocus.close();
     await page.bringToFront();
     mark('A status response arriving in an unfocused-state fixture updates silently without a toast');
-    await page.unroute('**/api/findings/status?*');
+    await page.unrouteAll({ behavior: 'wait' });
 
-    await submitUrl(urls[0], 200);
-    assert.match(await rows.first().innerText(), /Schon vorhanden|Bereits vorhanden/);
+    await submitDuplicate(urls[0]);
     assert.equal((await counts()).finding, 5);
     mark('Duplicate is explicit and preserves the five stored Findings');
 
-    await submitUrl('ftp://127.0.0.1/not-supported', 422);
+    const invalidPostCount = posts.length;
+    await url.clear();
+    const ftp = 'ftp://127.0.0.1/not-supported';
+    await url.evaluate((node, value) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', value);
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, ftp);
+    await url.press('Enter');
+    assert.equal(await url.inputValue(), ftp);
+    assert.match(await page.locator('#studio-intake-url-status').innerText(), /ungültig/);
+    assert.equal(posts.length, invalidPostCount);
+    mark('Pasted FTP URL stays editable and Enter sends no request');
+
+    const reject = (route) => route.fulfill({
+      status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'Acceptance: rejected input' }),
+    });
+    await page.route('**/api/findings', reject);
+    await submitUrl('https://127.0.0.1/rejected', 422);
+    await page.unroute('**/api/findings', reject);
     assert.equal(await rows.first().getAttribute('data-save-state'), 'failed');
-    assert.match(await rows.first().innerText(), /Nicht gespeichert/);
-    mark('HTTP 422 validation failure is visible and retains the input');
+    assert.match(await rows.first().innerText(), /Fehlgeschlagen/);
+    mark('HTTP 422 validation failure retains the submitted URL in the outbox');
 
     const validToken = await page.locator('#intake-form [name="_token"]').inputValue();
+    const csrfUrl = 'http://127.0.0.1/invalid-token';
+    const rejectRestoredToken = (route) => {
+      const params = new URLSearchParams(route.request().postData());
+      return params.get('url') === csrfUrl && params.get('_token') === validToken ? reject(route) : route.fallback();
+    };
+    await page.route('**/api/findings', rejectRestoredToken);
     await page.locator('#intake-form [name="_token"]').evaluate((node) => { node.value = 'invalid-token'; });
-    await submitUrl(urls[0], 403);
-    assert.equal(await rows.first().getAttribute('data-save-state'), 'failed');
+    const csrfResponse = page.waitForResponse((response) => response.status() === 403 && response.url().endsWith('/api/findings'));
+    await url.fill(csrfUrl);
+    await url.press('Enter');
+    await csrfResponse;
+    await rows.first().and(page.locator('[data-save-state="waiting"]')).waitFor();
     await rows.first().locator('summary').press('Enter');
     assert.match(await rows.first().innerText(), /abgelaufen|ungültig/);
     await rows.first().locator('summary').press('Escape');
     assert.equal(await rows.first().locator('summary').evaluate(node => node === document.activeElement && !node.parentElement.open), true);
     await page.locator('#intake-form [name="_token"]').evaluate((node, value) => { node.value = value; }, validToken);
-    mark('HTTP 403 CSRF failure is visible');
+    await idle();
+    await page.unroute('**/api/findings', rejectRestoredToken);
+    mark('HTTP 403 CSRF error remains visible while the save is queued');
 
     let abortedPosts = 0;
     await page.route('**/api/findings', async (route) => {
-      if (route.request().method() === 'POST') { abortedPosts++; return route.abort('failed'); }
+      if (route.request().method() === 'POST') return ++abortedPosts === 1 ? route.abort('failed') : reject(route);
       return route.continue();
     });
-    await url.fill(urls[0]);
+    const abortedUrl = 'http://127.0.0.1/network-outage';
+    await url.fill(abortedUrl);
     await url.press('Enter');
-    await rows.first().locator('button').waitFor();
-    assert.equal(await rows.first().getAttribute('data-save-state'), 'unconfirmed');
+    await rows.first().locator('.intake-phone-status').filter({ hasText: 'Wartet (2. Versuch)' }).waitFor();
+    await rows.first().locator('[data-intake-row-action="retry"]').waitFor();
+    assert.equal(await rows.first().getAttribute('data-save-state'), 'failed');
     const postCount = posts.length;
-    await page.waitForTimeout(4500);
-    assert.equal(abortedPosts, 1);
-    assert.equal(posts.length, postCount, 'Unconfirmed request must never auto retry');
-    assert.equal(await url.inputValue(), urls[0]);
+    assert.equal(abortedPosts, 2);
+    assert.equal(await url.inputValue(), '');
     await page.unroute('**/api/findings');
 
     const screenshotId = await rows.evaluateAll((items) => {
@@ -349,31 +388,33 @@ async function main() {
     const captureFailure = rows.and(page.locator('[data-finding-id="' + screenshotId + '"][data-screenshot-state="failed"]'));
     await captureFailure.waitFor();
     assert.match(await captureFailure.locator('.intake-machine .lbb-badge--info').textContent(), /Bestätigt/);
-    assert.equal(await page.locator('[data-intake-results-errors]').innerText(), '4 fehlgeschlagen');
-    await page.locator('[data-intake-results-errors]').click();
+    assert.equal(await page.locator('[data-intake-errors-label]').innerText(), 'Nur Fehler (4)');
+    await page.locator('[data-intake-errors-only]').check();
     assert.equal(await page.locator('[data-intake-errors-only]').isChecked(), true);
     assert.equal(await rows.count(), 4);
-    assert.equal(await rows.and(page.locator('[data-save-state="failed"]')).count(), 2);
-    assert.equal(await rows.and(page.locator('[data-save-state="unconfirmed"]')).count(), 1);
+    assert.equal(await rows.and(page.locator('[data-save-state="failed"]')).count(), 3);
     assert.equal(await rows.and(page.locator('[data-screenshot-state="failed"]')).count(), 1);
-    await page.locator('[data-intake-results-all]').click();
+    await page.locator('[data-intake-errors-only]').uncheck();
     assert.equal(await page.locator('[data-intake-errors-only]').isChecked(), false);
     assert.ok(await rows.count() > 4);
-    assert.equal(await url.inputValue(), urls[0]);
+    assert.equal(await url.inputValue(), '');
     assert.equal(posts.length, postCount);
-    await page.unroute('**/api/intake/activity?*');
-    await page.unroute('**/api/findings/status?*');
+    await page.unrouteAll({ behavior: 'wait' });
     await refresh();
     await captureFailure.waitFor({ state: 'hidden' });
-    mark('Result links filter save failures, unconfirmed requests and failed captures; Refresh updates chips without submitting the draft');
+    mark('The table filter counts save and capture failures; Refresh updates chips without submitting the draft');
 
-    await rows.first().locator('button').click();
-    assert.equal(await url.evaluate((node) => node === document.activeElement), true);
-    assert.equal(posts.length, postCount, 'Retry button only restores the form');
-    await submitUrl(urls[0], 200);
-    assert.equal(posts.length, postCount + 1);
+    await rows.first().locator('summary').press('Enter');
+    await rows.first().locator('[data-intake-row-action="configure"]').click();
+    assert.equal(await page.locator('#studio-declared-type').evaluate((node) => node === document.activeElement), true);
+    assert.equal(posts.length, postCount, 'Config action only restores the form');
+    assert.equal(await url.inputValue(), abortedUrl);
+    await rows.first().locator('summary').press('Enter');
+    await rows.first().locator('[data-intake-row-action="remove"]').click();
+    await rows.first().filter({ hasNotText: 'network-outage' }).waitFor();
+    assert.equal(posts.length, postCount);
     assert.equal((await counts()).finding, 5);
-    mark('Transport abort never auto retries; explicit restore + Enter sends exactly one POST');
+    mark('A network error queues a retry, and its later validation failure can be restored to the form and removed');
 
     await expandDetails();
     await url.fill('http://127.0.0.1/unfinished-studio');
@@ -383,22 +424,23 @@ async function main() {
     const historyCount = await rows.count();
     await page.reload();
     await url.waitFor();
+    await expectHistoryCount(page, historyCount);
     assert.deepEqual(await draftValues(), studioDraft);
     assert.equal(await rows.count(), historyCount);
     mark('Reload retains the full tab-local draft and session history');
 
     const fresh = await context.newPage();
     await fresh.goto(base + '/');
-    await fresh.waitForFunction(() => document.querySelector('[data-intake-stat-count]').textContent === '5');
-    assert.equal(await fresh.locator('#intake-history-list [data-intake-entry]').count(), 5);
+    await fresh.locator('[data-intake-session-count]').filter({ hasText: '5 Fälle' }).waitFor();
+    assert.equal(await fresh.locator('#intake-history-list [data-save-state="confirmed"]').count(), 5);
+    assert.equal(await fresh.locator('#intake-history-list [data-save-state="failed"]').count(), 2);
     assert.equal(await fresh.locator('#intake-form [name="url"]').inputValue(), '');
     await fresh.close();
     await page.bringToFront();
-    mark('A new independent tab shares the five stored session cases and starts with an empty URL draft');
+    mark('A new independent tab shares saved cases and outbox failures and starts with an empty URL draft');
 
     assert.equal(await page.locator('a[href^="/legacy"]').count(), 0);
-    await submitUrl(urls[0], 200);
-    assert.match(await rows.first().innerText(), /Schon vorhanden|Bereits vorhanden/);
+    await submitDuplicate(urls[0]);
     assert.equal((await counts()).finding, 5);
     mark('Duplicate handling stays on the canonical intake and no legacy navigation is rendered');
 
@@ -408,9 +450,10 @@ async function main() {
     await notes.fill('Canonical Studio draft');
     const canonicalDraft = await draftValues();
     const canonicalHistoryCount = await rows.count();
-    const detailLink = await rows.first().locator('a').first().getAttribute('href');
+    const detail = rows.locator('.intake-finding[href]').first();
+    const detailLink = await detail.getAttribute('href');
     assert.match(detailLink, /^\/findings\/[0-9a-f-]+$/);
-    await rows.first().locator('a').first().click();
+    await detail.click();
     await page.waitForURL(base + detailLink);
     await page.locator('[data-studio-detail]').waitFor();
     await page.goBack();
@@ -431,7 +474,7 @@ async function main() {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
     assert.deepEqual(await draftValues(), { url: 'http://127.0.0.1/persisted-store', payload: '', notes: 'Latest shared store' });
-    assert.equal(await rows.count(), canonicalHistoryCount - 1);
+    await expectHistoryCount(page, canonicalHistoryCount);
     mark('Persisted pageshow rereads the shared store without overwriting newer draft/history');
 
     // Enter inside the note is a newline, including in Studio's optional details.
@@ -442,6 +485,64 @@ async function main() {
     await notes.press('Enter');
     assert.equal(posts.length, before);
     mark('Enter in notes inserts a newline without submitting');
+
+    await notes.fill('Keep this duplicate draft');
+    await submitDuplicate(urls[0]);
+    assert.equal(await notes.inputValue(), 'Keep this duplicate draft');
+    const duplicateResponse = () => page.waitForResponse((response) => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/findings');
+    const confirmedDuplicate = duplicateResponse();
+    await page.getByRole('button', { name: 'Trotzdem senden', exact: true }).click();
+    const duplicate = await confirmedDuplicate;
+    assert.equal(duplicate.status(), 200);
+    assert.equal(new URLSearchParams(duplicate.request().postData()).get('annotate'), 'Keep this duplicate draft');
+    await idle();
+    assert.equal(posts.length, before + 1);
+
+    const configuredRow = rows.and(page.locator('[data-save-state="confirmed"]')).filter({ hasText: urls[0] }).first();
+    await configuredRow.locator('summary').press('Enter');
+    page.once('dialog', (dialog) => dialog.accept());
+    await configuredRow.locator('[data-intake-row-action="configure"]').click();
+    await page.locator('[data-intake-configuration]').waitFor();
+    const configuration = await draftValues();
+    const previousType = await page.locator('#studio-declared-type').inputValue();
+    assert.equal(configuration.url, urls[0]);
+    assert.notEqual(configuration.notes, 'Keep this duplicate draft', 'Configuration loads the saved note');
+    assert.equal(await url.getAttribute('readonly'), '');
+    assert.equal(posts.length, before + 1);
+    await payload.fill('CHANGED MARKER');
+    await notes.fill('Changed saved note');
+    await page.locator('#studio-declared-type').selectOption('information_disclosure');
+    const endpoint = '**/api/findings/*/intake-configuration';
+    const detailUrl = '/findings/' + await configuredRow.getAttribute('data-finding-id');
+    await page.route(endpoint, route => route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 409, json: { error: 'Der Fall wurde bereits bewertet oder gemeldet.', detailUrl } })
+      : route.continue());
+    await submit.click();
+    const blocked = page.locator('#intake-notice').getByRole('link', { name: 'Fall öffnen' });
+    await blocked.waitFor();
+    assert.equal(await blocked.getAttribute('href'), detailUrl);
+    assert.equal(await notes.inputValue(), 'Changed saved note');
+    assert.equal(await payload.inputValue(), 'CHANGED MARKER');
+    await page.unroute(endpoint);
+    await page.reload();
+    await page.locator('[data-intake-configuration]').waitFor();
+    const configuredResponse = page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname.endsWith('/intake-configuration'));
+    await submit.click();
+    const configured = await configuredResponse;
+    assert.equal(configured.status(), 200);
+    await page.locator('#intake-notice').filter({ hasText: 'Änderungen am Fall gespeichert.' }).waitFor();
+    const { _token, ...fields } = configured.request().postDataJSON();
+    assert.ok(_token);
+    assert.deepEqual(fields, {
+      annotate: 'Changed saved note', payload: 'CHANGED MARKER', declaredType: 'information_disclosure',
+      expectedPrevious: { annotate: configuration.notes, payload: configuration.payload, declaredType: previousType },
+    });
+    const saved = await (await context.request.get(base + detailUrl.replace('/findings/', '/api/findings/') + '/intake-configuration')).json();
+    assert.deepEqual([saved.notes, saved.payload, saved.declaredType], ['Changed saved note', 'CHANGED MARKER', 'information_disclosure']);
+    assert.equal(posts.length, before + 1);
+    mark('Configure edits the saved case, retains a rejected draft across reload, and reports success only after PATCH confirmation');
 
     assert.deepEqual(await counts(), { finding: 5, screenshot_job: 5, retest_run: 0, evidence: 0, queued: 5 });
     assert.deepEqual(blockedExternal, [], 'Product must not request external resources');

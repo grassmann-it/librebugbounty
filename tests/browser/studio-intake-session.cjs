@@ -78,10 +78,13 @@ async function main() {
     const response = await page.goto(base + '/');
     assert.equal(response.status(), 200);
     await page.locator('[data-intake-activity]').waitFor({ state: 'visible' });
-    const activityToggle = page.locator('[data-intake-activity-toggle]');
-    if ((await activityToggle.getAttribute('aria-expanded')) === 'false') await activityToggle.click();
     await page.waitForFunction(() => document.querySelector('[data-intake-history-filter]')?.hidden === false);
     return page;
+  }
+
+  async function selectPace(page, setting, value) {
+    await page.locator('[data-intake-pace-toggle]').click();
+    await page.locator(`[data-intake-${setting}="${value}"]`).click();
   }
 
   async function request(page, pathname, body) {
@@ -111,22 +114,27 @@ async function main() {
   }
 
   async function enter(page, value, expectedStatus = 201) {
-    const response = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
+    const response = page.context().waitForEvent('response', (response) => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/findings' && new URLSearchParams(response.request().postData()).get('url') === value);
     await page.locator(urlField).fill(value);
     await page.locator(urlField).press('Enter');
     const result = await response;
     assert.equal(result.status(), expectedStatus, await result.text());
-    await page.waitForFunction(() => !document.querySelector('#intake-form').hasAttribute('aria-busy'));
+    await page.locator('[data-save-state="waiting"], [data-save-state="sending"]').first().waitFor({ state: 'detached' });
     return result.json();
   }
 
   async function waitCount(page, count) {
-    await page.waitForFunction((count) => document.querySelector('[data-intake-stat-count]')?.textContent.trim() === String(count), count);
+    await page.waitForFunction((count) => {
+      const progress = document.querySelector('[data-intake-milestone]');
+      return !progress.closest('[hidden]') && progress.value === count;
+    }, count);
   }
 
   async function historyCount(page, count, locale = 'de') {
-    const prefix = locale === 'en' ? 'Last' : 'Letzte';
-    await page.waitForFunction(({ prefix, count }) => document.querySelector('h2[data-intake-count]')?.textContent.trim() === `${prefix} ${count}`, { prefix, count });
+    const title = locale === 'en' ? 'History' : 'Verlauf';
+    await page.waitForFunction(({ title, count }) => document.querySelector('[data-intake-history-title]')?.textContent.trim() === title
+      && document.querySelector('[data-intake-count]')?.textContent.trim() === (count ? String(count) : ''), { title, count });
     assert.equal(await page.locator(historyRows).count(), count);
     assert.equal(await page.locator('[data-intake-local-pending], [data-intake-local-list]').count(), 0, 'Only one shared history region may exist');
     const scrollers = await page.locator('#intake-history').evaluate((history) => [...history.querySelectorAll('*')]
@@ -190,7 +198,8 @@ async function main() {
     assert.equal(initial.stats.count, 0);
     assert.equal(initial.history.findings.length, 0);
     assert.equal(await page.locator('[data-intake-session-only]').isChecked(), true);
-    assert.match(await page.locator('[data-intake-activity-context]').innerText(), /2 Std\. 30 Min\. ohne Erfassung/);
+    assert.equal(await page.locator('[data-intake-session-loading]').isVisible(), false);
+    assert.equal(await page.locator('[data-intake-session-summary]').isVisible(), false);
     await historyCount(page, 0);
     await page.locator(urlField).focus();
     mark('Opening intake creates no session; current-session history is selected by default');
@@ -295,7 +304,11 @@ async function main() {
     await historyCount(page, 50);
     mark('History scrolls with the page and labels its real 0/1/50 rows; 61 new cases are capped at 50 displayed rows');
 
-    await enter(page, firstUrl, 200);
+    const beforeDuplicate = postRequests.length;
+    await page.locator(urlField).fill(firstUrl);
+    await page.locator(urlField).press('Enter');
+    assert.match(await page.locator('#intake-notice').innerText(), /bereits/);
+    assert.equal(postRequests.length, beforeDuplicate);
     const imported = await create(page, 'https://session-acceptance.example/api-import', false);
     const afterImport = await snapshot(page);
     assert.equal(afterImport.stats.count, 61);
@@ -310,46 +323,28 @@ async function main() {
     assert.equal((await globalDuplicateView).status(), 200);
     await historyCount(page, 50);
     const duplicatePostCount = postRequests.length;
-    const duplicateIds = [batch.at(-1).id, first.finding.id];
-    const assertDuplicateReceipt = async (id) => {
-      const row = page.locator(`${historyRows}[data-finding-id="${id}"]`);
-      assert.equal(await row.count(), 1, 'Global history shows one local receipt per duplicate finding');
-      assert.match(await row.innerText(), /Schon vorhanden/);
-      assert.equal(await row.locator('a').getAttribute('href'), '/findings/' + id);
+    const duplicate = page.locator(`${historyRows}[data-finding-id="${imported.finding.id}"]`);
+    const assertDuplicateReceipt = async () => {
+      assert.equal(await duplicate.count(), 1, 'Global history shows one local receipt per duplicate finding');
+      assert.match(await duplicate.innerText(), /Schon vorhanden/);
+      assert.equal(await duplicate.locator('a').getAttribute('href'), '/findings/' + imported.finding.id);
     };
-    await enter(page, 'https://session-acceptance.example/batch-60', 200);
-    await assertDuplicateReceipt(duplicateIds[0]);
-    await enter(page, firstUrl, 200);
-    await assertDuplicateReceipt(duplicateIds[1]);
-    await enter(page, firstUrl, 200);
-    for (const id of duplicateIds) await assertDuplicateReceipt(id);
+    await enter(page, imported.finding.url, 200);
+    await assertDuplicateReceipt();
     await historyCount(page, 50);
     const duplicateRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/intake/activity');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     assert.equal((await duplicateRefresh).status(), 200);
-    for (const id of duplicateIds) await assertDuplicateReceipt(id);
+    await assertDuplicateReceipt();
     await reload(page);
-    for (const id of duplicateIds) await assertDuplicateReceipt(id);
+    await assertDuplicateReceipt();
     const duplicateSnapshot = await snapshot(page, '?history=all');
     assert.equal(duplicateSnapshot.activeSession.count, 61);
     assert.equal(duplicateSnapshot.stats.count, 61);
     assert.equal(duplicateSnapshot.history.findings.length, 50);
-    assert.equal(duplicateSnapshot.history.findings.some((finding) => finding.id === first.finding.id), false, 'The server latest50 remains unchanged by a duplicate receipt');
-    assert.equal(postRequests.length, duplicatePostCount + 3, 'Refresh and reload do not repeat duplicate submissions');
-    mark('Global duplicate receipts within and outside latest50 retain Schon vorhanden and their existing-case link after refresh/reload, without progress or repeated saves');
+    assert.equal(postRequests.length, duplicatePostCount + 1, 'Refresh and reload do not repeat a duplicate submission');
+    mark('An existing case outside the session has one linked duplicate receipt that survives refresh and reload without adding progress');
 
-    await page.route('**/api/findings/status?*', async (route) => {
-      const response = await route.fetch();
-      const data = await response.json();
-      data.findings = data.findings.filter((finding) => finding.id !== first.finding.id);
-      if (!data.missingIds.includes(first.finding.id)) data.missingIds.push(first.finding.id);
-      await route.fulfill({ response, json: data });
-    });
-    const missingDuplicate = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/findings/status');
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    assert.equal((await missingDuplicate).status(), 200);
-    await page.waitForFunction((id) => !document.querySelector(`#intake-history-list [data-finding-id="${id}"]`), first.finding.id);
-    await page.unroute('**/api/findings/status?*');
     await page.route('**/api/intake/activity?*', async (route) => {
       const response = await route.fetch();
       const data = await response.json();
@@ -361,15 +356,15 @@ async function main() {
     assert.equal((await resetDuplicateScope).status(), 200);
     await page.waitForFunction(() => !document.querySelector('#intake-history-list').textContent.includes('Schon vorhanden'));
     await reload(page);
-    assert.equal(await page.locator(`${historyRows}[data-finding-id="${first.finding.id}"]`).count(), 0);
-    assert.equal(await page.locator('#intake-history-list').innerText().then((text) => text.includes('Schon vorhanden')), false);
-    assert.equal(postRequests.length, duplicatePostCount + 3);
+    assert.equal(await duplicate.count(), 1, 'The global finding stays visible without the old receipt');
+    assert.equal(await duplicate.innerText().then((text) => text.includes('Schon vorhanden')), false);
+    assert.equal(postRequests.length, duplicatePostCount + 1);
     await page.unroute('**/api/intake/activity?*');
     const personalDuplicateView = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/intake/activity' && new URL(response.url()).searchParams.get('history') === 'session');
     await page.locator('[data-intake-session-only]').check();
     assert.equal((await personalDuplicateView).status(), 200);
     await waitCount(page, 61);
-    mark('Missing duplicate findings are hidden; a replaced browser scope retires local global receipts without resending them');
+    mark('A replaced browser scope retires the local duplicate receipt without resending it');
 
     await page.evaluate(() => { document.querySelector('#intake-form details').open = true; });
     await page.locator(urlField).fill('https://session-acceptance.example/draft-a');
@@ -379,7 +374,7 @@ async function main() {
     const draftA = await draft(page);
     const second = await openIntake(context);
     await waitCount(second, 61);
-    assert.equal(await second.locator('[data-intake-results-all]').innerText(), '61 erfasst');
+    assert.equal(await second.locator('[data-intake-session-count]').innerText(), '61 Fälle');
     assert.equal((await snapshot(second)).activeSession.id, first.intakeSessionId);
     assert.equal(await second.locator(historyRows).count(), 50);
     assert.equal(await second.locator(urlField).inputValue(), '');
@@ -389,8 +384,8 @@ async function main() {
     assert.deepEqual(await draft(page), draftA);
     assert.equal(await second.locator(urlField).inputValue(), 'https://session-acceptance.example/draft-b');
     await page.locator(urlField).focus();
-    const changedWindow = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/intake/activity' && new URL(response.url()).searchParams.get('minutes') === '5');
-    await page.locator('[data-intake-minutes]').selectOption('5');
+    const changedWindow = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/intake/activity' && new URL(response.url()).searchParams.get('minutes') === '30');
+    await selectPace(page, 'minutes', '30');
     assert.equal((await changedWindow).status(), 200);
     assert.deepEqual(await draft(page), draftA);
     await page.locator(urlField).focus();
@@ -415,12 +410,14 @@ async function main() {
         assert.equal(result.stats.previousCount, 0);
       }
     }
-    for (const period of ['today', 'window', 'session']) {
+    for (const period of ['today', 'session']) {
       const changed = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/intake/activity' && new URL(response.url()).searchParams.get('period') === period);
-      await page.locator('[data-intake-period]').selectOption(period);
+      await selectPace(page, 'period', period);
       assert.equal((await changed).status(), 200);
+      assert.equal(await page.locator('[data-intake-session-count]').innerText(), '61 Fälle');
+      await page.locator('[data-intake-stat-average]').waitFor({ state: period === 'session' ? 'visible' : 'hidden' });
     }
-    await page.locator('[data-intake-minutes]').selectOption('15');
+    await selectPace(page, 'minutes', '15');
     mark('Session, today and rolling periods accept every 5/10/15/30/60/120 minute comparison window');
 
     let releaseStale;
@@ -443,9 +440,36 @@ async function main() {
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await held;
+    const endSession = page.locator('[data-intake-session-end]');
+    const confirmEnd = page.locator('[data-intake-session-confirm-end]');
+    const cancelEnd = page.locator('[data-intake-session-cancel-end]');
+    let endPosts = 0;
+    let endDialogs = 0;
+    const countEndPost = (req) => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/intake/activity') endPosts++;
+    };
+    const dismissUnexpected = (dialog) => { endDialogs++; return dialog.dismiss(); };
+    page.on('request', countEndPost);
+    page.on('dialog', dismissUnexpected);
+    await endSession.click();
+    assert.equal(await confirmEnd.innerText(), 'Wirklich beenden?');
+    assert.equal(await cancelEnd.evaluate((node) => node === document.activeElement), true);
+    await cancelEnd.click();
+    assert.equal(await endSession.evaluate((node) => node === document.activeElement), true);
+    await endSession.press('Enter');
+    await cancelEnd.press('Escape');
+    assert.equal(await endSession.evaluate((node) => node === document.activeElement), true);
+    assert.equal(await confirmEnd.isVisible(), false);
+    assert.equal(endPosts, 0);
     const endResponse = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/intake/activity');
-    await page.locator('[data-intake-session-end]').click();
+    await endSession.click();
+    await confirmEnd.click();
     assert.equal((await endResponse).status(), 200);
+    assert.equal(endPosts, 1);
+    assert.equal(endDialogs, 0);
+    page.off('request', countEndPost);
+    page.off('dialog', dismissUnexpected);
+    mark('Ending requires an inline confirmation. Cancel and Escape restore focus without sending.');
     await page.locator('[data-intake-session-resume]').waitFor({ state: 'visible' });
     releaseStale();
     await released;
@@ -457,6 +481,8 @@ async function main() {
     assert.equal(ended.resumableSession.count, 61);
     assert.equal(await page.locator('[data-intake-session-summary-text]').innerText().then((text) => text.includes('61')), true);
     assert.equal(await page.locator('[data-intake-session-end]').isVisible(), false);
+    await waitCount(page, 61);
+    assert.equal(await page.locator('#intake-session-title').innerText(), 'Heute selbst erfasst');
     mark('A delayed pre-End activity read cannot undo the completed session or its summary');
 
     const fresh = await enter(page, 'https://session-acceptance.example/new-session');
@@ -491,11 +517,34 @@ async function main() {
     assert.equal((await personalResponse).status(), 200);
     await page.waitForFunction(() => document.querySelectorAll('#intake-history-list [data-intake-entry]').length === 1);
     await historyCount(page, 1);
-    mark('Scope switching changes the title between Letzte 1 and Letzte 50; global cases and scope survive reload independently of the draft');
+    mark('Scope switching changes the history count from one to fifty; global cases and scope survive reload independently of the draft');
+
+    const readyToMerge = await snapshot(page);
+    const resumePayload = {
+      action: 'resume', sessionId: first.intakeSessionId, expectedActiveSessionId: fresh.intakeSessionId,
+      expectedSessionGeneration: readyToMerge.sessionGeneration,
+    };
+    assert.equal((await request(page, '/api/intake/activity', resumePayload)).status, 409);
+    const resume = page.locator('[data-intake-session-resume]');
+    assert.equal(await resume.innerText(), 'Zusammenführen');
+    assert.equal(await resume.getAttribute('aria-label'), 'Mit voriger Session zusammenführen');
+    const activityPosts = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/intake/activity') activityPosts.push(request);
+    });
+    let confirmMessage;
+    page.once('dialog', dialog => { confirmMessage = dialog.message(); return dialog.dismiss(); });
+    await resume.click();
+    assert.match(confirmMessage, /Aktuelle Session \(1 Fall seit .*\d{2}:\d{2}\) in vorige Session \(61 Fälle, .*\d{2}:\d{2}–.*\d{2}:\d{2}\) zusammenführen\?/);
+    assert.equal(activityPosts.length, 0);
+    assert.equal((await snapshot(page)).activeSession.id, fresh.intakeSessionId);
 
     const resumeResponse = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/intake/activity');
+    page.once('dialog', dialog => dialog.accept());
     await page.locator('[data-intake-session-resume]').click();
     assert.equal((await resumeResponse).status(), 200);
+    assert.equal(activityPosts.length, 1);
+    assert.equal(activityPosts[0].postDataJSON().confirmedMerge, true);
     await waitCount(page, 62);
     const resumed = await snapshot(page);
     assert.equal(resumed.activeSession.id, first.intakeSessionId);
@@ -508,11 +557,12 @@ async function main() {
     });
     assert.equal(staleResume.status, 409);
     assert.equal((await snapshot(page)).activeSession.count, 62);
-    mark('Resume keeps the original start and includes the new intake; stale resume cannot alter the current session');
+    mark('Resume shows both session counts and ranges; cancel and unconfirmed API requests preserve both sessions, while confirmation merges them');
 
     // A duplicate can return its old queued snapshot after another check has
     // already made the image available. Model that read boundary without
     // starting a worker or creating fake evidence in the isolated database.
+    await second.close();
     let showAvailable = false;
     let releaseDuplicate;
     let signalDuplicateHeld;
@@ -546,15 +596,13 @@ async function main() {
     });
     await page.route('**/api/findings', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
-      const response = await route.fetch();
-      assert.equal(response.status(), 200);
       const waitForRelease = new Promise((resolve) => { releaseDuplicate = resolve; });
       signalDuplicateHeld();
       await waitForRelease;
-      await route.fulfill({ response });
+      await route.fulfill({ status: 200, json: { ...fresh, outcome: 'duplicate' } });
     });
     const delayedDuplicate = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
-    await page.locator(urlField).fill('https://session-acceptance.example/new-session');
+    await page.locator(urlField).fill('https://session-acceptance.example/delayed-duplicate-fixture');
     await page.locator(urlField).press('Enter');
     await duplicateHeld;
     showAvailable = true;
@@ -566,7 +614,7 @@ async function main() {
     holdDuplicateRefresh = true;
     releaseDuplicate();
     assert.equal((await delayedDuplicate).status(), 200);
-    await page.waitForFunction(() => !document.querySelector('#intake-form').hasAttribute('aria-busy'));
+    await page.locator('[data-save-state="waiting"], [data-save-state="sending"]').first().waitFor({ state: 'detached' });
     await waitCount(page, 62);
     await duplicateRefreshHeld;
     try {
@@ -583,54 +631,71 @@ async function main() {
     await page.unroute('**/api/intake/activity?*');
     mark('A delayed duplicate response cannot replace a newer available screenshot status with its older queued snapshot');
 
-    // The server really commits this request; only its response is lost. This
-    // must remain an explicit local uncertainty rather than an automatic retry.
+    // Let the isolated server commit, then simulate a lost response.
     const failureContext = await makeContext();
     const failure = await openIntake(failureContext);
-    let committed = null;
-    let lostPosts = 0;
+    let committed;
+    let signalResponseLost;
+    const responseLost = new Promise((resolve) => { signalResponseLost = resolve; });
+    const requestKeys = [];
     await failure.route('**/api/findings', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
-      lostPosts++;
+      requestKeys.push(route.request().headers()['idempotency-key']);
+      const replay = requestKeys.length > 1;
       const response = await route.fetch();
       assert.equal(response.status(), 201);
+      if (replay) {
+        assert.deepEqual(await response.json(), committed);
+        return route.fulfill({ response });
+      }
       committed = await response.json();
-      return route.abort('failed');
+      await route.abort('failed');
+      signalResponseLost();
     });
     await failure.locator('#intake-form details').evaluate((node) => { node.open = true; });
     await failure.locator('#intake-form [name="declaredType"]').selectOption('sql_injection');
     await failure.locator(urlField).fill('https://session-recovery.example/committed-response-lost');
     await failure.locator(urlField).press('Enter');
-    await failure.locator('[data-intake-entry][data-save-state="unconfirmed"]').waitFor({ state: 'attached' });
-    assert.equal(lostPosts, 1);
-    assert.ok(committed?.finding?.id);
-    assert.equal((await snapshot(failure)).activeSession.count, 1);
+    await responseLost;
+    await failure.locator(`${historyRows}[data-save-state="waiting"]`).waitFor();
+    const replayResponse = failure.waitForResponse((response) => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/findings');
     await reload(failure);
+    assert.equal((await replayResponse).status(), 201);
+    await failure.locator('[data-save-state="waiting"], [data-save-state="sending"]').first().waitFor({ state: 'detached' });
     await waitCount(failure, 1);
-    assert.equal(await failure.locator(`${historyRows}[data-finding-id="${committed.finding.id}"]`).count(), 1);
-    assert.equal(await failure.locator(historyRows + '[data-save-state="unconfirmed"]').count(), 1);
-    await historyCount(failure, 2);
+    await failure.locator(`${historyRows}[data-save-state="confirmed"][data-finding-id="${committed.finding.id}"]`).waitFor();
+    assert.equal(requestKeys.length, 2);
+    assert.equal(requestKeys[0], requestKeys[1]);
+    assert.equal((await snapshot(failure)).activeSession.count, 1);
+    await historyCount(failure, 1);
     await failure.unroute('**/api/findings');
-    await enter(failure, 'ftp://session-recovery.example/unsupported', 422);
+
+    const rejectedUrl = 'https://session-recovery.example/rejected';
+    await failure.route('**/api/findings', (route) => route.fulfill({
+      status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'Acceptance: rejected input' }),
+    }));
+    await failure.locator('#intake-form details').evaluate((node) => { node.open = true; });
+    await failure.locator('#intake-form [name="declaredType"]').selectOption('sql_injection');
+    await enter(failure, rejectedUrl, 422);
+    await failure.unroute('**/api/findings');
     await failure.locator('[data-intake-session-only]').uncheck();
     await failure.waitForFunction(() => document.querySelectorAll('#intake-history-list [data-intake-entry]').length === 50);
     await historyCount(failure, 50);
-    assert.equal(await failure.locator(historyRows + '[data-save-state="failed"]').count(), 1);
-    assert.equal(await failure.locator(historyRows + '[data-save-state="unconfirmed"]').count(), 1);
-    assert.equal(await failure.locator(historyRows + '[data-save-state="confirmed"]').count(), 48, 'Global recovery attempts occupy rows within the same 50-row limit');
+    const rejected = failure.locator(historyRows + '[data-save-state="failed"]');
+    assert.equal(await rejected.count(), 1);
+    assert.equal(await failure.locator(historyRows + '[data-save-state="confirmed"]').count(), 49);
     const failurePostCount = postRequests.filter((request) => request.page === failure).length;
-    await failure.locator('#intake-form details').evaluate((node) => { node.open = true; });
     await failure.locator('#intake-form [name="declaredType"]').selectOption('information_disclosure');
-    await failure.locator(historyRows + '[data-save-state="unconfirmed"] button').click();
-    assert.equal(await failure.locator('#intake-form [name="declaredType"]').inputValue(), 'sql_injection', 'History recovery preserves declared type from the original request');
-    assert.equal(await failure.locator(urlField).inputValue(), 'https://session-recovery.example/committed-response-lost');
-    assert.equal(await failure.locator(urlField).evaluate((node) => node === document.activeElement), true);
-    assert.equal(postRequests.filter((request) => request.page === failure).length, failurePostCount);
+    await rejected.locator('summary').press('Enter');
+    failure.once('dialog', (dialog) => dialog.accept());
+    await rejected.getByRole('button', { name: 'Mit anderer Konfiguration senden', exact: true }).click();
+    assert.equal(await failure.locator('#intake-form [name="declaredType"]').inputValue(), 'sql_injection');
+    assert.equal(await failure.locator(urlField).inputValue(), rejectedUrl);
+    assert.equal(await failure.locator('#studio-declared-type').evaluate((node) => node === document.activeElement), true);
     await reload(failure);
-    await failure.evaluate(() => window.dispatchEvent(new Event('focus')));
-    assert.equal(postRequests.filter((request) => request.page === failure).length, failurePostCount, 'Reload, refresh and restore never resend a save');
-    assert.equal((await snapshot(failure)).activeSession.count, 1);
-    mark('Lost commit response, rejected input and global cases share one capped history list; recovery restores the form without automatic retries');
+    assert.equal(postRequests.filter((request) => request.page === failure).length, failurePostCount);
+    mark('The lost commit response is retried after reload with the same ID and contributes once; rejected input stays in the capped history and restores its options');
 
     // A global-list outage must not erase local recovery controls or the draft.
     await failure.route('**/api/intake/activity?*', (route) => route.fulfill({
@@ -642,7 +707,6 @@ async function main() {
     await failure.locator('[data-intake-activity-notice]').filter({ hasText: /\S/ }).waitFor();
     assert.equal(await failure.locator('[data-intake-session-only]').isChecked(), false);
     await historyCount(failure, 50);
-    assert.equal(await failure.locator(historyRows + '[data-save-state="unconfirmed"]').count(), 1);
     assert.equal(await failure.locator(historyRows + '[data-save-state="failed"]').count(), 1);
     assert.equal(await failure.locator(urlField).inputValue(), 'https://session-recovery.example/keep-draft');
     assert.equal(postRequests.filter((request) => request.page === failure).length, failurePostCount);
@@ -659,23 +723,24 @@ async function main() {
     assert.equal(await storage.locator(historyRows).count(), 1);
     mark('Unavailable browser storage still permits intake and recovers persisted session/history after reload');
 
-    await page.locator('[data-intake-period]').selectOption('session');
     await waitCount(page, 62);
     for (const width of [960, 640, 390]) await assertLayout(page, 'de', width, width === 390 ? 844 : 900);
     const englishContext = await makeContext('en');
     const english = await openIntake(englishContext);
     assert.equal(await english.locator('html').getAttribute('lang'), 'en');
-    assert.match(await english.locator('[data-intake-activity]').innerText(), /session and pace/i);
-    assert.match(await english.locator('[data-intake-activity-context]').innerText(), /2 hr 30 min without intake/);
+    assert.equal(await english.locator('#intake-session-title').innerText(), 'Your captures today');
+    await waitCount(english, 0);
+    assert.equal(await english.getByRole('button', { name: 'Pace settings' }).isVisible(), true);
     await historyCount(english, 0, 'en');
     await enter(english, 'https://session-language.example/english');
     await waitCount(english, 1);
+    assert.equal(await english.locator('#intake-session-title').innerText(), 'This session');
     await historyCount(english, 1, 'en');
     for (const width of [960, 390]) await assertLayout(english, 'en', width, width === 390 ? 844 : 900);
 
     const database = await (await context.request.get(base + '/__studio_acceptance_counts')).json();
     assert.equal(database.counts.finding, 66);
-    assert.equal(postRequests.length, 72, 'Only the explicit 66 new creates, five duplicates and one rejected input may be posted');
+    assert.equal(postRequests.length, 70, '66 creates, two duplicate receipts, one replay and one rejected input');
     assert.equal(database.counts.retest_run, 0);
     assert.equal(database.counts.evidence, 0);
     assert.equal(database.counts.screenshot_job, database.counts.finding);

@@ -55,6 +55,9 @@ $kernel = new class('dev', false) extends App\Kernel {
     protected function configureContainer(Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator $container): void
     {
         parent::configureContainer($container);
+        $container->extension('framework', [
+            'session' => ['save_path' => (string) getenv('STUDIO_BROWSER_ROOT').'/sessions'],
+        ]);
         $container->parameters()->set('app.health_workers', App\Tests\Support\StudioHealthFixture::workers());
         $container->services()->set(App\Tests\Support\StudioContactFixture::class);
         $container->services()->set(App\Service\ContactDiscoveryService::class)->autowire()

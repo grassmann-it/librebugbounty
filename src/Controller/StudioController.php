@@ -74,11 +74,32 @@ final class StudioController
         $recheckErrorBackoffDays = $this->settings->getRecheckErrorBackoffDays();
         $helpDialogExample = $this->intakeHelpDialogExample($defaultPayload);
         $csrfToken = $this->csrf->getToken('finding_create')->getValue();
+        $configurationCsrfToken = $this->csrf->getToken('finding_intake_configuration')->getValue();
+        $pasteSubmitCsrfToken = $this->csrf->getToken('intake_paste_submit')->getValue();
         $languageReturnPath = $request->getRequestUri();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $this->i18nVariables($locale, $t, $formatTime, $formatDate, $formatNumber, $i18nJson);
 
         return StudioView::response('intake', get_defined_vars());
+    }
+
+    #[Route(path: '/intake/paste-preference', name: 'studio_intake_paste_preference', methods: ['POST'])]
+    public function savePastePreference(Request $request): Response
+    {
+        $parameters = $request->request->all();
+        $token = $parameters['_token'] ?? null;
+        if (!is_string($token) || !$this->csrf->isTokenValid(new CsrfToken('intake_paste_submit', $token))) {
+            return new Response(null, Response::HTTP_FORBIDDEN);
+        }
+
+        $enabled = $parameters['paste_submit'] ?? null;
+        if (!in_array($enabled, ['0', '1'], true)) {
+            return new Response(null, Response::HTTP_BAD_REQUEST);
+        }
+
+        $this->settings->save(['intake.paste_submit' => $enabled]);
+
+        return new Response(null, Response::HTTP_NO_CONTENT);
     }
 
     #[Route(path: '/intake/help', name: 'studio_intake_help', methods: ['GET'])]

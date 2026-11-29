@@ -27,6 +27,8 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final class FindingService
 {
+    private const INTAKE_TYPES = ['unclassified', 'xss', 'reflected_xss', 'sql_injection', 'information_disclosure', 'error_disclosure', 'stack_trace', 'local_file_inclusion', 'remote_file_inclusion', 'other'];
+
     public function __construct(
         private readonly DomainService $domainService,
         private readonly FindingRepository $findings,
@@ -115,6 +117,60 @@ final class FindingService
             : $this->screenshotOperationLock->synchronizedQueueMutation($atomicStore);
     }
 
+    public function canUpdateIntakeConfiguration(Finding $finding): bool
+    {
+        if ($finding->hasProtectedAssessment() || $finding->getAssessedAt() !== null || $finding->isDiscarded()
+            || in_array($finding->getStatus(), [FindingStatus::FIXED, FindingStatus::REPORTED], true)
+            || $finding->getReportedAt() !== null || $finding->getReportUrl() !== null || $finding->getNotifiedOwnerAt() !== null) {
+            return false;
+        }
+
+        $connection = $this->entityManager->getConnection();
+        return !DisclosureRecordService::available($connection)
+            || $connection->fetchOne("SELECT 1 FROM disclosure_activity WHERE finding_id = ? AND activity = 'reported' LIMIT 1", [$finding->getId()]) === false;
+    }
+
+    public function intakeConfiguration(Finding $finding): array
+    {
+        return [
+            'notes' => $finding->getPrivateNotes() ?? '',
+            'payload' => $finding->getExpectedEvidence() ?? '',
+            'declaredType' => $finding->getType() === 'xss' ? 'reflected_xss' : $finding->getType(),
+        ];
+    }
+
+    /** True if saved, false if blocked by case state, null if concurrently removed. */
+    public function updateIntakeConfiguration(Finding $finding, array $changes, array $expectedPrevious): ?bool
+    {
+        if (isset($changes['declaredType']) && !in_array($changes['declaredType'], self::INTAKE_TYPES, true)) {
+            throw new FindingFormException('Unbekannte Fundart.');
+        }
+
+        // Re-read under the writer lock so a concurrent verdict or report can
+        // never slip between the eligibility check and the flush.
+        return $this->intakeTransaction(function () use ($finding, $changes, $expectedPrevious): ?bool {
+            if ($this->entityManager->getConnection()->fetchOne('SELECT id FROM finding WHERE id = ?', [$finding->getId()]) === false) return null;
+            $this->entityManager->refresh($finding);
+            if (!$this->canUpdateIntakeConfiguration($finding)) return false;
+
+            $current = $this->intakeConfiguration($finding);
+            foreach (array_keys($changes) as $field) {
+                if (($expectedPrevious[$field] ?? null) !== $current[$field === 'annotate' ? 'notes' : $field]) {
+                    throw new \UnexpectedValueException('Die Angaben wurden inzwischen geändert. Öffne den Fall, um den aktuellen Stand zu prüfen.');
+                }
+            }
+            if (isset($changes['declaredType'])) $finding->setType($changes['declaredType']);
+            if (isset($changes['annotate'])) $finding->setPrivateNotes($changes['annotate'] !== '' ? $changes['annotate'] : null);
+            if (isset($changes['payload'])) {
+                $marker = trim($changes['payload']);
+                $finding->setExpectedEvidence($marker !== '' ? $marker : null);
+            }
+            $this->entityManager->flush();
+
+            return true;
+        });
+    }
+
     private function intakeTransaction(callable $store): mixed
     {
         $connection = $this->entityManager->getConnection();
@@ -190,7 +246,7 @@ final class FindingService
             // Reject an invalid new entry before the ORM flushes any domain changes.
             // Existing findings still deduplicate independently of the declared type.
             $type ??= 'unclassified';
-            if (!in_array($type, ['unclassified', 'xss', 'reflected_xss', 'sql_injection', 'information_disclosure', 'error_disclosure', 'stack_trace', 'local_file_inclusion', 'remote_file_inclusion', 'other'], true)) {
+            if (!in_array($type, self::INTAKE_TYPES, true)) {
                 $domain = $this->domainService->getDomainOrNull($resolvedHostname);
                 if ($domain === null || !$this->findings->findOneByDomainAndUrl($domain, $url)) {
                     throw new FindingFormException('Unbekannte Fundart.');

@@ -102,6 +102,122 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         self::assertSame('Die URL oder ihre Domain ist ungültig.', $this->json($invalidDomain)['error']);
     }
 
+    public function testSavedIntakeConfigurationIsCsrfProtectedAndUpdatesOnlyEditableFields(): void
+    {
+        $url = 'https://config-intake.localhost/saved';
+        $created = $this->json($this->jsonRequest('/api/findings', [
+            '_token' => $this->intakeToken(), 'url' => $url, 'annotate' => 'Initial', 'payload' => 'INITIAL',
+        ]));
+        $id = $created['finding']['id'];
+        $path = '/api/findings/'.$id.'/intake-configuration';
+        self::assertSame(1, preg_match('/data-intake-configuration-token="([^"]+)"/', $this->request('/')->getContent(), $matches));
+        $token = $matches[1];
+        $changes = ['annotate' => 'Updated note', 'declaredType' => 'information_disclosure', 'payload' => 'UPDATED', 'url' => 'https://ignored.localhost/', 'status' => 'reported',
+            'expectedPrevious' => ['annotate' => 'Initial', 'declaredType' => 'unclassified', 'payload' => 'INITIAL']];
+        $db = $this->entityManager->getConnection();
+        $original = $db->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]);
+
+        self::assertSame('Initial', $this->json($this->request($path))['notes']);
+        self::assertSame(403, $this->request($path, 'PATCH', $changes + ['_token' => $this->intakeToken()])->getStatusCode());
+        self::assertSame(422, $this->request($path, 'PATCH', array_replace($changes, ['declaredType' => 'unknown-type', '_token' => $token]))->getStatusCode());
+        self::assertSame($original, $db->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]));
+
+        $saved = $this->request($path, 'PATCH', $changes + ['_token' => $token]);
+        self::assertSame(200, $saved->getStatusCode());
+        self::assertSame([
+            'id' => $id, 'url' => $url, 'detailUrl' => '/findings/'.$id, 'notes' => 'Updated note',
+            'payload' => 'UPDATED', 'declaredType' => 'information_disclosure',
+        ], $this->json($saved));
+        $updated = $db->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]);
+        unset($original['updated_at'], $updated['updated_at']);
+        self::assertSame(array_replace($original, [
+            'private_notes' => 'Updated note', 'expected_evidence' => 'UPDATED', 'type' => 'information_disclosure',
+        ]), $updated);
+        self::assertSame(1, $this->entityManager->getRepository(ScreenshotJob::class)->count([]));
+
+        foreach (['manual_assessment' => 'fixed', 'review_state' => 'manually_checked', 'notified_owner_at' => '2026-01-01 09:00:00', 'status' => 'reported'] as $field => $value) {
+            $db->update('finding', [$field => $value], ['id' => $id]);
+            $this->entityManager->clear();
+            $before = $db->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]);
+            $blocked = $this->request($path, 'PATCH', ['annotate' => 'Must not save', 'expectedPrevious' => ['annotate' => 'Updated note'], '_token' => $token]);
+            self::assertSame(409, $blocked->getStatusCode(), $field);
+            self::assertSame('/findings/'.$id, $this->json($blocked)['detailUrl']);
+            self::assertSame(409, $this->request($path)->getStatusCode());
+            self::assertSame($before, $db->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]));
+            $db->update('finding', [$field => $original[$field]], ['id' => $id]);
+            $this->entityManager->clear();
+        }
+        $finding = $this->entityManager->find(Finding::class, $id);
+        self::getContainer()->get(\App\Service\DisclosureRecordService::class)->addActivity($finding, [
+            'entry_id' => Uuid::v7()->toRfc4122(), 'activity' => 'reported', 'occurred_on' => '2026-01-01',
+            'channel' => 'web', 'recipient' => 'Fixture',
+        ]);
+        self::assertSame(409, $this->request($path, 'PATCH', ['annotate' => 'Must not save', 'expectedPrevious' => ['annotate' => 'Updated note'], '_token' => $token])->getStatusCode());
+        self::assertSame('Updated note', $db->fetchOne('SELECT private_notes FROM finding WHERE id = ?', [$id]));
+    }
+
+    public function testConfigurationPatchRejectsStaleFieldsAtomicallyAndAllowsDisjointEdits(): void
+    {
+        $created = $this->json($this->jsonRequest('/api/findings', [
+            '_token' => $this->intakeToken(), 'url' => 'https://config-intake.localhost/concurrent', 'payload' => 'INITIAL',
+        ]));
+        $path = '/api/findings/'.$created['finding']['id'].'/intake-configuration';
+        self::assertSame(1, preg_match('/data-intake-configuration-token="([^"]+)"/', $this->request('/')->getContent(), $matches));
+        $token = ['_token' => $matches[1]];
+        $first = $this->json($this->request($path));
+        $second = $this->json($this->request($path));
+        self::assertSame(422, $this->request($path, 'PATCH', $token + ['annotate' => 'Missing precondition'])->getStatusCode());
+        self::assertSame(200, $this->request($path, 'PATCH', $token + [
+            'annotate' => 'First saved note', 'expectedPrevious' => ['annotate' => $first['notes']],
+        ])->getStatusCode());
+        $stale = $this->request($path, 'PATCH', $token + [
+            'annotate' => 'Stale note', 'payload' => 'NEW', 'declaredType' => 'other',
+            'expectedPrevious' => ['annotate' => $second['notes'], 'payload' => $second['payload'], 'declaredType' => $second['declaredType']],
+        ]);
+        self::assertSame(409, $stale->getStatusCode());
+        self::assertSame($second['detailUrl'], $this->json($stale)['detailUrl']);
+        self::assertSame(array_replace($first, ['notes' => 'First saved note']), $this->json($this->request($path)));
+
+        $disjoint = $this->request($path, 'PATCH', $token + [
+            'payload' => 'NEW', 'declaredType' => 'other',
+            'expectedPrevious' => ['payload' => $second['payload'], 'declaredType' => $second['declaredType']],
+        ]);
+        self::assertSame(200, $disjoint->getStatusCode());
+        self::assertSame(array_replace($first, ['notes' => 'First saved note', 'payload' => 'NEW', 'declaredType' => 'other']), $this->json($disjoint));
+        foreach (['payload', 'declaredType'] as $field) {
+            self::assertSame(409, $this->request($path, 'PATCH', $token + [
+                $field => $first[$field], 'expectedPrevious' => [$field => $first[$field]],
+            ])->getStatusCode());
+        }
+    }
+
+    public function testIntakeRejectsInvalidIpv4HostsInSingleAndBatchRequests(): void
+    {
+        $token = $this->intakeToken();
+        $invalid = [
+            $this->batchEntry('https://192.0.2.999/fixture'),
+            $this->batchEntry('https://192.0.42/fixture'),
+            $this->batchEntry('https://192.0.2.42.1/fixture'),
+        ];
+        foreach ($invalid as $entry) {
+            $response = $this->jsonRequest('/api/findings', ['_token' => $token, 'url' => $entry['url']]);
+            self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
+            self::assertSame('Die URL oder ihre Domain ist ungültig.', $this->json($response)['errorKey']);
+        }
+        self::assertSame(0, $this->entityManager->getRepository(Finding::class)->count([]));
+
+        $valid = $this->batchEntry('https://192.0.2.255/fixture');
+        $response = $this->jsonRequest('/api/findings/batch', ['_token' => $token, 'entries' => [...$invalid, $valid]]);
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode());
+        $results = $this->json($response)['results'];
+        self::assertSame(['invalid', 'invalid', 'invalid', 'created'], array_column($results, 'outcome'));
+        foreach (array_slice($results, 0, count($invalid)) as $result) {
+            self::assertSame('Die URL oder ihre Domain ist ungültig.', $result['errorKey']);
+        }
+        self::assertSame($valid['url'], $results[3]['finding']['url']);
+        self::assertSame(1, $this->entityManager->getRepository(Finding::class)->count([]));
+    }
+
     public function testClientIdReplaysTheOriginalReceiptWithoutAnotherSessionContribution(): void
     {
         $key = Uuid::v4()->toRfc4122();
@@ -130,10 +246,40 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $invalid->getStatusCode());
         self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM intake_request_receipt'));
         $connection->update('intake_request_receipt', ['recorded_at' => time() - 8 * 86400], ['id' => $key]);
+        $duplicate = $this->jsonRequest('/api/findings', $payload, $key);
+        self::assertSame(Response::HTTP_OK, $duplicate->getStatusCode());
+        self::assertSame('duplicate', $this->json($duplicate)['outcome']);
+        self::assertSame($receipt['finding']['id'], $this->json($duplicate)['finding']['id']);
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
+
+        $connection->update('intake_request_receipt', ['recorded_at' => time() - 8 * 86400], ['id' => $key]);
         $expired = $this->jsonRequest('/api/findings', $changed, $key);
         self::assertSame(Response::HTTP_CREATED, $expired->getStatusCode());
         self::assertSame($changed['url'], $this->json($expired)['finding']['url']);
         self::assertSame(2, (int) $connection->fetchOne('SELECT COUNT(*) FROM intake_session_entry'));
+    }
+
+    public function testDeletedReceiptReturnsGoneInSingleAndBatchIntake(): void
+    {
+        $token = $this->intakeToken();
+        $entry = $this->batchEntry('https://deleted-intake.example.test/original');
+        $post = fn (array $entry): Response => $this->jsonRequest('/api/findings', ['_token' => $token] + $entry, $entry['idempotencyKey']);
+        $stored = $post($entry);
+        self::assertSame(Response::HTTP_CREATED, $stored->getStatusCode());
+        $findings = self::getContainer()->get(FindingService::class);
+        $findings->deleteFinding($findings->getFindingOrFail($this->json($stored)['finding']['id']));
+        self::assertSame(Response::HTTP_GONE, $post($entry)->getStatusCode());
+
+        $peer = $this->batchEntry('https://deleted-intake.example.test/peer');
+        $batch = $this->jsonRequest('/api/findings/batch', ['_token' => $token, 'entries' => [$entry, $peer]]);
+        self::assertSame(Response::HTTP_OK, $batch->getStatusCode());
+        [$deleted, $created] = $this->json($batch)['results'];
+        self::assertSame('invalid', $deleted['outcome']);
+        self::assertSame(Response::HTTP_GONE, $deleted['status']);
+        self::assertSame('created', $created['outcome']);
+        $db = $this->entityManager->getConnection();
+        self::assertSame([$peer['url']], $db->fetchFirstColumn('SELECT url FROM finding'));
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(*) FROM screenshot_job'));
     }
 
     public function testClientIdCanBeRetriedAfterTheWriteRollsBack(): void

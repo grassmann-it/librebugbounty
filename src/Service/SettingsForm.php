@@ -33,8 +33,8 @@ final class SettingsForm
             ],
             'paste_submit' => [
                 'section' => 'general', 'key' => 'intake.paste_submit', 'id' => 'settings-paste-submit',
-                'label' => 'Eingefügte URL sofort erfassen',
-                'help' => 'Nur im Eingang: URL-ähnlicher Text im URL-Feld oder außerhalb anderer Eingabefelder wird direkt erfasst.',
+                'label' => 'Bei Strg+V absenden',
+                'help' => 'Sendet gültige URLs beim Einfügen im Eingang direkt ab.',
                 'value' => $this->settings->isPasteSubmitEnabled(), 'checkbox' => true, 'presence' => 'paste_submit_present',
             ],
             'review_timeout_ms' => [

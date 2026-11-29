@@ -68,6 +68,49 @@ final class FindingIntakeApiController
             $stored ? Response::HTTP_CREATED : Response::HTTP_OK);
     }
 
+    #[Route(path: '/{id}/intake-configuration', name: 'api_finding_intake_configuration', methods: ['GET', 'PATCH'])]
+    public function intakeConfiguration(string $id, Request $request): JsonResponse
+    {
+        if ($request->isMethod('PATCH')) {
+            $parameters = $this->authorizedPayload($request, 'finding_intake_configuration');
+            if ($parameters instanceof JsonResponse) return $parameters;
+        }
+        $finding = Uuid::isValid($id) ? $this->findings->find(Uuid::fromString($id)->toRfc4122()) : null;
+        if (!$finding instanceof Finding) {
+            return $this->error('Fall nicht gefunden.', Response::HTTP_NOT_FOUND);
+        }
+
+        $link = ['detailUrl' => '/findings/'.$finding->getId()];
+        try {
+            if ($request->isMethod('PATCH')) {
+                $changes = $expectedPrevious = [];
+                $previous = $parameters['expectedPrevious'] ?? [];
+                if (!is_array($previous)) throw new \InvalidArgumentException('Der Anfrageinhalt ist kein gültiges JSON-Objekt.');
+                foreach (['annotate', 'declaredType', 'payload'] as $field) {
+                    if (array_key_exists($field, $parameters)) {
+                        $changes[$field] = $this->stringParameter($parameters, $field);
+                        $expectedPrevious[$field] = $this->stringParameter($previous, $field, required: true);
+                    }
+                }
+                $editable = $this->findingService->updateIntakeConfiguration($finding, $changes, $expectedPrevious);
+            } else {
+                $editable = $this->findingService->canUpdateIntakeConfiguration($finding);
+            }
+        } catch (\InvalidArgumentException $error) {
+            return $this->error($error->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (\UnexpectedValueException $error) {
+            return $this->json($this->errorBody($error->getMessage()) + $link, Response::HTTP_CONFLICT);
+        } catch (\Throwable $error) {
+            return $this->storageError($error);
+        }
+        if ($editable === null) return $this->error('Fall nicht gefunden.', Response::HTTP_NOT_FOUND);
+        if (!$editable) {
+            return $this->json($this->errorBody('Der Fall wurde bereits bewertet oder gemeldet. Öffne den Fall, um die Angaben zu prüfen.') + $link, Response::HTTP_CONFLICT);
+        }
+
+        return $this->json(['id' => $finding->getId(), 'url' => $finding->getUrl()] + $link + $this->findingService->intakeConfiguration($finding));
+    }
+
     #[Route(path: '/batch', name: 'api_finding_create_batch', methods: ['POST'])]
     public function createBatch(Request $request): JsonResponse
     {
@@ -96,7 +139,7 @@ final class FindingIntakeApiController
                     try {
                         $receipts[$index] = $this->store($request, $input, $clientId);
                     } catch (IntakeReceiptGone) {
-                        $results[$index] = $this->invalidEntry(self::RECEIPT_GONE);
+                        $results[$index] = $this->invalidEntry(self::RECEIPT_GONE) + ['status' => Response::HTTP_GONE];
                     } catch (\InvalidArgumentException) {
                         $results[$index] = $this->invalidEntry(self::INVALID_URL);
                     }
@@ -118,7 +161,7 @@ final class FindingIntakeApiController
         return $this->json(['results' => array_values($results)]);
     }
 
-    private function authorizedPayload(Request $request): array|JsonResponse
+    private function authorizedPayload(Request $request, string $tokenId = 'finding_create'): array|JsonResponse
     {
         try {
             $parameters = $request->getPayload()->all();
@@ -128,7 +171,7 @@ final class FindingIntakeApiController
 
         $token = $parameters['_token'] ?? null;
         try {
-            $valid = is_string($token) && $this->csrf->isTokenValid(new CsrfToken('finding_create', $token));
+            $valid = is_string($token) && $this->csrf->isTokenValid(new CsrfToken($tokenId, $token));
         } catch (\Throwable) {
             return $this->storageError();
         }
@@ -183,7 +226,7 @@ final class FindingIntakeApiController
                 'id' => $finding->getId(),
                 'url' => $finding->getUrl(),
                 'detailUrl' => '/findings/'.$finding->getId(),
-            ],
+            ] + $this->findingService->intakeConfiguration($finding),
         ];
         if (isset($receipt['sessionId'])) {
             $body += [

@@ -6,12 +6,12 @@ $productLinks = static function () use ($workspaceGroups, $workspaceGroup, $revi
         $shortcut = $workspaceGroups[$group][3] ?? null;
         $count = $group === 'review' ? $reviewReadyCount : null;
     ?>
-      <a href="<?= $escape($href) ?>"<?= $shortcut === null ? '' : $navigationShortcut($shortcut, $label) ?><?= $workspaceGroup === $group ? ' aria-current="true"' : '' ?>>
+      <a href="<?= $escape($href) ?>"<?= $shortcut === null ? '' : $navigationShortcut($shortcut, $label) ?><?= $workspaceGroup === $group ? ' aria-current="true"' : '' ?><?= $group === 'review' ? ' data-footer-review-count' : '' ?>>
         <?= $icon($glyph) ?>
         <span class="lbb-product-label"><?= $escape($label) ?>
-        <?php if ($count !== null): ?>
-          <span class="lbb-footer-count" data-studio-review-ready-count="<?= $escape($count) ?>" aria-hidden="true"><?= $escape($count > 99 ? '99+' : $count) ?></span>
-          <span class="lbb-visually-hidden"><?= $escape($t('nav.review_ready', ['count' => $count])) ?></span>
+        <?php if ($group === 'review'): ?>
+          <span class="lbb-footer-count" data-footer-count="review" data-studio-review-ready-count="<?= $escape($count) ?>" aria-hidden="true"<?= $count === null ? ' hidden' : '' ?>><?= $escape($count > 99 ? '99+' : $count) ?></span>
+          <span class="lbb-visually-hidden" data-footer-count-label="review"<?= $count === null ? ' hidden' : '' ?>><?= $count === null ? '' : $escape($t('nav.review_ready', ['count' => $count])) ?></span>
         <?php endif; ?>
         </span>
       </a>

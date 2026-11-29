@@ -29,7 +29,7 @@ final class SettingsService
     public const DEFAULTS = [
         'ui.theme' => 'system',
         'intake.default_payload' => 'OPENBUGBOUNTY',
-        'intake.paste_submit' => '0',
+        'intake.paste_submit' => '1',
         'review.scan_timeout_ms' => '45000',
         'review.decision_delay_seconds' => '0',
         'review.preload_count' => '5',
@@ -121,7 +121,7 @@ final class SettingsService
 
     public function isPasteSubmitEnabled(): bool
     {
-        return $this->getBool('intake.paste_submit');
+        return $this->getBool('intake.paste_submit', self::DEFAULTS['intake.paste_submit'] === '1');
     }
 
     public function getReviewScanTimeoutMs(): int

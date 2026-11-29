@@ -1,6 +1,6 @@
 /* Focused paste acceptance. Run via run_intake.py paste: disposable database,
  * no workers, all browser requests restricted to the isolated fixture origin.
- * Enabled pages override only the HTML flag, independently of backend settings.
+ * Tests can override the HTML flag independently of backend settings.
  */
 'use strict';
 const assert = require('node:assert/strict');
@@ -67,14 +67,15 @@ async function main() {
     await page.evaluate(value => navigator.clipboard.writeText(value), value);
     await page.keyboard.press('Control+V');
   }
-  const idle = page => page.waitForFunction(() => !document.querySelector('#intake-form').hasAttribute('aria-busy'));
+  const idle = page => page.locator('[data-save-state="waiting"], [data-save-state="sending"]').first().waitFor({ state: 'detached' });
   async function capture(page, selector, value, status, nativePaste = false) {
+    const options = page.locator('details.intake-options');
+    await options.evaluate(node => { node.open = false; });
     const response = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
     if (nativePaste) await realPaste(page, selector, value);
     else assert.equal(await paste(page, selector, value), true);
     const result = await response;
-    if (status) assert.equal(result.status(), status);
-    else assert.ok([200, 201, 422].includes(result.status()), 'Candidate reaches normal server validation');
+    assert.equal(result.status(), status);
     if (result.status() === 201) stored++;
     const body = new URLSearchParams(result.request().postData());
     assert.equal(body.get('url'), value.trim());
@@ -82,20 +83,14 @@ async function main() {
     assert.equal(body.get('annotate'), 'Keep my notes');
     await idle(page);
     assert.equal(await page.locator('#studio-url').getAttribute('type'), 'url');
+    await options.evaluate(node => { node.open = true; });
     return result;
   }
   try {
     assert.deepEqual(await counts(), { finding: 0, screenshot_job: 0, retest_run: 0, evidence: 0, queued: 0 });
-    const disabled = await open();
-    assert.equal(await disabled.locator('[data-intake]').getAttribute('data-intake-paste-submit'), '0');
-    for (const flag of [undefined, null, '0']) {
-      const page = flag === undefined ? disabled : await open(flag);
+    for (const flag of [null, '0']) {
+      const page = await open(flag);
       assert.equal(await paste(page, 'body', 'https://paste.example/disabled'), false);
-      await realPaste(page, '#studio-url', 'https://paste.example/manual');
-      assert.equal(await page.locator('#studio-url').inputValue(), 'https://paste.example/manual');
-      await page.locator('#studio-url').press('End');
-      await realPaste(page, '#studio-url', 'https://paste.example/manual');
-      assert.equal(await page.locator('#studio-url').inputValue(), 'https://paste.example/manual', 'Repeating the complete URL must not append a second copy');
       await page.locator('#studio-url').fill('https://paste.example/redirect?next=');
       await page.locator('#studio-url').press('End');
       await realPaste(page, '#studio-url', 'https://callback.example/finish?case=Exact');
@@ -107,37 +102,75 @@ async function main() {
       await page.close();
     }
     assert.equal(posts.length, 0);
-    mark('Default, missing and disabled flag prevent identical full-URL append without auto-submit; nested URL and partial edits remain native');
+    mark('With background paste disabled, edits to a filled URL field remain native');
 
-    const page = await open('1');
+    const page = await open();
+    assert.equal(await page.locator('[data-intake]').getAttribute('data-intake-paste-submit'), '1');
     await page.locator('#studio-payload').fill('MARKER <>&"');
     await page.locator('#studio-notes').fill('Keep my notes');
     const raw = 'https://paste.example/background?q=<svg/onload=alert("raw")>&x=%2F#Exact';
     await capture(page, 'body', ' \t' + raw + '  ', 201);
     assert.equal(await page.locator('#studio-url').inputValue(), '');
     mark('Background paste trims outer whitespace, submits once and preserves URL payload verbatim');
+    const commaUrl = 'https://compare.example.test/?sources=https://one.example.test/r5,https://two.example.test/r5';
+    const beforeCommaPaste = posts.length;
     await page.locator('#studio-notes').fill('Keep my notes');
-    await page.locator('#studio-url').fill('https://old.example/replace-entire-value');
+    await capture(page, '[data-intake-clipboard]', commaUrl, 201, true);
+    assert.equal(posts.length, beforeCommaPaste + 1);
+    mark('Background Ctrl+V submits a comma-separated query value intact as one URL');
+    await page.locator('#studio-notes').fill('Keep my notes');
     await capture(page, '#studio-url', 'http://paste.example/url-field?case=Exact', 201, true);
-    mark('Native clipboard/keyboard URL-field paste replaces the old value and uses the regular AJAX path');
+    mark('Native clipboard/keyboard paste into the empty URL field uses the regular AJAX path');
 
-    for (const value of ['www.paste.example/no-scheme', 'paste.example/no-scheme']) {
-      await page.locator('#studio-notes').fill('Keep my notes');
-      await capture(page, 'body', value);
+    await page.locator('details.intake-options').evaluate((node) => { node.open = false; });
+    const beforeReview = posts.length;
+    const fieldReview = page.locator('#studio-url');
+    for (const [selector, value, expected] of [
+      ['body', 'www.paste.example:65535/no-scheme', 'https://www.paste.example:65535/no-scheme'],
+      ['#studio-url', 'paste.example:0/no-scheme', 'https://paste.example:0/no-scheme'],
+      ['body', 'paste.example/no-scheme?case=Exact%2f', 'https://paste.example/no-scheme?case=Exact%2f'],
+      ['body', 'paste.example/?value=a@b', 'https://paste.example/?value=a@b'],
+      ['body', 'example.test/@team', 'https://example.test/@team'],
+      ['body', 'Protokoll.xlsx', 'https://Protokoll.xlsx'],
+      ['body', '//relative.example.test/r7', 'https://relative.example.test/r7'],
+      ['body', 'https://trailing.example.test./r7', 'https://trailing.example.test./r7'],
+      ['body', 'https://☃.example.test/r7', 'https://☃.example.test/r7'],
+      ['#studio-url', '//scheme.example.test/r7', 'https://scheme.example.test/r7'],
+      ['#studio-url', 'https://list.example.test/?q=one\u00a0two.example.test/review', 'https://list.example.test/?q=one\u00a0two.example.test/review'],
+    ]) {
+      assert.equal(await paste(page, selector, value), true);
+      assert.equal(await fieldReview.inputValue(), expected);
+      await fieldReview.fill('');
     }
-    mark('Schema-less www/host.domain candidates reach server validation unchanged');
-    await page.locator('#studio-notes').fill('Keep my notes');
-    await capture(page, 'body', 'https://paste.example:99999/invalid', 422);
-    assert.equal(await page.locator('#studio-url').inputValue(), 'https://paste.example:99999/invalid');
-    assert.ok((await page.locator('#intake-notice').innerText()).trim());
-    assert.ok(await page.locator('[data-save-state="failed"]').count());
-    await page.locator('#studio-url').fill('https://paste.example/corrected');
-    const correction = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
-    await page.locator('#studio-url').press('Enter');
-    assert.equal((await correction).status(), 201);
-    stored++;
-    await idle(page);
-    mark('Invalid URL shows normal server error, retains the draft and allows correction with Enter');
+    await realPaste(page, '#studio-url', 'bare.example.test/r7\nhttps://absolute.example.test/r7');
+    assert.deepEqual(await page.locator('[data-intake-batch-list] input').evaluateAll((inputs) => inputs.map((input) => input.value)),
+      ['https://bare.example.test/r7', 'https://absolute.example.test/r7']);
+    assert.equal(posts.length, beforeReview);
+    await page.locator('[data-intake-batch-clear]').click();
+    mark('Paste reviews bare, scheme-relative, filename-like, trailing-dot, Unicode and mixed inputs without posting');
+    const beforeInvalid = posts.length;
+    const beforeInvalidSubmits = await page.evaluate(() => window.pasteSubmits);
+    for (const value of ['https://reviewer@example.test/r5-gate', 'reviewer@example.test/r5-gate']) {
+      await realPaste(page, '[data-intake-clipboard]', value);
+      assert.equal(await page.locator('#studio-url').inputValue(), '', value);
+      // A single unrecognised line pasted into the field stays visible for correction but is not sent.
+      await realPaste(page, '#studio-url', value);
+      assert.equal(await page.locator('#studio-url').inputValue(), value, value);
+      await page.locator('#studio-url').fill('');
+    }
+    for (const value of ['kontakt@paste.example', 'user@host', 'user:password@paste.example', 'ftp://paste.example/file',
+      'https://paste.example:65536/invalid',
+      'https://paste.example:99999/invalid', 'https://paste.example:80foo/invalid',
+      'https://localhost/invalid', 'https://bad_host.example/invalid', 'https://paste.example/' + 'x'.repeat(4096)]) {
+      assert.equal(await paste(page, 'body', value), false, value);
+      await realPaste(page, '#studio-url', value);
+      assert.equal(await page.locator('#studio-url').inputValue(), value, value);
+      await page.locator('#studio-url').fill('');
+    }
+    assert.equal(posts.length, beforeInvalid);
+    assert.equal(await page.evaluate(() => window.pasteSubmits), beforeInvalidSubmits);
+    mark('Invalid ports, domains, long URLs and URLs with userinfo never enter the outbox');
+    await page.locator('details.intake-options').evaluate((node) => { node.open = true; });
 
     await page.evaluate(() => {
       const input = document.createElement('input'); input.id = 'other-input'; document.body.append(input);
@@ -171,56 +204,60 @@ async function main() {
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     await page.route('**/api/findings', async route => { await gate; await route.continue(); });
-    await page.locator('#studio-notes').fill('Keep my notes');
+    await page.locator('#studio-url').fill('');
+    await page.locator('details.intake-options').evaluate(node => { node.open = false; });
     const pending = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
     assert.equal(await paste(page, 'body', 'https://paste.example/pending'), true);
-    await page.waitForFunction(() => document.querySelector('#intake-form').getAttribute('aria-busy') === 'true');
-    for (const selector of ['body', '#studio-url']) assert.equal(await paste(page, selector, 'https://paste.example/duplicate'), true);
+    await page.locator('[data-save-state="sending"]').waitFor();
+    assert.equal(await page.locator('#intake-form button[type="submit"]').isEnabled(), true);
+    for (const selector of ['body', '#studio-url']) {
+      await page.locator('#studio-url').fill('');
+      assert.equal(await paste(page, selector, 'https://paste.example/pending'), true);
+      await page.getByRole('button', { name: 'Trotzdem senden' }).waitFor();
+    }
     assert.equal(await page.locator('#studio-url').inputValue(), 'https://paste.example/pending');
-    assert.equal(await page.evaluate(() => window.pasteSubmits), submissions + 1);
+    assert.equal(await page.evaluate(() => window.pasteSubmits), submissions + 3);
     await page.locator('#studio-url').fill('https://paste.example/newer-draft');
+    await page.locator('details.intake-options').evaluate(node => { node.open = true; });
     await page.locator('#studio-notes').fill('Newer notes');
     release();
     assert.equal((await pending).status(), 201); stored++;
     await idle(page);
     assert.equal(await page.locator('#studio-url').inputValue(), 'https://paste.example/newer-draft');
     assert.equal(await page.locator('#studio-notes').inputValue(), 'Newer notes');
+    await page.close();
     mark('Pending paste duplicates are suppressed; delayed response preserves newer edits');
     const manual = await open('0');
     const manualUrl = 'https://paste.example/manual-pending?q=%3Csvg%2Fonload%3Dalert(1)%3E&case=Exact';
+    await manual.locator('#studio-payload').fill('MANUAL MARKER');
     await manual.locator('#studio-url').fill(manualUrl);
     let releaseManual;
     const manualGate = new Promise(resolve => { releaseManual = resolve; });
     await manual.route('**/api/findings', async route => { await manualGate; await route.continue(); });
     const manualPending = manual.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
     await manual.locator('#studio-url').press('Enter');
-    await manual.waitForFunction(() => document.querySelector('#intake-form').getAttribute('aria-busy') === 'true');
-    await manual.locator('#studio-url').press('End');
+    await manual.locator('[data-save-state="sending"]').waitFor();
+    assert.equal(await manual.locator('#studio-url').inputValue(), '');
     await realPaste(manual, '#studio-url', manualUrl);
-    assert.equal(await manual.locator('#studio-url').inputValue(), manualUrl, 'An exact repeat while saving must not concatenate the request URL');
-    assert.equal(await manual.evaluate(() => window.pasteSubmits), 1, 'Paste with the setting disabled cannot submit again');
+    assert.equal(await manual.locator('#studio-url').inputValue(), manualUrl, 'Manual paste fills the immediately cleared field');
+    assert.equal(await manual.evaluate(() => window.pasteSubmits), 1, 'Changed open options leave paste manual');
     await manual.locator('#studio-url').fill('https://paste.example/manual-newer-draft');
     releaseManual();
     const manualStored = await manualPending;
     assert.equal(manualStored.status(), 201); stored++;
-    const manualFinding = (await manualStored.json()).finding.id;
     await idle(manual);
     assert.equal(await manual.locator('#studio-url').inputValue(), 'https://paste.example/manual-newer-draft');
     await manual.unroute('**/api/findings');
     await manual.locator('#studio-url').fill(manualUrl);
-    const manualDuplicate = manual.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
     await manual.locator('#studio-url').press('Enter');
-    const duplicateResponse = await manualDuplicate;
-    assert.equal(duplicateResponse.status(), 200);
-    const duplicate = await duplicateResponse.json();
-    assert.equal(duplicate.outcome, 'duplicate');
-    assert.equal(duplicate.finding.id, manualFinding);
     await idle(manual);
-    assert.match(await manual.locator('#intake-notice').innerText(), /Bereits vorhanden|Already exists/);
+    assert.match(await manual.locator('#intake-notice').innerText(), /bereits|already/i);
+    assert.equal(await manual.locator('#studio-url').inputValue(), manualUrl);
     assert.equal(await manual.evaluate(() => window.pasteSubmits), 2);
-    mark('Manual in-flight repeat preserves the request and newer draft; explicit same-URL submission still returns the existing case');
+    mark('Manual in-flight paste fills the field, and submitting the same URL in the session skips a second POST');
     assert.deepEqual(await counts(), { finding: stored, screenshot_job: stored, retest_run: 0, evidence: 0, queued: stored });
-    assert.equal(posts.length, submissions + 3);
+    assert.equal(posts.length, submissions + 2);
+    await manual.close();
 
     await context.addCookies([{ name: 'lbb_locale', value: 'en', url: origin }]);
     const batch = await open('1');
@@ -263,6 +300,7 @@ async function main() {
     await sessionHistory;
     await batch.waitForFunction(() => document.querySelector('[data-intake-history-hint]').textContent.includes('in this session'));
     await batch.route('**/api/findings/status?*', route => route.fulfill({ json: { findings: [], missingIds: [] } }));
+    await batch.route('**/api/findings/batch', route => route.fulfill({ status: 404 }));
     const batchBodies = [];
     let inFlight = 0;
     let maxInFlight = 0;
@@ -291,10 +329,11 @@ async function main() {
       } });
     });
     await addAll.press('Enter');
-    await batchProgress.filter({ hasText: '0 of 22 processed' }).waitFor();
-    await checklist.first().locator('.studio-status').filter({ hasText: 'Saving' }).waitFor();
+    await batchProgress.filter({ hasText: '22 URLs added to the outbox.' }).waitFor();
+    await batch.waitForFunction(() => document.querySelectorAll('[data-save-state="waiting"]').length === 21);
+    await batch.locator('[data-save-state="sending"]').waitFor();
     unblock();
-    await batchProgress.filter({ hasText: 'Batch complete · 22 of 22 processed · 20 added' }).waitFor();
+    await idle(batch);
     const postedUrls = batchBodies.map(body => body.get('url'));
     assert.deepEqual(postedUrls, [...urls, rejected, existing]);
     assert.equal(maxInFlight, 1);
@@ -307,33 +346,119 @@ async function main() {
     }
     const savedBatchUrls = await batch.locator('#intake-history-list [data-save-state="confirmed"] .intake-finding').evaluateAll((links) => links.map((link) => link.title));
     assert.deepEqual(savedBatchUrls.filter(url => urls.includes(url)).sort(), [...urls].sort());
-    assert.equal(await checklist.count(), 5);
+    assert.equal(await checklist.count(), 3);
     assert.equal(await checklist.nth(2).locator('.studio-status').innerText(), 'The URL or its domain is invalid.');
-    assert.match(await checklist.nth(3).locator('.studio-status').innerText(), /text/i);
-    assert.equal(await checklist.nth(4).locator('.studio-status').innerText(), 'Already exists');
+    const rejectedRow = batch.locator('[data-save-state="failed"]').filter({ hasText: 'rejected' });
+    await rejectedRow.locator('summary').press('Enter');
+    assert.match(await rejectedRow.innerText(), /text/i);
+    assert.match(await batch.locator('[data-save-state="confirmed"]').filter({ hasText: 'already-stored' }).innerText(), /Already exists/);
     await checklist.nth(2).locator('input').fill('https://batch.example/corrected');
     assert.equal(await checklist.nth(2).locator('.studio-status').innerText(), 'New');
-    assert.equal(await addAll.innerText(), 'Add all (2)');
-    mark('20 pasted URLs use sequential mocked writes and normal history; invalid URLs, duplicates and failures stay in the editable checklist');
+    assert.equal(await addAll.innerText(), 'Add all (1)');
+    mark('20 pasted URLs use sequential mocked writes; invalid lines and local duplicates stay in the checklist, while server results appear in history');
 
     await batch.getByRole('button', { name: 'Clear list' }).click();
     blockNext = new Promise(resolve => { unblock = resolve; });
     await realPaste(batch, '#studio-url', ['one', 'two', 'three'].map(name => `https://batch.example/${name}`).join('\n'));
     await addAll.click();
+    await batch.locator('[data-save-state="sending"]').waitFor();
     await batch.getByRole('button', { name: 'Cancel batch' }).press('Enter');
-    await batchProgress.filter({ hasText: 'Waiting for the current save' }).waitFor();
+    await batchProgress.filter({ hasText: '2 URLs returned to the checklist.' }).waitFor();
     unblock();
-    await batchProgress.filter({ hasText: 'Cancelled · 1 of 3 processed · 1 added' }).waitFor();
+    await idle(batch);
     assert.equal(batchBodies.length, 23);
-    assert.equal(posts.length, firstBatchPost + 23);
+    assert.equal(posts.length, firstBatchPost + 24);
     assert.equal(await checklist.count(), 2);
     assert.equal(await addAll.innerText(), 'Add all (2)');
     await batch.setViewportSize({ width: 390, height: 844 });
     assert.equal(await batch.evaluate(() => document.documentElement.scrollWidth), 390);
     assert.deepEqual(await counts(), { finding: stored, screenshot_job: stored, retest_run: 0, evidence: 0, queued: stored });
-    mark('Keyboard cancellation waits for the active write, keeps unsent URLs and makes no real batch writes');
+    mark('Keyboard cancellation returns unsent URLs to the checklist and lets the active write finish');
 
-    assert.ok(posts.every(post => new URL(post.url).pathname === '/api/findings'));
+    const direct = await open();
+    const directOptions = direct.locator('details.intake-options');
+    await directOptions.evaluate(node => { node.open = false; });
+    const field = direct.locator('#studio-url');
+    const directPosts = posts.length;
+    await realPaste(direct, '#studio-url', 'https://paste.example:99999/invalid');
+    await direct.locator('#studio-intake-url-status').filter({ hasText: 'The clipboard contains no valid URL.' }).waitFor();
+    assert.equal(await field.inputValue(), 'https://paste.example:99999/invalid');
+    await field.fill('');
+    await field.pressSequentially('https://paste.example/typed');
+    assert.equal(await direct.evaluate(() => window.pasteSubmits), 0);
+    assert.equal(posts.length, directPosts);
+    await field.fill('');
+    await direct.clock.install();
+    const singleUrl = 'https://paste.example/direct?case=Exact%2f';
+    const singlePost = direct.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
+    await field.focus();
+    await field.evaluate((input) => input.addEventListener('paste', () => { window.sawKeyboardPaste = true; }, { once: true }));
+    await direct.evaluate((url) => navigator.clipboard.writeText(url), singleUrl);
+    await direct.keyboard.down('Control');
+    await direct.keyboard.down('v');
+    await direct.waitForFunction(() => window.sawKeyboardPaste);
+    await direct.keyboard.down('v');
+    await direct.clock.runFor(250);
+    assert.equal(await direct.evaluate(() => window.pasteSubmits), 0);
+    assert.equal(posts.length, directPosts);
+    await direct.keyboard.down('v');
+    await direct.keyboard.up('Control');
+    assert.equal(await direct.evaluate(() => window.pasteSubmits), 0);
+    await direct.keyboard.up('v');
+    const single = await singlePost;
+    assert.equal(single.status(), 201);
+    assert.equal(new URLSearchParams(single.request().postData()).get('url'), singleUrl);
+    stored++;
+    await idle(direct);
+    await direct.clock.runFor(250);
+    assert.equal(await direct.evaluate(() => window.pasteSubmits), 1);
+    assert.equal(posts.length, directPosts + 1);
+    assert.equal(await field.inputValue(), '');
+    assert.equal(await direct.evaluate(() => document.activeElement.id), 'studio-url');
+    mark('Native Ctrl+V waits for V keyup and makes exactly one POST despite repeated keydowns');
+
+    const contextUrl = 'https://paste.example/context-menu';
+    const contextPost = direct.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
+    // Headless Chromium does not expose its native context menu to Playwright.
+    // Dispatch the paste event alone, with no keyboard events.
+    assert.equal(await paste(direct, '#studio-url', contextUrl), true);
+    assert.equal(await direct.evaluate(() => window.pasteSubmits), 1);
+    await direct.clock.runFor(150);
+    const contextResult = await contextPost;
+    assert.equal(contextResult.status(), 201);
+    assert.equal(new URLSearchParams(contextResult.request().postData()).get('url'), contextUrl);
+    stored++;
+    await idle(direct);
+    assert.equal(await direct.evaluate(() => window.pasteSubmits), 2);
+    assert.equal(posts.length, directPosts + 2);
+    mark('Paste without a keyup submits once after the context-menu delay');
+
+    await directOptions.evaluate(node => { node.open = true; });
+    await direct.locator('#studio-notes').fill('Review before capture');
+    const directChecklist = direct.locator('[data-intake-batch-list] input');
+    await realPaste(direct, '#studio-url', 'https://paste.example/review-first\nhttps://paste.example/review-second');
+    assert.equal(await directChecklist.count(), 2);
+    assert.equal(posts.length, directPosts + 2);
+    await directOptions.evaluate(node => { node.open = false; });
+
+    const batchUrls = ['https://paste.example/first', 'http://paste.example/second'];
+    const batchPost = direct.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings/batch');
+    await realPaste(direct, '#studio-url', batchUrls.join('\r\n'));
+    const savedBatch = await batchPost;
+    assert.equal(savedBatch.status(), 200);
+    const batchBody = savedBatch.request().postDataJSON();
+    assert.ok(batchBody._token);
+    assert.deepEqual(batchBody.entries.map(entry => entry.url), batchUrls);
+    stored += batchUrls.length;
+    await idle(direct);
+    assert.equal(await directChecklist.count(), 2);
+    assert.equal(await direct.evaluate(() => document.activeElement.id), 'studio-url');
+    assert.equal(await direct.evaluate(() => window.pasteSubmits), 2);
+    assert.equal(posts.length, directPosts + 3);
+    assert.deepEqual(await counts(), { finding: stored, screenshot_job: stored, retest_run: 0, evidence: 0, queued: stored });
+    mark('With paste submission enabled, valid Ctrl+V submits a single URL or an entire batch and keeps focus in the URL field');
+
+    assert.ok(posts.every(post => ['/api/findings', '/api/findings/batch'].includes(new URL(post.url).pathname)));
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     mark('Only expected intake POSTs, queued jobs without workers, no target requests or JS errors');
     await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ checks, posts, stored, errors, external }, null, 2) + '\n');

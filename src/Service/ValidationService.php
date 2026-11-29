@@ -13,6 +13,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class ValidationService
 {
+    public const MAX_URL_LENGTH = 4096;
+    public const HOSTNAME_PATTERN = '^(?=.{1,255}$)(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$';
+
     public function __construct(private readonly ValidatorInterface $validator)
     {
     }
@@ -52,17 +55,21 @@ final class ValidationService
             new Assert\NotBlank(),
             new Assert\Length(max: 255),
             new Assert\Regex(
-                pattern: '/^(?=.{1,255}$)(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i',
+                pattern: '/'.self::HOSTNAME_PATTERN.'/i',
                 message: 'The hostname "{{ value }}" is not valid.',
             ),
         ]));
+
+        if (preg_match('/\A[0-9.]+\z/', $hostname) === 1 && filter_var($hostname, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            throw new \InvalidArgumentException(sprintf('The hostname "%s" is not valid.', $hostname));
+        }
     }
 
     public function assertUrl(string $url): void
     {
         $this->assertNoViolation($this->validator->validate($url, [
             new Assert\NotBlank(),
-            new Assert\Length(max: 4096),
+            new Assert\Length(max: self::MAX_URL_LENGTH),
         ]));
     }
 

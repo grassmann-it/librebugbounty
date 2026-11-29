@@ -11,7 +11,9 @@
   </section>
   <section class="studio-intake-help-section">
     <h3><?= $escape($t('Speichern und prüfen')) ?></h3>
-    <p><?= $escape($t('Erfassen speichert den Fall vor der Browserarbeit lokal im Bestand. Danach wird ein Screenshot im Hintergrund eingereiht. Währenddessen kannst du die nächste URL erfassen.')) ?></p>
+    <p><?= $escape($t('Aus Zwischenablage einfügen sendet gültige URLs sofort.')) ?> <?= $escape($t('Leer lassen und Hinzufügen klicken übernimmt URLs aus der Zwischenablage.')) ?> <?= $escape($t('Mehrere URLs auf eigene Zeilen setzen.')) ?></p>
+    <p><?= $escape($t('Firefox zeigt beim Button jedes Mal ein „Einfügen“-Menü. Ohne Menü: Strg+V mit „Absenden bei Strg+V“ nutzen, oder in about:config dom.events.testing.asyncClipboard auf true setzen (gilt für alle Seiten). Chrome und Chromium fragen nur beim ersten Mal.')) ?></p>
+    <p><?= $escape($t('„Hinzufügen“ speichert den Fall vor der Browserarbeit lokal im Bestand. Danach wird ein Screenshot im Hintergrund eingereiht. Währenddessen kannst du die nächste URL erfassen.')) ?></p>
     <p><?= $escape($t('Ein gespeicherter Fall ist noch kein Bildbeleg. Wenn der Worker ausfällt oder deaktiviert ist, bleibt der Fall erhalten; der Screenshot-Status zeigt, ob ein Bild verfügbar ist.')) ?></p>
     <p><?= $escape($t('Danach sichtest du den Beleg manuell im Review. Es wird keine Meldung an die Website versendet; ein Screenshot-Auftrag kann später einen Browseraufruf auslösen.')) ?></p>
     <p><?= $escape($t('Jede erfolgreiche URL-Erfassung hält die Session aktiv. Nach 2 Std. 30 Min. ohne Erfassung beginnt mit der nächsten URL eine neue Session. Öffnen und Review verlängern sie nicht.')) ?></p>
