@@ -44,9 +44,36 @@ final class ReviewQueueService
 
     public function readyCount(): int
     {
-        [, $ready] = $this->supply();
+        [$latestRun, $active, $pending] = $this->candidateStateSql();
+        $connection = $this->entityManager->getConnection();
+        $paths = $connection->iterateAssociative(<<<SQL
+            SELECT e.finding_id, e.file_path, CASE WHEN $pending THEN 1 ELSE 0 END AS candidate
+            FROM evidence e JOIN finding f ON f.id = e.finding_id
+            $latestRun
+            WHERE e.kind = 'screenshot' AND e.file_path IS NOT NULL AND e.file_path <> '' AND $active
+            SQL, ['now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')]);
 
-        return count($ready);
+        $ready = [];
+        foreach ($paths as $path) {
+            $id = $path['finding_id'];
+            if (!isset($ready[$id]) && $this->storage->exists($path['file_path'])) {
+                $ready[$id] = (bool) $path['candidate'];
+            }
+        }
+
+        // A notice only adds to the count when a screenshot is present and the
+        // finding is outside the ordinary review supply.
+        $noticeIds = array_keys($ready, false, true);
+        $count = count($ready) - count($noticeIds);
+        foreach (array_chunk($noticeIds, 400) as $ids) {
+            foreach ($this->notices->forFindings($ids) as $notice) {
+                if ($notice->observations !== []) {
+                    ++$count;
+                }
+            }
+        }
+
+        return $count;
     }
 
     /** Upcoming projections share one queue scan; they never alter navigation. */
@@ -566,6 +593,23 @@ final class ReviewQueueService
 
     private function candidatesSql(): string
     {
+        [$latestRun, $active, $pending] = $this->candidateStateSql();
+
+        return <<<SQL
+            SELECT f.id, f.created_at, CASE
+                WHEN f.fixed_review_due_at IS NOT NULL THEN 'inconclusive'
+                WHEN r.result NOT IN ('inconclusive', 'error') THEN 'reset'
+                ELSE r.result
+            END AS result
+            FROM finding f
+            $latestRun
+            WHERE $active AND $pending
+            SQL;
+    }
+
+    /** @return array{string, string, string} */
+    private function candidateStateSql(): array
+    {
         $connection = $this->entityManager->getConnection();
         $current = PocObservation::currentSql($connection);
         $unassessed = 'f.manual_assessment IS NULL';
@@ -579,27 +623,21 @@ final class ReviewQueueService
             $pending[] = 'EXISTS (SELECT 1 FROM finding_assessment_reset reset WHERE reset.finding_id = f.id)';
         }
         $pending = implode(' OR ', $pending);
-        $active = FindingWorkPolicy::pursuitActiveSql($connection).' AND '.ReviewDispositionService::activeSql($connection);
+        $active = "f.status NOT IN ('duplicate', 'discarded') AND ".FindingWorkPolicy::pursuitActiveSql($connection).' AND '.ReviewDispositionService::activeSql($connection);
         $openAutomaticFix = RetestReviewState::openAutomaticFixSql();
 
         // The deadline stays on expired fixes so they do not re-enter via the
         // ordinary inconclusive or unchecked supply on a later queue read.
-        return <<<SQL
-            SELECT f.id, f.created_at, CASE
-                WHEN f.fixed_review_due_at IS NOT NULL THEN 'inconclusive'
-                WHEN r.result NOT IN ('inconclusive', 'error') THEN 'reset'
-                ELSE r.result
-            END AS result
-            FROM finding f
+        $pending = "((f.fixed_review_due_at IS NULL AND ($unassessed) AND ($pending)) OR $openAutomaticFix)";
+        $latestRun = <<<SQL
             LEFT JOIN retest_run r ON r.rowid = (
                 SELECT latest.rowid FROM retest_run latest
                 WHERE latest.finding_id = f.id AND $current
                 ORDER BY COALESCE(latest.finished_at, latest.started_at) DESC, latest.rowid DESC LIMIT 1
             )
-            WHERE f.status NOT IN ('duplicate', 'discarded') AND $active
-              AND ((f.fixed_review_due_at IS NULL AND ($unassessed) AND ($pending))
-                   OR $openAutomaticFix)
             SQL;
+
+        return [$latestRun, $active, $pending];
     }
 
     /** Explicitly clear the target judgment, including older assessment history. */

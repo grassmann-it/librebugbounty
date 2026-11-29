@@ -105,14 +105,14 @@ $activeWorkspace = 'statistics';
 $bodyAttributes = ['data-statistics' => true];
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-statistics.css">
-<script src="/js/i18n.js" defer></script>
-<script src="/js/statistics.js" defer></script>
+<link rel="stylesheet" href="/css/studio-statistics.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-statistics.css'), 0, 16) ?>">
+<script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
+<script src="/js/statistics.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/statistics.js'), 0, 16) ?>" defer></script>
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="stat-main" id="statistics">
+    <main tabindex="-1" class="stat-main" id="statistics">
       <div class="stat-content">
         <div class="stat-heading">
           <div><p class="studio-eyebrow"><?= $escape($t('Dein Überblick')) ?></p><h1><?= $escape($t('Statistiken')) ?></h1><p><?= $escape($t('Von der ersten Meldung bis zur Behebung.')) ?></p></div>
@@ -281,4 +281,5 @@ ob_start();
 <script id="statistics-data" type="application/json"><?= $payload ?></script>
 <?php
 $pageEnd = ob_get_clean();
+$mainId = 'statistics';
 require __DIR__.'/layout.php';

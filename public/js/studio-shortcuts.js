@@ -5,12 +5,12 @@
   let bindings;
   try { bindings = JSON.parse(config.textContent); } catch (_) { return; }
   const t = (key) => window.LibreBugBountyI18n?.t(key) || key;
-  const symbols = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Meta: '⌘', Ctrl: 'Ctrl', Space: 'Space' };
+  const symbols = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Meta: '⌘', Ctrl: config.dataset.controlLabel || 'Ctrl', Space: 'Space' };
   const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
   const bindingFor = action => bindings[action === 'palette.open' && mac ? 'palette.open.mac' : action] || '';
   const label = (action) => {
     const binding = bindingFor(action);
-    const keys = binding.split('+').map(key => key === 'Ctrl' && action === 'palette.open' ? config.dataset.controlLabel : symbols[key] || key);
+    const keys = binding.split('+').map(key => symbols[key] || key);
     return keys.join(action === 'palette.open' && mac ? '' : '+');
   };
   const fromEvent = (event) => {
@@ -32,14 +32,21 @@
       const binding = bindingFor(node.dataset.shortcutAction);
       if (binding) node.setAttribute('aria-keyshortcuts', binding.length === 1 ? binding.toLowerCase() : binding.replace('Ctrl+', 'Control+'));
       else node.removeAttribute('aria-keyshortcuts');
+      if (node.hasAttribute('data-shortcut-tooltip')) {
+        const tooltip = node.dataset.shortcutTooltip;
+        node.title = binding ? tooltip + ' · ' + label(node.dataset.shortcutAction) : tooltip;
+      }
     });
     scope.querySelectorAll('[data-shortcut-help]').forEach(button => { button.hidden = false; });
     if (typeof HTMLDialogElement !== 'undefined' && HTMLDialogElement.prototype.showModal) {
       scope.querySelectorAll('[data-palette-open]').forEach(button => { button.hidden = false; });
     }
   };
+  const isEditingTarget = target => target instanceof Element && Boolean(
+    target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="combobox"]')
+  );
   window.LibreBugBountyShortcuts = {
-    label, refresh,
+    label, refresh, isEditingTarget,
     matches: (event, action) => Boolean(bindingFor(action)) && bindingFor(action) === fromEvent(event),
     // Review responses carry the latest persisted configuration, including
     // changes saved in another tab since this document was first rendered.
@@ -54,8 +61,8 @@
       } catch (_) { /* Keep the current bindings if an incomplete response arrives. */ }
     },
   };
-  const protectedTarget = target => target instanceof Element && Boolean(target.closest(
-    'input, textarea, select, button, a, summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"], [role="grid"], [data-review-novnc], canvas, iframe'
+  const protectedTarget = target => isEditingTarget(target) || Boolean(target.closest?.(
+    'button, a, summary, [role="slider"], [role="grid"], [data-review-novnc], canvas, iframe'
   ));
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]') || protectedTarget(event.target) || window.getSelection()?.toString()) return;

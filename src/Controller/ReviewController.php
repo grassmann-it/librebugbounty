@@ -531,13 +531,13 @@ final class ReviewController
     #[Route(path: '/review/{id}/interactive-session', name: 'studio_review_interactive_show', methods: ['GET'])]
     public function showInteractive(string $id, Request $request): Response
     {
-        return $this->interactiveOperation($id, $request, function (FindingDetailView $detail, array $record): Response {
+        return $this->interactiveOperation($id, $request, function (FindingDetailView $detail, array $record) use ($request): Response {
             $status = $this->browserInteractive->interactiveStatus($record['session_id']);
             if ($status->id !== $record['session_id'] || $status->expiresAt->getTimestamp() !== $record['expires_at'] || $status->expiresAt->getTimestamp() <= time()) {
                 throw new InteractiveCaptureInvalidatedException('Invalid worker session.');
             }
 
-            return $this->renderInteractive($detail->finding, $status, $record['return_query'], (int) ($record['manual_action_count'] ?? 0));
+            return $this->renderInteractive($request, $detail->finding, $status, $record['return_query'], (int) ($record['manual_action_count'] ?? 0));
         });
     }
 
@@ -961,6 +961,7 @@ final class ReviewController
     }
 
     private function renderInteractive(
+        Request $request,
         Finding $finding,
         \App\Dto\BrowserInteractiveSessionResult $status,
         array $returnQuery,

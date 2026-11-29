@@ -8,13 +8,13 @@ $activeWorkspace = 'settings';
 $bodyAttributes = ['data-documentation' => true];
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-documentation.css">
-<script src="/js/i18n.js" defer></script>
+<link rel="stylesheet" href="/css/studio-documentation.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-documentation.css'), 0, 16) ?>">
+<script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-doc-main" id="main-content">
+    <main tabindex="-1" class="studio-doc-main" id="main-content">
       <div class="studio-doc-layout">
         <aside class="studio-doc-sidebar">
           <a class="studio-doc-back" href="/about">← <?= $escape($t('Zurück zu Über')) ?></a>
@@ -39,4 +39,5 @@ ob_start();
     </main>
 <?php
 $pageContent = ob_get_clean();
+$mainId = 'main-content';
 require __DIR__.'/layout.php';

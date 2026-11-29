@@ -12,7 +12,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="rule-review-main">
+    <main tabindex="-1" id="main" class="rule-review-main">
       <header class="rule-review-heading">
         <div><p class="studio-eyebrow">Cribrum</p><h1><?= $escape($t('Regelprüfliste')) ?></h1></div>
         <a href="/review"><?= $escape($t('Zurück zum Review')) ?> →</a>

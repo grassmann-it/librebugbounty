@@ -1,13 +1,14 @@
-.studio-shortcut-editor { margin: 20px 0; padding: 16px; border: 1px solid #495260; border-radius: 6px; }
+@layer legacy {
+.studio-shortcut-editor { margin: 20px 0; padding: 16px; border: var(--stroke) solid var(--line-strong); border-radius: var(--r-card); }
 .studio-shortcut-editor summary { cursor: pointer; font-weight: 600; }
 .studio-shortcut-row { margin-top: 12px; }
 .studio-shortcut-row > div { display: flex; gap: 8px; }
-.studio-shortcut-row button, [data-shortcut-reset] { padding: 6px 12px; border: 1px solid var(--c-control); border-radius: 5px; background: #252e39; color: inherit; }
+.studio-shortcut-row button, [data-shortcut-reset] { padding: 6px 12px; border: var(--stroke) solid var(--line-strong); border-radius: var(--r-control); background: var(--c-raised); color: inherit; }
 .studio-shortcut-row input { flex: 1; }
 .studio-settings-form .studio-paste-setting { display: flex; align-items: center; gap: 8px; }
 .studio-settings-form .studio-paste-setting input { width: 18px; height: 18px; flex: none; }
-.studio-shortcut-dialog { width: min(620px, calc(100vw - 30px)); max-height: 85dvh; overflow: auto; padding: 24px; border: 1px solid #495260; border-radius: 10px; background: #1b1f24; color: #e4e8ee; }
-.studio-shortcut-dialog::backdrop { background: #080b10bd; }
+.studio-shortcut-dialog { width: min(620px, calc(100vw - 30px)); max-height: 85dvh; overflow: auto; padding: 24px; border: var(--stroke) solid var(--line-strong); border-radius: var(--r-overlay); background: var(--c-overlay); color: var(--c-text); box-shadow: var(--shadow-overlay); }
+.studio-shortcut-dialog::backdrop { background: var(--c-scrim); }
 .studio-shortcut-dialog header { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
 .studio-shortcut-dialog h2 { margin: 0; }
 .studio-shortcut-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; margin: 10px 0; }
@@ -16,4 +17,5 @@
 @media (max-width: 420px) {
   .studio-shortcut-row > div { flex-wrap: wrap; }
   .studio-shortcut-row input { flex-basis: 100%; }
+}
 }

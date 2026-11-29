@@ -1,6 +1,6 @@
 <?php if ($workspaceTabs !== []): ?>
   <div class="lbb-workspace-subnav">
-    <nav class="lbb-workspace-tabs" aria-label="<?= $escape($workspaceGroups[$workspaceGroup][1]) ?>" data-workspace-tabs>
+    <nav class="lbb-workspace-tabs" aria-label="<?= $escape($workspaceLabel) ?>" data-workspace-tabs="<?= $escape($workspaceGroup) ?>">
       <?php foreach ($workspaceTabs as $section => $tab):
         [$href, $label] = $tab;
         $shortcut = $tab[2] ?? null;

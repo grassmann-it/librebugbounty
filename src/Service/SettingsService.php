@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManagerInterface;
 final class SettingsService
 {
     public const REVIEW_SCAN_TIMEOUT = [1000, 120000];
+    public const UI_THEMES = ['system', 'dark', 'light'];
     public const REVIEW_PRELOAD_COUNT = [0, 50];
     public const REVIEW_DECISION_DELAYS = ['0', '3', '5'];
     public const RECHECK_INTERVAL = [1, 90];
@@ -26,6 +27,7 @@ final class SettingsService
     ];
 
     public const DEFAULTS = [
+        'ui.theme' => 'system',
         'intake.default_payload' => 'OPENBUGBOUNTY',
         'intake.paste_submit' => '0',
         'review.scan_timeout_ms' => '45000',
@@ -108,6 +110,13 @@ final class SettingsService
     public function getDefaultPayload(): string
     {
         return $this->getString('intake.default_payload', self::DEFAULTS['intake.default_payload']);
+    }
+
+    public function uiTheme(): string
+    {
+        $theme = $this->getString('ui.theme');
+
+        return in_array($theme, self::UI_THEMES, true) ? $theme : self::DEFAULTS['ui.theme'];
     }
 
     public function isPasteSubmitEnabled(): bool

@@ -1,3 +1,4 @@
+@layer legacy {
 [data-studio-list] .lbb-workspace-header { flex-shrink: 0; }
 [data-studio-list] :is(.studio-brand-version, .studio-brand-tag, .studio-language a) { font-size: var(--fs-meta); }
 .studio-list-main { min-width: 0; overflow: auto; overscroll-behavior: contain; padding: var(--s-4) var(--s-6) var(--s-6); font-size: var(--fs-body); }
@@ -45,9 +46,9 @@
   min-width: 0;
   min-height: var(--h-control);
   padding: var(--s-2) var(--s-3);
-  border: var(--stroke) solid var(--c-control);
+  border: var(--stroke) solid var(--line-field);
   border-radius: var(--r-control);
-  background: var(--c-bg);
+  background: var(--c-field);
   color: var(--c-text);
   font: inherit;
   font-size: var(--fs-meta);
@@ -176,7 +177,7 @@
 .studio-inventory-table .inventory-col-menu { width: var(--s-8); }
 .studio-inventory-table :is(.inventory-selection, .inventory-menu) { text-align: center; }
 .inventory-selection input { accent-color: var(--c-accent); cursor: pointer; }
-.studio-inventory-table [data-inventory-cursor] { background: var(--c-raised); box-shadow: inset 3px 0 var(--c-accent); }
+.studio-inventory-table [data-inventory-cursor] { background: var(--c-raised); outline: var(--stroke) solid var(--c-accent); outline-offset: calc(-1 * var(--stroke)); }
 .studio-inventory-table [data-inventory-cursor]:focus { outline: none; }
 .studio-inventory-table [data-inventory-cursor]:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
 .studio-inventory-table .inventory-menu button { font-size: var(--fs-section); }
@@ -188,8 +189,10 @@
   overflow: auto;
   margin: 0;
   padding: var(--s-2);
-  border: var(--stroke) solid var(--c-control);
-  background: var(--c-panel);
+  border: var(--stroke) solid var(--line-strong);
+  border-radius: var(--r-overlay);
+  background: var(--c-overlay);
+  box-shadow: var(--shadow-overlay);
   color: var(--c-text);
   font-size: var(--fs-body);
 }
@@ -250,4 +253,5 @@
 .inventory-bulk-dialog li span { display: block; color: var(--c-muted); font-size: var(--fs-meta); }
 @media (max-width: 540px) {
   .lbb-bulkbar p { flex-basis: 100%; }
+}
 }

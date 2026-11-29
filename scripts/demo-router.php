@@ -55,6 +55,7 @@ $databaseUrl = 'sqlite:///'.implode('/', array_map('rawurlencode', explode('/', 
 foreach ([
     'APP_SECRET' => 'local-synthetic-demo',
     'DATABASE_URL' => str_replace('%', '%%', $databaseUrl),
+    'SQLITE_WAL_ENABLED' => '0',
     'EVIDENCE_STORAGE_DIR' => str_replace('%', '%%', $artifacts),
     'PLAYWRIGHT_WORKER_URL' => 'http://127.0.0.1:1',
     'RETEST_DEFAULT_TIMEOUT_MS' => '1000',

@@ -17,19 +17,19 @@
       <h3 id="about-update-title"><?= $escape($t('Updates')) ?></h3>
       <form method="post" action="/about/check-update" data-release-check-form>
         <input type="hidden" name="_token" value="<?= $escape($updateCsrfToken) ?>">
-        <button type="submit"><?= $escape($t('Jetzt prüfen')) ?></button>
+        <button class="lbb-btn lbb-btn--small" type="submit"><?= $escape($t('Jetzt prüfen')) ?></button>
       </form>
     </div>
     <?php if ($releaseUpdate['state'] === 'error'): ?>
-      <p><?= $escape($t('Die letzte Updateprüfung ist fehlgeschlagen. Versuche es später erneut.')) ?></p>
+      <p class="studio-about-update-state"><?= $escape($t('Die letzte Updateprüfung ist fehlgeschlagen. Versuche es später erneut.')) ?></p>
     <?php elseif ($releaseUpdate['state'] === 'unknown'): ?>
-      <p><?= $escape($t('Noch nicht auf neue Releases geprüft.')) ?></p>
+      <p class="studio-about-update-state"><?= $escape($t('Noch nicht auf neue Releases geprüft.')) ?></p>
     <?php elseif ($releaseUpdate['state'] === 'stale'): ?>
-      <p><?= $escape($t('Der gespeicherte Releasestand ist veraltet. Eine neue Prüfung steht aus.')) ?></p>
+      <p class="studio-about-update-state"><?= $escape($t('Der gespeicherte Releasestand ist veraltet. Eine neue Prüfung steht aus.')) ?></p>
     <?php elseif ($releaseUpdate['state'] === 'current'): ?>
-      <p><?= $escape($t('Die Versionsnummer entspricht dem zuletzt geprüften stabilen Release.')) ?></p>
+      <p class="studio-about-update-state"><?= $escape($t('Die Versionsnummer entspricht dem zuletzt geprüften stabilen Release.')) ?></p>
     <?php elseif ($releaseUpdate['state'] === 'ahead'): ?>
-      <p><?= $escape($t('Deine Version ist neuer als der zuletzt veröffentlichte stabile Release.')) ?></p>
+      <p class="studio-about-update-state"><?= $escape($t('Deine Version ist neuer als der zuletzt veröffentlichte stabile Release.')) ?></p>
     <?php endif; ?>
     <p data-install-origin="<?= $escape($releaseUpdate['installOrigin']) ?>"><?= $escape($t('Installationsherkunft nicht verifiziert. Die Versionsnummer belegt keinen unveränderten Releasecheckout; lokale Änderungen wurden nicht geprüft.')) ?></p>
     <?php if ($releaseUpdate['available']): ?>

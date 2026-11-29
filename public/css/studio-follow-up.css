@@ -1,17 +1,18 @@
+@layer legacy {
 /* Contact work remains a set of separate, explicit saved actions. */
 .studio-follow-up-intro {
   width: min(100%, 1720px);
   box-sizing: border-box;
   margin: 1.5rem auto 0;
   padding: 1rem 1.25rem;
-  border-left: 3px solid #85b8dc;
-  background: #1a2026;
-  color: #e3e8ed;
+  border-left: 3px solid var(--c-accent);
+  background: var(--c-raised);
+  color: var(--c-text);
 }
 .studio-follow-up-intro p { margin: .3rem 0; }
 .studio-follow-up-kicker,
 .studio-follow-up-step {
-  color: #a9d2ed;
+  color: var(--c-accent);
   font-size: .78rem;
   font-weight: 700;
   letter-spacing: .055em;
@@ -20,18 +21,18 @@
 .studio-follow-up-step { margin: 0 0 .5rem; }
 .studio-follow-up-empty {
   padding: .85rem 1rem;
-  border: 1px dashed #697581;
+  border: 1px dashed var(--c-line);
   border-radius: .6rem;
-  color: #d1d8df;
+  color: var(--c-muted);
 }
 .studio-follow-up-grid { align-items: start; }
 .studio-follow-up-grid > .studio-work-card,
-.studio-disclosure-record { background: #181d22; }
+.studio-disclosure-record { background: var(--c-panel); }
 .studio-work-card h2,
 .studio-disclosure-record h2 { margin-bottom: .55rem; }
 .studio-contact-route {
   padding-top: 1rem;
-  border-top: 1px solid #414b54;
+  border-top: 1px solid var(--c-line);
 }
 .studio-work-card form > label:not(.studio-work-check),
 .studio-contact-route form > label,
@@ -47,7 +48,7 @@
 .studio-disclosure-record button:focus-visible,
 .studio-disclosure-record a:focus-visible,
 .studio-settings-panel[data-restrictions] button:focus-visible {
-  outline: 3px solid #a9d2ed;
+  outline: 3px solid var(--c-accent);
   outline-offset: 3px;
 }
 .studio-work-card button,
@@ -56,12 +57,13 @@
 .studio-work-card code,
 .studio-disclosure-record code { overflow-wrap: anywhere; }
 .studio-follow-up-scope-note {
-  border-left: 3px solid #85b8dc;
+  border-left: 3px solid var(--c-accent);
   padding-left: .75rem;
-  color: #d1d8df;
+  color: var(--c-muted);
 }
 @media (max-width: 650px) {
   .studio-follow-up-intro { padding: .85rem 1rem; }
   .studio-follow-up-grid > .studio-work-card,
   .studio-disclosure-record { padding: 1rem; }
+}
 }

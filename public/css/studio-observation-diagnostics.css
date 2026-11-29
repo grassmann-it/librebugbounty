@@ -1,3 +1,4 @@
+@layer legacy {
 .lbb-diagnostics { min-width: 0; overflow: auto; padding: 24px max(16px, calc((100% - 1100px) / 2)); }
 .lbb-diagnostics a { color: var(--studio-blue); text-decoration: underline; }
 .lbb-diagnostics pre { padding: 1rem; background: var(--studio-panel); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -11,3 +12,4 @@
 .diagnostic-note { padding: .5rem .8rem; border-left: 3px solid var(--studio-blue); background: var(--studio-panel); }
 .diagnostic-raw { margin-top: 1.3rem; padding-top: .5rem; border-top: 1px solid var(--studio-line); }
 .diagnostic-shadow { color: var(--studio-amber); }
+}

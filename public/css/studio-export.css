@@ -1,3 +1,4 @@
+@layer legacy {
 [data-studio-export] { overflow: hidden; }
 .studio-export-main { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 30px 28px 36px; scrollbar-width: thin; scrollbar-color: #48525f transparent; }
 .studio-export-content { width: 100%; max-width: 1100px; margin: 0 auto; }
@@ -8,7 +9,7 @@
 .studio-export-presets { margin-bottom: 24px; }
 .studio-export-presets > h2 { margin: 0 0 12px; color: #c6d2e2; font-size: 12px; font-weight: 600; }
 .studio-export-profiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.studio-export-profile { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 16px; border: var(--stroke) solid var(--c-control); border-radius: var(--r-control); background: var(--c-panel); }
+.studio-export-profile { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 16px; border: var(--stroke) solid var(--line-field); border-radius: var(--r-control); background: var(--c-panel); }
 button.studio-export-profile { text-align: start; cursor: pointer; }
 .studio-export-profile:hover { background: var(--c-hover); }
 .studio-export-profile[aria-current] { border-color: var(--c-accent); background: var(--c-raised); }
@@ -26,11 +27,11 @@ button.studio-export-profile { text-align: start; cursor: pointer; }
 .studio-export-field { display: grid; gap: 6px; min-width: 0; color: #b9c4d2; font-size: 11px; }
 .studio-export-field-wide { grid-column: 1 / -1; }
 .studio-export-field input,
-.studio-export-field select { width: 100%; min-width: 0; min-height: 39px; padding: 8px 10px; border: 1px solid var(--c-control); border-radius: 5px; background: #14181d; color: var(--studio-text); font: inherit; font-size: 12px; }
-.studio-export-field input::placeholder { color: #9aa7b8; opacity: 1; }
+.studio-export-field select { width: 100%; min-width: 0; min-height: 39px; padding: 8px 10px; border: 1px solid var(--line-field); border-radius: 5px; background: var(--c-field); color: var(--studio-text); font: inherit; font-size: 12px; }
+.studio-export-field input::placeholder { color: var(--c-muted); opacity: 1; }
 .studio-export-field input:focus,
-.studio-export-field select:focus { border-color: var(--studio-blue); outline: none; box-shadow: 0 0 0 2px #6aa7ff24; }
-.studio-export-scope select { border-color: var(--c-control); background: #202a36; font-weight: 550; }
+.studio-export-field select:focus { border-color: var(--studio-blue); outline: var(--s-1) solid var(--c-accent); }
+.studio-export-scope select { border-color: var(--line-field); background: var(--c-field); font-weight: 550; }
 .studio-export-hint { margin: 9px 0 0; color: var(--studio-muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
 .studio-export-additional { margin-top: 20px; padding-top: 16px; border-top: 1px solid #343b45; }
 .studio-export-additional summary { width: fit-content; color: #b8c9e0; cursor: pointer; font-size: 12px; }
@@ -73,7 +74,7 @@ button.studio-export-profile { text-align: start; cursor: pointer; }
 .studio-export-option span { min-width: 0; }
 .studio-export-option small { display: block; margin-top: 3px; color: var(--c-muted); font-size: 10px; line-height: 1.5; }
 .studio-export-screenshots { margin-top: 21px; }
-.studio-export-notes { display: flex; align-items: flex-start; gap: 9px; margin: 22px 0 18px; padding: 12px; border: var(--stroke) solid var(--c-control); border-radius: var(--r-control); background: var(--c-panel); color: var(--c-text); cursor: pointer; font-size: 12px; }
+.studio-export-notes { display: flex; align-items: flex-start; gap: 9px; margin: 22px 0 18px; padding: 12px; border: var(--stroke) solid var(--line-field); border-radius: var(--r-control); background: var(--c-panel); color: var(--c-text); cursor: pointer; font-size: 12px; }
 .studio-export-notes input { flex-shrink: 0; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--studio-blue); }
 .studio-export-notes span { min-width: 0; }
 .studio-export-notes small { display: block; margin-top: 3px; color: var(--c-muted); font-size: 10px; }
@@ -108,4 +109,5 @@ button.studio-export-profile { text-align: start; cursor: pointer; }
   .studio-export-fields { grid-template-columns: minmax(0, 1fr); }
   .studio-export-apply { display: grid; }
   .studio-export-apply .studio-export-button { width: 100%; }
+}
 }

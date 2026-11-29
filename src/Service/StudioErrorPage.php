@@ -2,13 +2,16 @@
 
 namespace App\Service;
 
+use Doctrine\DBAL\Exception as DatabaseException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 final class StudioErrorPage
 {
-    public function __construct(private readonly UiTranslator $i18n)
-    {
+    public function __construct(
+        private readonly UiTranslator $i18n,
+        private readonly SettingsService $settings,
+    ) {
     }
 
     public function render(
@@ -18,6 +21,13 @@ final class StudioErrorPage
         string $backPath = '/findings',
         string $backLabel = 'Zum Bestand',
     ): Response {
+        if (!$request->attributes->has('studio_theme')) {
+            try {
+                $request->attributes->set('studio_theme', $this->settings->uiTheme());
+            } catch (DatabaseException) {
+                // Error pages can also render before the installation is initialized.
+            }
+        }
         $locale = $this->i18n->locale();
         $t = $this->i18n->trans(...);
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

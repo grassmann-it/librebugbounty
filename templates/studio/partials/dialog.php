@@ -2,9 +2,10 @@
 /**
  * $dialog contains id, title, text, confirmLabel and formId (the action's POST form).
  * Optional consequence is emphasized. Optional acknowledgement requires a checkbox.
+ * An open preview can be rendered inline in the component catalog.
  */
 ?>
-<dialog id="<?= $escape($dialog['id']) ?>" class="lbb-dialog" aria-labelledby="<?= $escape($dialog['id'].'-title') ?>" aria-describedby="<?= $escape($dialog['id'].'-body') ?>">
+<dialog id="<?= $escape($dialog['id']) ?>" class="lbb-dialog" aria-labelledby="<?= $escape($dialog['id'].'-title') ?>" aria-describedby="<?= $escape($dialog['id'].'-body') ?>"<?= !empty($dialog['open']) ? ' open' : '' ?>>
   <header><h2 id="<?= $escape($dialog['id'].'-title') ?>"><?= $escape($dialog['title']) ?></h2></header>
   <div class="lbb-dialog-body" id="<?= $escape($dialog['id'].'-body') ?>">
     <p><?= $escape($dialog['text']) ?></p>

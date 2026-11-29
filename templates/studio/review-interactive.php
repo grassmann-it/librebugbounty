@@ -55,12 +55,12 @@ $pageTitle = $t('Interaktive Aufnahme').' · '.substr($finding->getId(), 0, 8);
 $standalone = true;
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-review-interactive.css">
+<link rel="stylesheet" href="/css/studio-review-interactive.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-interactive.css'), 0, 16) ?>">
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<main class="interactive-shell" data-interactive-shell data-remaining-ms="<?= $remainingMs ?>">
+<main tabindex="-1" id="main" class="interactive-shell" data-interactive-shell data-remaining-ms="<?= $remainingMs ?>">
     <header class="interactive-header">
       <div>
         <p class="studio-eyebrow"><?= $escape($t('Interaktive Aufnahme')) ?></p>

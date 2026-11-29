@@ -5,12 +5,12 @@ $activeWorkspace = '';
 $shellClass = 'studio-list-shell';
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-inventory.css">
+<link rel="stylesheet" href="/css/studio-inventory.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-inventory.css'), 0, 16) ?>">
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-list-main">
+    <main tabindex="-1" id="main" class="studio-list-main">
       <?php
       $pageHeader = ['title' => $title, 'eyebrow' => $t('HTTP {status}', ['status' => $status])];
       require __DIR__.'/partials/page-header.php';

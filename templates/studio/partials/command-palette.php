@@ -6,26 +6,27 @@ $paletteFinding = $workspace === 'finding' ? ($view->finding ?? $finding ?? null
 $filteredInventory = match (true) {
     $inventoryPath !== '/findings' => $inventoryPath,
     $paletteFinding !== null => '/findings?exact_domain=1&domain='.rawurlencode($paletteFinding->getDomain()->getHostname()),
-    $workspaceGroup === 'review' => '/findings?review=open',
+    in_array($workspaceGroup, ['cases', 'review'], true) => '/findings?review=open',
     default => '/findings?scope=active',
 };
 $paletteActions = [
     'intake' => ['/#studio-url', $t('Neuer Intake')],
     'review' => [$workspace === 'review' ? $view->restartPath : $reviewPath, $t('Review starten')],
     'inventory' => [$filteredInventory, $t('Bestand mit Filter öffnen')],
-    'status' => [...$workspaceGroups['status'], $t('Arbeitsbereich')],
+    'status' => ['/status', $t('Status'), $t('Dienste')],
 ];
 $paletteOrder = match ($workspaceGroup) {
-    'review' => $workspace === 'review' ? ['review', 'inventory'] : ['inventory', 'review'],
-    'status' => ['status'],
+    'review' => ['review', 'inventory'],
+    'cases' => ['inventory', 'review'],
+    'services' => ['status'],
     default => [],
 };
 $maxQuery = SettingsService::PALETTE_SEARCH_LIMITS['query_length']['max'];
 ?>
 <button class="lbb-btn lbb-btn--small lbb-btn--ghost lbb-palette-trigger" type="button" hidden
         data-palette-open data-shortcut-action="palette.open" aria-haspopup="dialog" aria-controls="studio-palette"
-        aria-label="<?= $escape($t('Befehlspalette')) ?>" title="<?= $escape($t('Befehlspalette')) ?>">
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
+        aria-label="<?= $escape($t('Suche').' · '.$t('Befehlspalette')) ?>" title="<?= $escape($t('Befehlspalette')) ?>">
+  <?= $icon('search') ?> <span><?= $escape($t('Suche')) ?></span>
   <kbd data-shortcut-hint="palette.open" hidden></kbd>
 </button>
 <dialog id="studio-palette" class="lbb-dialog lbb-palette" aria-labelledby="studio-palette-title" data-palette
@@ -58,12 +59,13 @@ $maxQuery = SettingsService::PALETTE_SEARCH_LIMITS['query_length']['max'];
     ?>
       <a href="<?= $escape($href) ?>" data-description="<?= $escape($paletteActions[$action][2] ?? $t('Aktion')) ?>"><?= $escape($label) ?></a>
     <?php endforeach; ?>
-    <?php foreach ($workspaceGroups as $group => [$href, $label]): ?>
+    <?php foreach ($workspaceGroups + $workspaceUtilityGroups as $group => [$href, $label]): ?>
       <a href="<?= $escape($href) ?>" data-description="<?= $escape($t('Arbeitsbereich')) ?>"><?= $escape($label) ?></a>
       <?php foreach ($workspaceTabsByGroup[$group] ?? [] as [$tabHref, $tabLabel]): ?>
         <a href="<?= $escape($tabHref) ?>" data-description="<?= $escape($label) ?>"><?= $escape($tabLabel) ?></a>
       <?php endforeach; ?>
     <?php endforeach; ?>
+    <a href="<?= $escape($reviewPath) ?>"><?= $escape($t('Prüfen')) ?></a>
     <a href="/settings"><?= $escape($t('Einstellungen')) ?></a>
   </template>
 </dialog>

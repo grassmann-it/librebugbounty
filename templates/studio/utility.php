@@ -9,15 +9,15 @@ $shellClass = 'studio-settings-shell';
 $bodyAttributes = ['data-studio-settings' => true];
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-settings.css">
-<link rel="stylesheet" href="/css/studio-about.css">
-<link rel="stylesheet" href="/css/studio-follow-up.css">
-<script src="/js/i18n.js" defer></script>
+<link rel="stylesheet" href="/css/studio-settings.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-settings.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-about.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-about.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-follow-up.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-follow-up.css'), 0, 16) ?>">
+<script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-settings-main">
+    <main tabindex="-1" id="main" class="studio-settings-main">
       <div class="studio-settings-content">
         <header class="studio-settings-heading lbb-pagehead">
           <div>

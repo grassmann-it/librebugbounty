@@ -117,7 +117,7 @@ ob_start();
 <link rel="stylesheet" href="/css/studio-review-focus.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-focus.css'), 0, 16) ?>">
 <link rel="stylesheet" href="/css/studio-review-queue.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-queue.css'), 0, 16) ?>">
 <link rel="stylesheet" href="/css/studio-recovery.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-recovery.css'), 0, 16) ?>">
-<script src="/js/i18n.js" defer></script>
+<script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
 <script src="/js/studio-review-viewer.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-viewer.js'), 0, 16) ?>" defer></script>
 <script src="/js/studio-review-preload.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-preload.js'), 0, 16) ?>" defer></script>
 <script src="/js/studio-review-queue.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-review-queue.js'), 0, 16) ?>" defer></script>
@@ -380,4 +380,5 @@ ob_start();
     <div class="review-network-status" role="status" tabindex="-1" data-review-network hidden><span data-review-network-message></span> <a href="<?= $escape('/review?'.http_build_query(['trail' => $reviewTrailId, 'kind' => $view->kind, 'images' => $view->images], '', '&', PHP_QUERY_RFC3986)) ?>" data-review-recover hidden><?= $escape($t('Aktualisieren')) ?> ↻</a></div>
 <?php
 $pageStatus = ob_get_clean();
+$mainId = 'review-main';
 require __DIR__.'/layout.php';

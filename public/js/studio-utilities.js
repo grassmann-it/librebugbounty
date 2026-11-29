@@ -18,11 +18,44 @@
   else restoreBadge();
   window.addEventListener('pageshow', event => { if (event.persisted) restoreBadge(); });
   const labels = () => document.querySelector('.lbb-utility-tools').dataset;
-  const tabs = document.querySelector('[data-workspace-tabs]');
-  const activeTab = tabs?.querySelector('[aria-current]');
-  if (activeTab) {
-    tabs.scrollLeft = Math.max(0, activeTab.getBoundingClientRect().right - tabs.getBoundingClientRect().right);
-  }
+  const closePicker = picker => {
+    const returnFocus = picker.contains(document.activeElement);
+    picker.open = false;
+    if (returnFocus) picker.querySelector('summary').focus();
+  };
+  document.addEventListener('click', event => {
+    const picker = document.querySelector('[data-workspace-picker][open]');
+    if (picker && !picker.contains(event.target)) closePicker(picker);
+  });
+  document.addEventListener('focusin', event => {
+    const picker = document.querySelector('[data-workspace-picker][open]');
+    if (picker && !picker.contains(event.target)) picker.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.key !== 'Escape') return;
+    const picker = event.target.closest?.('[data-workspace-picker][open]');
+    if (!picker) return;
+    event.preventDefault();
+    closePicker(picker);
+  });
+  const entryKey = 'lbb.navigation.entry';
+  document.addEventListener('click', event => {
+    const link = event.target.closest?.('.lbb-product-bar a, .lbb-workspace-tabs a');
+    if (!link || event.defaultPrevented || event.detail !== 0 || event.button !== 0
+        || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey
+        || link.origin !== location.origin || link.href === location.href) return;
+    try { sessionStorage.setItem(entryKey, link.href); } catch (_) {}
+  });
+  window.addEventListener('pageshow', () => {
+    let destination;
+    try {
+      destination = sessionStorage.getItem(entryKey);
+      sessionStorage.removeItem(entryKey);
+    } catch (_) {}
+    if (destination === location.href && !location.hash && document.activeElement === document.body) {
+      document.querySelector('main[tabindex]')?.focus({ preventScroll: true });
+    }
+  });
   const close = () => {
     ++sequence; request?.abort(); request = null;
     if (dialog?.open) dialog.close();
@@ -62,8 +95,9 @@
     });
   };
   const loadStyles = () => new Promise(resolve => {
-    if (document.querySelector('link[href="/css/studio-settings.css"]')) { resolve(); return; }
-    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/studio-settings.css';
+    const href = labels().utilityStyles;
+    if (document.querySelector(`link[href="${href}"]`)) { resolve(); return; }
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = href;
     css.onload = css.onerror = resolve; document.head.append(css);
   });
   const load = async ({ method = 'GET', data } = {}) => {

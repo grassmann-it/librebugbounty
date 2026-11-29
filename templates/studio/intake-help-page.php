@@ -8,13 +8,13 @@ $bodyAttributes = ['data-studio-settings' => true];
 ob_start();
 ?>
 <link rel="stylesheet" href="/css/studio-intake.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-intake.css'), 0, 16) ?>">
-<link rel="stylesheet" href="/css/studio-settings.css">
-<script src="/js/i18n.js" defer></script>
+<link rel="stylesheet" href="/css/studio-settings.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-settings.css'), 0, 16) ?>">
+<script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-settings-main">
+    <main tabindex="-1" id="main" class="studio-settings-main">
       <div class="studio-settings-content">
         <header class="studio-settings-heading">
           <div>

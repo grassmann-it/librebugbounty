@@ -1,3 +1,6 @@
+@layer legacy, base, components, pages;
+
+@layer base {
 @font-face {
   font-family: Oxanium;
   src: url("../fonts/Oxanium-wght.ttf") format("truetype");
@@ -33,45 +36,60 @@
   font-display: swap;
 }
 
+/*
+ * The paired colors follow the root color scheme. System mode also updates native
+ * controls when the operating system changes while Studio is open.
+ */
 :root {
+  color-scheme: light dark;
   --font-heading: Oxanium, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-ui: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --c-bg: #121416;
-  --c-panel: #1b1e22;
-  --c-raised: #24282d;
-  /* Existing decorative dividers and card edges. */
-  --c-line: #343a42;
-  --c-card-edge: #363b40;
-  --c-text: #eef1f4;
-  --c-muted: #a4adb8;
-  --c-accent: #6aa7ff;
-  --c-accent-hover: #8abbff;
-  --c-on-accent: #121416;
-  --c-hover: #30363e;
+  --c-bg: light-dark(#f4f5f6, #0d0f11);
+  --c-panel: light-dark(#fafafb, #101214);
+  --c-raised: light-dark(#f0f1f3, #14171a);
+  --c-hover: light-dark(#e5e7ea, #1c2025);
+  --c-field: light-dark(#ffffff, #0a0b0d);
+  --c-overlay: light-dark(#ffffff, #14171a);
+  --c-stage: light-dark(#e6e8eb, #08090a);
+  --line: light-dark(#dcdfe3, #1f2328);
+  --line-strong: light-dark(#b9bfc7, #303640);
+  --line-field: light-dark(#7f8894, #646d7a);
+  /* Compatibility aliases for page styles in the legacy layer. */
+  --c-line: var(--line);
+  --c-card-edge: var(--line-strong);
 
-  /* oChan dark palette, 2026-11-13. Control edges and status foregrounds. */
-  --c-control: #7d8793;
-  --c-ok: #a7efcb;
-  --c-ok-surface: #20382d;
-  --c-warn: #e8be72;
-  --c-warn-surface: #352c1d;
-  --c-err: #df857c;
-  --c-err-surface: #3c2428;
-  --c-info: #8fb8ff;
-  --c-info-surface: #25344a;
-  --c-sim: #c3a6ff;
-  --c-sim-surface: #3a2d5c;
-  --c-scrim: rgb(0 0 0 / 55%);
+  --c-text: light-dark(#121417, #e4e8ec);
+  --c-muted: light-dark(#4a525d, #97a1ad);
+  --c-accent: light-dark(#804520, #6aa7ff);
+  --c-accent-hover: light-dark(#6a3819, #8abbff);
+  --c-on-accent: light-dark(#ffffff, #0a0f18);
+  --c-accent-soft: light-dark(#80452014, #6aa7ff17);
+  --c-ok: light-dark(#17603a, #a7efcb);
+  --c-ok-surface: light-dark(#e1f0e6, #20382d);
+  --c-warn: light-dark(#735000, #e3b866);
+  --c-warn-surface: light-dark(#f4e8c8, #352c1d);
+  --c-err: light-dark(#a02433, #df857c);
+  --c-err-surface: light-dark(#f6e1e3, #3c2428);
+  --c-info: light-dark(#1c57b0, #86b3ff);
+  --c-info-surface: light-dark(#d9e5f7, #25344a);
+  --c-sim: light-dark(#563a90, #bca0ff);
+  --c-sim-surface: light-dark(#e6ddf5, #3a2d5c);
+  --c-scrim: light-dark(rgb(20 24 28 / 35%), rgb(0 0 0 / 55%));
+  --shadow-overlay: 0 12px 32px light-dark(rgb(20 24 28 / 20%), rgb(0 0 0 / 66%));
 
   --fs-meta: 12px;
+  --fs-data: 13px;
   --fs-body: 14px;
   --fs-section: 16px;
-  --fs-title: 22px;
+  --fs-title: 18px;
+  --fs-display: 22px;
   --fw-medium: 500;
   --fw-semibold: 600;
   --lh-tight: 1.25;
+  --font-rubric: 400 var(--fs-meta)/var(--lh-tight) var(--font-mono);
+  --tracking-rubric: .06em;
 
   --s-1: 2px;
   --s-2: 4px;
@@ -82,50 +100,31 @@
   --s-7: 32px;
   --s-8: 48px;
   --stroke: 1px;
-  --r-badge: 3px;
-  --r-control: 5px;
-  --r-overlay: 8px;
+  --r-badge: 2px;
+  --r-control: 3px;
+  --r-card: 4px;
+  --r-overlay: 6px;
   --h-badge: 20px;
   --h-control-sm: 24px;
-  --h-control: 32px;
+  --h-control-md: 30px;
+  --h-control: var(--h-control-md);
+  --h-control-lg: 38px;
+  --h-row: 36px;
+  --h-header: 44px;
+  --h-touch: 44px;
+  --h-footer: 60px;
   --w-reading: 68ch;
   --w-dialog: 480px;
   --opacity-disabled: .55;
 }
 
-[data-theme="light"] {
-  --c-bg: #e7e9ec;
-  --c-panel: #f1f3f5;
-  --c-raised: #e0e4e8;
-  --c-line: #c4cad1;
-  --c-card-edge: #b9c0c8;
-  --c-text: #15181c;
-  --c-muted: #4d5662;
-  --c-hover: #d5dae0;
-  --c-control: #6b7480;
-
-  /* WCAG AA: 6.19:1 on #e7e9ec, 6.77:1 on #f1f3f5,
-     5.35:1 on #d5dae0 and 7.53:1 with #ffffff text on the filled accent. */
-  --c-accent: #804520;
-  --c-accent-hover: #753f20;
-  --c-on-accent: #ffffff;
-
-  --c-ok: #1d6941;
-  --c-ok-surface: #e1f0e6;
-  --c-warn: #795100;
-  --c-warn-surface: #f4e8c8;
-  --c-err: #a52736;
-  --c-err-surface: #f6e1e3;
-  --c-info: #1f5cb8;
-  --c-info-surface: #d9e5f7;
-  --c-sim: #5b3e96;
-  --c-sim-surface: #e6ddf5;
-  --c-scrim: rgb(20 24 28 / 35%);
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 @media (pointer: coarse) {
   :root {
-    --h-control: 40px;
-    --h-control-sm: 32px;
+    --h-control: var(--h-control-lg);
+    --h-control-sm: var(--h-control-md);
   }
+}
 }

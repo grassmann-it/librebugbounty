@@ -17,8 +17,9 @@
     for (const link of dialog.querySelector('[data-palette-commands]').content.querySelectorAll('a')) {
       const href = link.getAttribute('href');
       const label = link.textContent;
-      const key = href + '\n' + label;
-      if (!commands.has(key)) commands.set(key, { href, label, description: link.dataset.description });
+      const description = link.dataset.description;
+      if (!commands.has(href)) commands.set(href, { href, label, description, aliases: [] });
+      commands.get(href).aliases.push(label, description || '');
     }
 
     const events = new AbortController();
@@ -48,7 +49,7 @@
       const selection = preserveSelection && manualSelection ? options[selected] : null;
       const words = normalize(input.value.trim()).split(/\s+/);
       const matchingCommands = [...commands.values()].filter(command =>
-        words.every(word => normalize(command.label + ' ' + (command.description || '')).includes(word)));
+        words.every(word => normalize(command.aliases.join(' ')).includes(word)));
       options = [...cases, ...matchingCommands].map(({ href, label, description, id }, index) => {
         const option = document.createElement('li');
         option.id = 'studio-palette-option-' + index;
@@ -163,7 +164,6 @@
     dialog.addEventListener('keydown', event => {
       // Keep Review and navigation bindings behind the open dialog.
       event.stopPropagation();
-      if (shortcuts.matches(event, 'palette.open')) event.preventDefault();
       if (event.target !== input || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && options.length) {
         event.preventDefault();
@@ -210,6 +210,7 @@
   });
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || !shortcuts.matches(event, 'palette.open')
+      || shortcuts.isEditingTarget(event.target)
       || event.target.closest?.('[data-recording="true"], [data-review-novnc], canvas, iframe')
       || document.querySelector('dialog[open]') || !document.querySelector('[data-palette]')) return;
     event.preventDefault();

@@ -95,13 +95,13 @@ ob_start();
 <link rel="stylesheet" href="/css/studio-detail.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-detail.css'), 0, 16) ?>">
 <link rel="stylesheet" href="/css/studio-follow-up.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-follow-up.css'), 0, 16) ?>">
 <link rel="stylesheet" href="/css/studio-recovery.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-recovery.css'), 0, 16) ?>">
-<script src="/js/i18n.js" defer></script>
+<script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
 <script src="/js/studio-detail.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-detail.js'), 0, 16) ?>" defer></script>
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-detail-workspace" id="studio-detail-main">
+    <main tabindex="-1" class="studio-detail-workspace" id="studio-detail-main">
       <div class="studio-case-heading">
         <div class="studio-case-title">
           <p class="studio-eyebrow"><?= $escape($t('Fall')) ?> · <?= $escape(substr($finding->getId(), 0, 8)) ?></p>
@@ -138,4 +138,5 @@ ob_start();
     </main>
 <?php
 $pageContent = ob_get_clean();
+$mainId = 'studio-detail-main';
 require __DIR__.'/layout.php';

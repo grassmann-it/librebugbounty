@@ -49,7 +49,7 @@ $activeWorkspace = 'export';
 $bodyAttributes = ['data-studio-export' => true];
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-export.css">
+<link rel="stylesheet" href="/css/studio-export.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-export.css'), 0, 16) ?>">
 <?php
 $pageHead = ob_get_clean();
 ob_start();
@@ -59,7 +59,7 @@ ob_start();
 $pageTools = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-export-main" id="export">
+    <main tabindex="-1" class="studio-export-main" id="export">
       <div class="studio-export-content">
         <div class="studio-export-heading">
           <div><p class="studio-eyebrow"><?= $escape($t('Daten mitnehmen')) ?></p><h1><?= $escape($t('Export')) ?></h1><p><?= $escape($t('Wähle den Zweck, deine Fälle und die Inhalte, die du mitnehmen möchtest.')) ?></p></div>
@@ -257,7 +257,8 @@ ob_start();
 $pageContent = ob_get_clean();
 ob_start();
 ?>
-<script src="/js/studio-export.js" defer></script>
+<script src="/js/studio-export.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-export.js'), 0, 16) ?>" defer></script>
 <?php
 $pageEnd = ob_get_clean();
+$mainId = 'export';
 require __DIR__.'/layout.php';

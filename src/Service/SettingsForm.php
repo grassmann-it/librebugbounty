@@ -18,6 +18,13 @@ final class SettingsForm
     public function fields(): array
     {
         $fields = [
+            'theme' => [
+                'section' => 'general', 'key' => 'ui.theme', 'id' => 'settings-theme',
+                'label' => 'Darstellung', 'help' => 'System übernimmt das Farbschema deines Geräts.',
+                'value' => $this->settings->uiTheme(), 'choices' => SettingsService::UI_THEMES,
+                'labels' => ['system' => 'System', 'dark' => 'Dunkel', 'light' => 'Hell'],
+                'error' => 'Wähle System, Dunkel oder Hell.',
+            ],
             'default_payload' => [
                 'section' => 'general', 'key' => 'intake.default_payload', 'id' => 'settings-default-payload',
                 'label' => 'Standardkennzeichen', 'help' => 'Wird beim Erfassen neuer URLs vorausgefüllt.',

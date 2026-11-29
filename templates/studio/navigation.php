@@ -1,33 +1,45 @@
 <?php
-$reviewReadyCount = ($view ?? null) instanceof \App\Dto\ReviewQueueView
+$reviewReadyCount = $workspace === 'review' && ($view ?? null) instanceof \App\Dto\ReviewQueueView
     ? $view->counts['ready'] : ($request ?? null)?->attributes->get('studio_review_ready_count')?->__invoke();
+$productLinks = static function () use ($workspaceGroups, $workspaceGroup, $reviewReadyCount, $navigationShortcut, $escape, $icon, $t): void {
+    foreach ($workspaceGroups as $group => [$href, $label, $glyph]):
+        $shortcut = $workspaceGroups[$group][3] ?? null;
+        $count = $group === 'review' ? $reviewReadyCount : null;
+    ?>
+      <a href="<?= $escape($href) ?>"<?= $shortcut === null ? '' : $navigationShortcut($shortcut, $label) ?><?= $workspaceGroup === $group ? ' aria-current="true"' : '' ?>>
+        <?= $icon($glyph) ?>
+        <span class="lbb-product-label"><?= $escape($label) ?>
+        <?php if ($count !== null): ?>
+          <span class="lbb-footer-count" data-studio-review-ready-count="<?= $escape($count) ?>" aria-hidden="true"><?= $escape($count > 99 ? '99+' : $count) ?></span>
+          <span class="lbb-visually-hidden"><?= $escape($t('nav.review_ready', ['count' => $count])) ?></span>
+        <?php endif; ?>
+        </span>
+      </a>
+    <?php endforeach;
+};
 ?>
 <footer class="lbb-product-footer">
   <div class="lbb-product-bar">
     <nav class="studio-workspace-nav" aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">
-      <?php foreach ($workspaceGroups as $group => [$href, $label]): ?>
-        <a href="<?= $escape($href) ?>" data-shortcut-action="nav.<?= $escape($group) ?>"<?= $workspaceGroup === $group ? ' aria-current="true"' : '' ?>>
-          <span><?= $escape($label) ?></span>
-          <?php if ($group === 'review' && $reviewReadyCount !== null): ?>
-            <span class="lbb-footer-count" data-studio-review-ready-count="<?= $reviewReadyCount ?>" aria-hidden="true"><?= $escape((string) $reviewReadyCount) ?></span>
-            <span class="lbb-visually-hidden"><?= $escape($t('nav.review_ready', ['count' => $reviewReadyCount])) ?></span>
-          <?php endif; ?>
-          <kbd data-shortcut-hint="nav.<?= $escape($group) ?>" hidden></kbd>
-        </a>
-      <?php endforeach; ?>
+      <?php $productLinks(); ?>
     </nav>
-    <a class="lbb-service-status studio-utility-link" href="/status" data-utility-open="status" aria-haspopup="dialog"
-       data-utility-title="<?= $escape($t('Systemstatus')) ?>">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-      <span class="lbb-service-warning" data-utility-warning-dot aria-hidden="true">!</span>
-      <span class="lbb-service-caption"><?= $escape($t('Systemstatus')) ?></span>
-      <span class="lbb-service-caption lbb-service-warning"><?= $escape($t('Dienststatus prüfen')) ?></span>
+    <details class="lbb-workspace-picker" data-workspace-picker>
+      <summary>
+        <span><?= $escape($t('Bereiche')) ?><?php if ($workspaceLabel !== ''): ?> <strong><?= $escape($workspaceLabel) ?></strong><?php endif; ?></span>
+        <?= $icon('chev-down') ?>
+      </summary>
+      <nav aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">
+        <?php $productLinks(); ?>
+      </nav>
+    </details>
+    <a class="lbb-product-intake" href="/#studio-url"<?= $navigationShortcut('nav.intake', $t('Erfassen')) ?>>
+      <?= $icon('plus') ?> <?= $escape($t('Erfassen')) ?>
     </a>
   </div>
 </footer>
 <template data-shortcut-links>
+  <a data-shortcut-action="nav.review" href="<?= $escape($reviewPath) ?>"></a>
   <a data-shortcut-action="nav.inventory" href="<?= $escape($inventoryPath) ?>"></a>
-  <a data-shortcut-action="nav.statistics" href="/statistics"></a>
   <a data-shortcut-action="nav.export" href="<?= $escape($exportPath) ?>"></a>
 </template>
 <template data-shortcut-dialog-template><dialog class="studio-shortcut-dialog" data-shortcut-dialog aria-labelledby="studio-shortcut-title">

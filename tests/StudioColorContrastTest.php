@@ -10,18 +10,18 @@ final class StudioColorContrastTest extends TestCase
 
     public function testDarkPaletteMeetsContrastTargets(): void
     {
-        $colors = $this->themeColors(':root');
+        $colors = $this->themeColors('dark');
 
-        foreach (['--c-bg', '--c-panel', '--c-raised', '#30363e'] as $surface) {
-            $this->assertContrast($colors, '--c-control', $surface, 3.0);
+        foreach (['--c-bg', '--c-panel', '--c-raised', '--c-hover'] as $surface) {
+            $this->assertContrast($colors, '--line-field', $surface, 3.0);
+            $this->assertContrast($colors, '--line-strong', $surface, 1.25);
             foreach (['--c-text', '--c-muted', '--c-accent', '--c-ok', '--c-warn', '--c-err', '--c-info'] as $foreground) {
                 $this->assertContrast($colors, $foreground, $surface, 4.5);
             }
         }
 
-        // Include the native dark select fill and the tinted export scope field.
-        foreach (['#3b3b3b', '#202a36'] as $fieldSurface) {
-            foreach (['--c-control', '--c-accent', '--c-err'] as $border) {
+        foreach (['--c-field', '--c-panel'] as $fieldSurface) {
+            foreach (['--line-field', '--c-accent', '--c-err'] as $border) {
                 $this->assertContrast($colors, $border, $fieldSurface, 3.0);
             }
             $this->assertContrast($colors, '--c-text', $fieldSurface, 4.5);
@@ -57,19 +57,57 @@ final class StudioColorContrastTest extends TestCase
         }
     }
 
-    public function testLightAccentMeetsAaOnThePlannedLightSurfaces(): void
+    public function testLightPaletteMeetsContrastTargets(): void
     {
-        $colors = $this->themeColors('[data-theme="light"]');
-        self::assertNotSame($this->themeColors(':root')['--c-accent'], $colors['--c-accent']);
+        $colors = $this->themeColors('light');
+        self::assertNotSame($this->themeColors('dark')['--c-accent'], $colors['--c-accent']);
 
         foreach (['--c-bg', '--c-panel', '--c-raised', '--c-hover', '#fbfcfd'] as $surface) {
             $this->assertContrast($colors, '--c-accent', $surface, 4.5);
             $this->assertContrast($colors, '--c-accent-hover', $surface, 4.5);
         }
-        $this->assertContrast($colors, '--c-on-accent', '--c-accent', 4.5);
-        $this->assertContrast($colors, '--c-on-accent', '--c-accent-hover', 4.5);
+        foreach (['--c-field', '--c-bg', '--c-panel', '--c-raised', '--c-overlay'] as $surface) {
+            $this->assertContrast($colors, '--line-field', $surface, 3.0);
+        }
         foreach (['--c-ok', '--c-err', '--c-info'] as $status) {
             $this->assertContrast($colors, $status, $status.'-surface', 4.5);
+        }
+    }
+
+    public function testPrimaryActionsUseTheOnAccentColorInBothThemes(): void
+    {
+        $css = file_get_contents(self::CSS.'/components.css');
+        self::assertMatchesRegularExpression('/\.lbb-btn--primary[^{}]*\{[^}]*background: var\(--c-accent\);[^}]*color: var\(--c-on-accent\)/', $css);
+
+        foreach (['light', 'dark'] as $theme) {
+            $colors = $this->themeColors($theme);
+            $this->assertContrast($colors, '--c-on-accent', '--c-accent', 4.5);
+            $this->assertContrast($colors, '--c-on-accent', '--c-accent-hover', 4.5);
+        }
+    }
+
+    public function testNavigationAndStatusSignalsMeetContrastTargetsInBothThemes(): void
+    {
+        foreach (['light', 'dark'] as $theme) {
+            $colors = $this->themeColors($theme);
+            foreach (['--c-bg', '--c-panel', '--c-overlay', '--c-hover'] as $surface) {
+                $this->assertContrast($colors, '--c-muted', $surface, 4.5);
+                $this->assertContrast($colors, '--c-accent', $surface, 4.5);
+                $this->assertContrast($colors, $surface === '--c-hover' ? '--c-muted' : '--line-field', $surface, 3.0);
+            }
+            foreach (['--c-warn', '--c-err'] as $state) {
+                $this->assertContrast($colors, $state, $state.'-surface', 4.5);
+            }
+        }
+    }
+
+    public function testCribrumFilterHelpMeetsPanelContrastInBothThemes(): void
+    {
+        $css = (string) file_get_contents(self::CSS.'/studio.css');
+        self::assertMatchesRegularExpression('/\.cribrum-filter-help\s*\{\s*color: var\(--c-muted\);/', $css);
+
+        foreach (['light', 'dark'] as $theme) {
+            $this->assertContrast($this->themeColors($theme), '--c-muted', '--c-panel', 4.5);
         }
     }
 
@@ -87,14 +125,25 @@ final class StudioColorContrastTest extends TestCase
         }
     }
 
+    public function testInstrumentContoursFollowTheirComponentRoles(): void
+    {
+        $css = (string) file_get_contents(self::CSS.'/components.css');
+        foreach (['.lbb-badge--outline', '.lbb-dialog', '.lbb-stepper-marker'] as $selector) {
+            self::assertSame(1, preg_match('/'.preg_quote($selector, '/').'\s*\{([^}]+)\}/', $css, $rule));
+            self::assertStringContainsString('solid var(--line-strong)', $rule[1]);
+        }
+        self::assertMatchesRegularExpression('/\(a, button\)\.lbb-btn\s*\{[^}]+solid var\(--line-field\)/', $css);
+        self::assertMatchesRegularExpression('/\.lbb-palette input\s*\{[^}]+solid var\(--line-field\)/', $css);
+        self::assertMatchesRegularExpression('/\.lbb-dialog\s*\{[^}]+box-shadow: var\(--shadow-overlay\)/', $css);
+    }
+
     /** @return array<string, string> */
-    private function themeColors(string $selector): array
+    private function themeColors(string $scheme): array
     {
         $css = (string) file_get_contents(self::CSS.'/tokens.css');
-        self::assertSame(1, preg_match('/'.preg_quote($selector, '/').'\s*\{([^}]+)\}/', $css, $block));
-        preg_match_all('/(--c-[a-z-]+):\s*(#[0-9a-f]{6});/i', $block[1], $matches);
+        preg_match_all('/(--[a-z-]+): light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\);/i', $css, $matches);
 
-        return array_combine($matches[1], $matches[2]);
+        return array_combine($matches[1], $matches[$scheme === 'light' ? 2 : 3]);
     }
 
     /** @param array<string, string> $colors */

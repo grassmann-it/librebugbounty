@@ -46,12 +46,12 @@ $shellClass = 'studio-list-shell';
 $bodyAttributes = ['data-studio-list' => true];
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-inventory.css">
+<link rel="stylesheet" href="/css/studio-inventory.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-inventory.css'), 0, 16) ?>">
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-list-main" id="findings">
+    <main tabindex="-1" class="studio-list-main" id="findings">
       <div class="studio-list-heading">
         <h1><?= $escape($t($isWorkbasket ? 'Arbeitskorb' : 'Bestand')) ?></h1>
         <?php if ($message !== null && $message !== ''): ?><p class="studio-list-feedback" data-tone="success" role="status"><?= $escape($message) ?></p><?php endif; ?>
@@ -251,10 +251,11 @@ ob_start();
 $pageContent = ob_get_clean();
 ob_start();
 ?>
-<script src="/js/i18n.js" defer></script>
-  <script src="/js/studio-inventory-views.js" defer></script>
-  <script src="/js/studio-inventory.js" defer></script>
+<script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
+  <script src="/js/studio-inventory-views.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-inventory-views.js'), 0, 16) ?>" defer></script>
+  <script src="/js/studio-inventory.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-inventory.js'), 0, 16) ?>" defer></script>
   <script src="/js/studio-inventory-selection.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-inventory-selection.js'), 0, 16) ?>" defer></script>
 <?php
 $pageEnd = ob_get_clean();
+$mainId = 'findings';
 require __DIR__.'/layout.php';

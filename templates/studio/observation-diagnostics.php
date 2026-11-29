@@ -10,7 +10,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<main class="lbb-diagnostics">
+<main tabindex="-1" id="main" class="lbb-diagnostics">
 <a href="<?= $escape($findingBack) ?>"><?= $escape($t('Zurück zum Fall')) ?></a>
 <h1><?= $escape($t('Observation-Diagnostik')) ?></h1>
 <p><?= $escape($t('Nur lokale Artefakte und gespeicherter Aufnahmekontext. Die Diagnose ändert keine Claims oder gespeicherten Ergebnisse.')) ?></p>

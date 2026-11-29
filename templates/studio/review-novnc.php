@@ -10,7 +10,7 @@ $pageTitle = $t('Interaktiv prüfen').' · '.$finding->getDomain()->getHostname(
 $standalone = true;
 ob_start();
 ?>
-<main class="interactive-shell novnc-shell">
+<main tabindex="-1" id="main" class="interactive-shell novnc-shell">
     <header class="interactive-header">
       <div>
         <p class="studio-eyebrow"><?= $escape($t('Interaktiv prüfen')) ?></p>

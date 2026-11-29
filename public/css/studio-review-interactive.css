@@ -1,3 +1,4 @@
+@layer legacy {
 .interactive-shell {
   min-height: 100vh;
   padding: 20px;
@@ -60,7 +61,7 @@
 .interactive-controls form { margin: 0; display: inline-flex; }
 .interactive-controls .interactive-text-form { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; flex: 1 1 360px; min-width: 0; }
 .interactive-text-form label { color: var(--studio-muted); font-size: 13px; }
-.interactive-text-form input { min-width: 0; width: 120px; flex: 1; padding: 7px; border: 1px solid var(--c-control); border-radius: 5px; background: var(--studio-panel); color: var(--studio-text); }
+.interactive-text-form input { min-width: 0; width: 120px; flex: 1; padding: 7px; border: 1px solid var(--line-field); border-radius: 5px; background: var(--c-field); color: var(--studio-text); }
 .interactive-text-form small { flex-basis: 100%; }
 
 .interactive-actions { display: grid; grid-template-columns: minmax(0, 2fr) auto; gap: 12px; align-items: start; }
@@ -131,7 +132,7 @@
 .novnc-poc legend { font-weight: 600; padding: 0 4px; }
 .novnc-poc p { font-size: 13px; }
 .novnc-poc-choices { display: grid; gap: 8px; margin-bottom: 10px; }
-.novnc-poc-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--c-control); border-radius: 5px; cursor: pointer; }
+.novnc-poc-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--line-strong); border-radius: 5px; cursor: pointer; }
 .novnc-poc-choice:has(input:checked) { border-color: var(--studio-green); }
 .novnc-poc-choice:has(input:disabled) { opacity: .65; cursor: default; }
 .novnc-poc-choice > input { flex: 0 0 auto; margin-top: 4px; }
@@ -139,7 +140,7 @@
 .novnc-poc-choice code { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; }
 .novnc-poc-choice small { color: var(--studio-muted); font-size: 12px; }
 .novnc-poc-manual-label { display: grid; gap: 5px; font-size: 13px; }
-.novnc-poc-manual-label input { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--c-control); border-radius: 5px; background: #11161d; color: var(--studio-text); font: inherit; }
+.novnc-poc-manual-label input { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--line-field); border-radius: 5px; background: var(--c-field); color: var(--studio-text); font: inherit; }
 .novnc-poc-manual-label input:disabled { opacity: .5; }
 .novnc-poc [data-novnc-poc-error] { color: var(--studio-amber); }
 .novnc-poc [data-novnc-poc-error]:empty { display: none; }
@@ -182,3 +183,4 @@
 }
 .novnc-preview img { width: 100%; height: auto; object-fit: contain; min-height: 0; flex: 1; }
 .novnc-preview button { align-self: flex-end; }
+}

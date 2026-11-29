@@ -34,13 +34,13 @@ $shellClass = 'studio-list-shell';
 $bodyAttributes = ['data-studio-errors' => true];
 ob_start();
 ?>
-<link rel="stylesheet" href="/css/studio-inventory.css">
-<link rel="stylesheet" href="/css/studio-errors.css">
+<link rel="stylesheet" href="/css/studio-inventory.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-inventory.css'), 0, 16) ?>">
+<link rel="stylesheet" href="/css/studio-errors.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-errors.css'), 0, 16) ?>">
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main class="studio-list-main">
+    <main tabindex="-1" id="main" class="studio-list-main">
       <div class="studio-list-heading"><div><p class="studio-eyebrow"><?= $escape($t('Betriebsübersicht')) ?></p><h1><?= $escape($t('Fehlerübersicht')) ?></h1></div><a class="lbb-btn lbb-btn--small" href="/status"><?= $escape($t('Status & Gesundheit')) ?></a></div>
       <p class="studio-list-hint"><?= $escape($t('Aufnahme-, Bilddatei- und technische Fehler je Fall, einschließlich Archiv. Fehler sind keine Schwachstellenbewertung; ältere Fehler bleiben im Verlauf.')) ?></p>
       <p class="studio-list-hint"><?= $escape($t('Bilddateien werden beim Öffnen dieser Übersicht auf Lesbarkeit und unterstützte Bildheader geprüft, nicht vollständig dekodiert. Es werden keine Aufträge eingereiht oder Zielseiten aufgerufen.')) ?></p>

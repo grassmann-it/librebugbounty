@@ -78,7 +78,7 @@ $novncMessages = [
     'pocHint' => $t('Die Auswahl aktualisiert PoC und künftige Rechecks. Original und Bildquelle bleiben erhalten.'),
 ];
 ?>
-<link rel="stylesheet" href="/css/studio-review-interactive.css">
+<link rel="stylesheet" href="/css/studio-review-interactive.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-interactive.css'), 0, 16) ?>">
 <section class="novnc-panel" data-review-novnc data-finding-id="<?= $escape($finding->getId()) ?>" data-csrf-token="<?= $escape($interactiveCsrfToken ?? '') ?>" data-return-path="<?= $escape($returnPath ?? '/review') ?>" data-original-url="<?= $escape($finding->getUrl()) ?>" data-poc-url="<?= $escape($finding->getPocUrl()) ?>" data-method="<?= $escape($finding->getMethod()) ?>" data-state="unconfirmed" aria-label="<?= $escape($t('Interaktiv prüfen')) ?>" tabindex="-1">
   <script type="application/json" data-novnc-messages><?= json_encode($novncMessages, JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
   <header class="novnc-heading">

@@ -1,9 +1,10 @@
+@layer legacy {
 .studio-review-recovery { margin: 1rem 0; padding: .8rem 0; border-block: 1px solid var(--studio-border); scroll-margin-top: 80px; }
 .studio-review-recovery p { font-size: 12px; line-height: 1.5; color: var(--studio-muted); }
 .review-recovery-fold > summary { cursor: pointer; font-size: 12px; font-weight: 650; color: var(--studio-text); }
 .review-recovery-form { display: grid; gap: .75rem; margin-top: 1rem; }
 .review-recovery-form label { display: grid; gap: .35rem; font-size: 12px; }
-.review-recovery-form :is(select, textarea, input) { box-sizing: border-box; width: 100%; min-width: 0; padding: .6rem; color: inherit; font: inherit; background: #181c20; border: 1px solid var(--c-control); border-radius: 6px; }
+.review-recovery-form :is(select, textarea, input) { box-sizing: border-box; width: 100%; min-width: 0; padding: .6rem; color: inherit; font: inherit; background: var(--c-field); border: 1px solid var(--line-field); border-radius: 6px; }
 .review-recovery-form textarea { resize: vertical; }
 .review-recovery-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-recovery-prompt { display: block; }
@@ -12,3 +13,4 @@
 .review-recovery-prompt p { margin: .65rem 0; font-size: 12px; line-height: 1.5; }
 [data-review-density="compact"] .review-recovery-prompt { z-index: 9; top: 80px; max-height: calc(100dvh - 250px); overflow: auto; }
 @media (max-width: 720px) { .studio-review-recovery { scroll-margin-top: 150px; } }
+}
