@@ -1,4 +1,7 @@
 parameters:
+  env(SQLITE_BUSY_TIMEOUT_MS): '10000'
+  env(SQLITE_WAL_ENABLED): '1'
+  app.sqlite_busy_timeout_ms: '%env(int:SQLITE_BUSY_TIMEOUT_MS)%'
   app.cribrum_candidate_directory: ''
   app.cribrum_candidate_mode: 'shadow'
   app.evidence_storage_dir: '%env(resolve:EVIDENCE_STORAGE_DIR)%'
@@ -26,8 +29,17 @@ services:
     resource: '../src/'
     exclude:
       - '../src/DependencyInjection/'
+      - '../src/Doctrine/'
       - '../src/Entity/'
       - '../src/Kernel.php'
+
+  App\Doctrine\SqliteMiddleware:
+    autoconfigure: false
+    arguments:
+      $busyTimeoutMs: '%app.sqlite_busy_timeout_ms%'
+      $walEnabled: '%env(bool:SQLITE_WAL_ENABLED)%'
+    tags:
+      - { name: doctrine.middleware, priority: -100 }
 
   App\Service\BrowserRetestClientInterface: '@App\Service\PlaywrightBrowserRetestClient'
   App\Cribrum\CribrumClassifier:

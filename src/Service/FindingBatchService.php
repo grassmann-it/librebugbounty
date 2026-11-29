@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Doctrine\SqliteConnection;
 use App\Dto\FindingReadFilter;
 use App\Dto\StudioExportOptions;
 use App\Entity\Finding;
@@ -96,7 +97,7 @@ final class FindingBatchService
     public function writeExport(array $ids, callable $start, callable $write): void
     {
         $connection = $this->entityManager->getConnection();
-        $connection->transactional(function () use ($connection, $ids, $start, $write): void {
+        SqliteConnection::readTransactional($connection, function () use ($connection, $ids, $start, $write): void {
             $existing = $this->existingIds($connection, $ids);
             $start($this->forEachId($ids, static fn (string $id): array => isset($existing[$id])
                 ? ['applied', 'exported'] : ['skipped', 'not_found']));

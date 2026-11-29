@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Doctrine\SqliteConnection;
 use App\Dto\FindingReadFilter;
 use App\Dto\FindingReadView;
 use App\Dto\StudioExportView;
@@ -32,7 +33,7 @@ final class StudioExportService
     public function get(array $query): StudioExportView
     {
         [$filter, $includeNotes] = $this->parse($query);
-        $selection = $this->connection->transactional(fn (): array => $this->summarize($filter));
+        $selection = SqliteConnection::readTransactional($this->connection, fn (): array => $this->summarize($filter));
         $filterQuery = $this->list->filterQuery($filter);
         $downloadQuery = $filterQuery + ($includeNotes ? ['include_notes' => '1'] : []);
 
@@ -74,7 +75,7 @@ final class StudioExportService
      */
     public function writeDownload(FindingReadFilter $filter, bool $includeNotes, callable $write): void
     {
-        $this->connection->transactional(function () use ($filter, $includeNotes, $write): void {
+        SqliteConnection::readTransactional($this->connection, function () use ($filter, $includeNotes, $write): void {
             $selection = $this->summarize($filter);
             $header = [
                 'schemaVersion' => self::SCHEMA_VERSION,

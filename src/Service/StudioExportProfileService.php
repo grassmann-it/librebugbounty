@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Doctrine\SqliteConnection;
 use App\Dto\FindingReadFilter;
 use App\Dto\FindingReadView;
 use App\Dto\StudioExportOptions;
@@ -54,7 +55,7 @@ final class StudioExportProfileService
             $query['screenshots'] = $this->settings->getExportScreenshotMode();
         }
         $options = $this->parse($query, $ids);
-        [$selection, $images] = $this->connection->transactional(function () use ($options): array {
+        [$selection, $images] = SqliteConnection::readTransactional($this->connection, function () use ($options): array {
             return [
                 $this->summarize($options->filter),
                 $options->profile === 'report'
@@ -123,7 +124,7 @@ final class StudioExportProfileService
         if ($options->profile === 'report') {
             throw new \InvalidArgumentException('Meldungspakete werden als ZIP erstellt.');
         }
-        $this->connection->transactional(function () use ($options, $write): void {
+        SqliteConnection::readTransactional($this->connection, function () use ($options, $write): void {
             if ($options->profile === 'urls') {
                 $write('[');
                 $first = true;
@@ -195,7 +196,7 @@ final class StudioExportProfileService
         if ($options->profile !== 'report') {
             throw new \InvalidArgumentException('Nur Meldungspakete können als ZIP erstellt werden.');
         }
-        $dataset = $this->connection->transactional(fn (): array => $this->reportDataset($options));
+        $dataset = SqliteConnection::readTransactional($this->connection, fn (): array => $this->reportDataset($options));
         $path = tempnam(sys_get_temp_dir(), 'librebugbounty-export-');
         if ($path === false) {
             throw new \RuntimeException('Temporäre Exportdatei konnte nicht angelegt werden.');

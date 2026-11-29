@@ -107,12 +107,12 @@ final class IntakeSessionConcurrencyTest extends DatabaseTestCase
         try {
             // This writer does not take the screenshot queue lock, like a
             // recheck or an independent settings/review request.
-            $writer = $this->worker($fixtureDir, $seedUrl, $browserId, 'held-writer');
+            $writer = $this->worker($fixtureDir, $seedUrl, $browserId, 'held-writer', $journalMode === 'WAL');
             $processes[] = $writer;
             $writer->start();
             $this->waitForFile($fixtureDir.'/writer-held', $writer);
 
-            $browser = $this->worker($fixtureDir, $url, $browserId, 'browser');
+            $browser = $this->worker($fixtureDir, $url, $browserId, 'browser', $journalMode === 'WAL');
             $processes[] = $browser;
             $browser->start();
             $this->waitForFile($fixtureDir.'/competing', $browser);
@@ -164,7 +164,7 @@ final class IntakeSessionConcurrencyTest extends DatabaseTestCase
         yield 'duplicate, WAL' => [true, 'WAL'];
     }
 
-    private function worker(string $fixtureDir, string $url, string $browserId, string $mode): Process
+    private function worker(string $fixtureDir, string $url, string $browserId, string $mode, bool $walEnabled = true): Process
     {
         $environment = getenv();
         self::assertIsArray($environment);
@@ -183,6 +183,7 @@ final class IntakeSessionConcurrencyTest extends DatabaseTestCase
             'DATABASE_URL' => (string) $_SERVER['DATABASE_URL'],
             'EVIDENCE_STORAGE_DIR' => (string) $_SERVER['EVIDENCE_STORAGE_DIR'],
             'PLAYWRIGHT_WORKER_URL' => 'http://127.0.0.1:1',
+            'SQLITE_WAL_ENABLED' => $walEnabled ? '1' : '0',
             'INTAKE_CONCURRENT_CACHE_DIR' => APP_TEST_ROOT.'/intake-worker-cache',
             'INTAKE_CONCURRENT_LOG_DIR' => APP_TEST_ROOT.'/intake-worker-logs',
         ]), timeout: 15);
