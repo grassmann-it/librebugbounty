@@ -41,14 +41,25 @@ final class FindingDetailService
 
     public function get(string $id, bool $refresh = false): FindingDetailView
     {
+        // An ordinary page has no managed Finding yet. Refresh only when a
+        // previous operation in this request had already loaded the entity.
+        $managed = $refresh && $this->entityManager->getUnitOfWork()->tryGetById(['id' => $id], Finding::class) !== false;
         $finding = $this->findingService->getFindingOrFail($id);
-        if ($refresh) {
+        if ($managed) {
             $this->entityManager->refresh($finding);
         }
-        $evidence = $this->evidenceRepository->findBy(['finding' => $finding], ['createdAt' => 'DESC', 'id' => 'DESC']);
-        $runs = $this->retestRunRepository->findRecentByFinding($finding, 20);
-        $screenshotJobs = $this->screenshotJobRepository->findRecentByFinding($finding, null);
-        $assessments = $this->assessmentRepository->findBy(['finding' => $finding], ['assessedAt' => 'DESC', 'id' => 'DESC']);
+        $evidence = $refresh
+            ? $this->evidenceRepository->createQueryBuilder('e')
+                ->where('e.finding = :finding')->setParameter('finding', $finding)
+                ->orderBy('e.createdAt', 'DESC')->addOrderBy('e.id', 'DESC')
+                ->getQuery()->setHint(Query::HINT_REFRESH, true)->getResult()
+            : $this->evidenceRepository->findBy(['finding' => $finding], ['createdAt' => 'DESC', 'id' => 'DESC']);
+        $runs = $this->retestRunRepository->findRecentByFinding($finding, 20, $refresh);
+        $currentRuns = array_values(array_filter($runs, static fn (RetestRun $run): bool =>
+            PocObservation::currentForFinding($run->getRawResult() ?? [], $finding)
+        ));
+        $screenshotJobs = $this->screenshotJobRepository->findRecentByFinding($finding, null, $refresh);
+        $assessments = $this->assessmentRepository->findRecentByFinding($finding, null, $refresh);
         $noticesAvailable = $this->reviewNotices->available();
         $acknowledgements = $noticesAvailable ? $this->entityManager->getRepository(FindingReviewAcknowledgement::class)->findBy(['finding' => $finding], ['reviewedAt' => 'DESC', 'id' => 'DESC']) : [];
         $connection = $this->entityManager->getConnection();
@@ -56,31 +67,16 @@ final class FindingDetailService
         $resets = $resetsAvailable ? $this->entityManager->getRepository(FindingAssessmentReset::class)->findBy(['finding' => $finding], ['resetAt' => 'DESC', 'id' => 'DESC']) : [];
         $cancelled = $resetsAvailable ? $connection->fetchAllKeyValue('SELECT c.assessment_id, c.reset_id FROM finding_assessment_cancellation c INNER JOIN finding_assessment_reset r ON r.id = c.reset_id WHERE r.finding_id = ?', [$id]) : [];
         $effectiveAssessments = array_values(array_filter($assessments, static fn (FindingAssessment $entry): bool => !isset($cancelled[$entry->getId()])));
-        if ($refresh) {
-            // A rejected concurrent POST may already have these records in the
-            // identity map. Refresh the current case in batches before deriving
-            // image availability and the next form's visible decision state.
-            foreach ([Evidence::class => $evidence, RetestRun::class => $runs, ScreenshotJob::class => $screenshotJobs, FindingAssessment::class => $assessments] as $entityClass => $records) {
-                if ($records === []) {
-                    continue;
-                }
-                if ($entityClass === FindingAssessment::class && !$noticesAvailable) { continue; }
-                $this->entityManager->createQuery('SELECT record FROM '.$entityClass.' record WHERE record.id IN (:ids)')
-                    ->setParameter('ids', array_map(static fn ($record): string => $record->getId(), $records))
-                    ->setHint(Query::HINT_REFRESH, true)
-                    ->getResult();
-            }
-        }
-
         $notice = $this->reviewNotices->get($id);
         return new FindingDetailView(
             finding: $finding,
             evidence: $evidence,
             runs: $runs,
+            currentRuns: $currentRuns,
             screenshotJobs: $screenshotJobs,
             assessments: $assessments,
             screenshots: $this->screenshots($evidence, $screenshotJobs),
-            assessmentState: $this->assessmentState($finding, $runs, $effectiveAssessments[0] ?? null, $notice),
+            assessmentState: $this->assessmentState($finding, $currentRuns, count($runs) >= 20, $effectiveAssessments[0] ?? null, $notice),
             notice: $notice,
             reviewAcknowledgements: $acknowledgements,
             reviewResets: $resets,
@@ -93,21 +89,12 @@ final class FindingDetailService
         );
     }
 
-    /** @param list<RetestRun> $runs */
-    public function assessmentState(Finding $finding, array $runs, ?FindingAssessment $newest, ?ReviewNoticeView $notice = null): FindingAssessmentState
+    /** @param list<RetestRun> $currentRuns */
+    private function assessmentState(Finding $finding, array $currentRuns, bool $runHistoryAtLimit, ?FindingAssessment $newest, ?ReviewNoticeView $notice): FindingAssessmentState
     {
         $assessment = $finding->getManualAssessment();
-        $latestRun = null;
-        foreach ($runs as $run) {
-            if (PocObservation::current(
-                ['raw_result' => json_encode($run->getRawResult() ?? [], JSON_THROW_ON_ERROR)],
-                ['url' => $finding->getUrl(), 'poc_url' => $finding->getPocUrl(), 'poc_revision' => $finding->getPocRevision()],
-            )) {
-                $latestRun = $run;
-                break;
-            }
-        }
-        if ($latestRun === null && count($runs) >= 20) {
+        $latestRun = $currentRuns[0] ?? null;
+        if ($latestRun === null && $runHistoryAtLimit) {
             // The history is deliberately bounded. A backlog of stale results
             // must not hide an older observation of the current PoC revision.
             $connection = $this->entityManager->getConnection();

@@ -2,10 +2,12 @@
 
 namespace App\Tests;
 
+use App\Controller\ReviewController;
 use App\Dto\RetestResultData;
 use App\Entity\Domain;
 use App\Entity\Evidence;
 use App\Entity\Finding;
+use App\Entity\RetestRun;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
 use App\Service\CribrumClaimService;
@@ -19,6 +21,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Bridge\PhpUnit\ClockMock;
 
 final class ReviewQueuedAssessmentTest extends DatabaseTestCase
 {
@@ -27,6 +30,7 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
 
     protected function setUp(): void
     {
+        ClockMock::register(ReviewController::class);
         parent::setUp();
         $this->session = new Session(new MockArraySessionStorage());
         $retest = $this->createMock(BrowserRetestClientInterface::class);
@@ -237,6 +241,160 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         self::assertSame(409, $this->queued($b, $cached + ['assessment' => 'fixed', 'operation_id' => Uuid::v7()->toRfc4122()])->getStatusCode());
         self::assertNull($this->assessment($b));
         self::assertSame(200, $this->queued($a, $reloaded + ['assessment' => 'fixed', 'operation_id' => Uuid::v7()->toRfc4122()])->getStatusCode());
+    }
+
+    public function testDurableDeferralRollsBackWithItsReceiptAndReplaysAfterReload(): void
+    {
+        $finding = $this->finding('offline deferral');
+        $page = $this->request('/review')->getContent();
+        [, $card] = $this->fields($page);
+        [$defer, $fields] = $this->fields($page, 'review-quick-defer-form');
+        $form = ['note' => 'Offline fixture', 'outbox' => '1', 'operation_id' => Uuid::v7()->toRfc4122()]
+            + $fields + $card;
+        $path = str_replace('/defer', '/queued-defer', $defer);
+        $reloaded = $this->request('/review?trail='.$card['trail_id'])->getContent();
+        $stale = $this->request($path, 'POST', $form);
+        self::assertSame(409, $stale->getStatusCode());
+        self::assertStringContainsString('Review-Durchlauf wurde inzwischen fortgesetzt', $this->json($stale)['message']);
+        self::assertSame([], $this->rows('finding_review_disposition'));
+        self::assertSame([], $this->rows('review_queued_assessment_receipt'));
+        [, $card] = $this->fields($reloaded);
+        [, $fields] = $this->fields($reloaded, 'review-quick-defer-form');
+        $form = $fields + $card + $form;
+        $db = $this->entityManager->getConnection();
+        $db->update('finding', ['private_notes' => 'concurrent edit'], ['id' => $finding->getId()]);
+        self::assertSame(409, $this->request($path, 'POST', $form)->getStatusCode());
+        self::assertSame([], $this->rows('finding_review_disposition'));
+        self::assertSame([], $this->rows('review_queued_assessment_receipt'));
+        $db->update('finding', ['private_notes' => null], ['id' => $finding->getId()]);
+
+        $db->executeStatement("CREATE TRIGGER fail_defer_receipt BEFORE INSERT ON review_queued_assessment_receipt BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+        self::assertSame(500, $this->request($path, 'POST', $form)->getStatusCode());
+        self::assertSame([], $this->rows('finding_review_disposition'));
+        $db->executeStatement('DROP TRIGGER fail_defer_receipt');
+        $saved = $this->request($path, 'POST', $form);
+        self::assertSame(200, $saved->getStatusCode());
+        $this->request('/review?trail='.$card['trail_id']);
+        $replay = $this->request($path, 'POST', $form);
+        self::assertSame(200, $replay->getStatusCode());
+        self::assertTrue($this->json($replay)['replayed']);
+        self::assertSame(409, $this->request($path, 'POST', array_replace($form, ['note' => 'different intent']))->getStatusCode());
+        self::assertCount(1, $this->rows('review_queued_assessment_receipt'));
+        $disposition = $this->rows('finding_review_disposition')[0];
+        self::assertSame(1, (int) $disposition['revision']);
+        self::assertSame('Offline fixture', $disposition['note']);
+    }
+
+    public function testOnlyMatchingReceiptsReplayAnExpiredOutboxCard(): void
+    {
+        ClockMock::withClockMock(time());
+        try {
+            $saved = $this->finding('receipt before expiry');
+            $pending = $this->finding('first write after expiry');
+            [, $first] = $this->fields($this->request('/review')->getContent());
+            $preview = $this->json($this->request('/review/preview?trail='.$first['trail_id'].'&after='.$saved->getId()));
+            [, $second] = $this->fields($preview['cards'][0]['html']);
+            $first += ['assessment' => 'confirmed', 'outbox' => '1', 'operation_id' => Uuid::v7()->toRfc4122()];
+            $second += ['assessment' => 'fixed', 'outbox' => '1', 'operation_id' => Uuid::v7()->toRfc4122()];
+            self::assertSame(200, $this->queued($saved, $first)->getStatusCode());
+
+            ClockMock::sleep(3601);
+            $expired = $this->queued($pending, $second);
+            self::assertSame(409, $expired->getStatusCode());
+            self::assertStringContainsString('abgelaufen', $this->json($expired)['message']);
+            self::assertNull($this->assessment($pending));
+            $replay = $this->queued($saved, $first);
+            self::assertSame(200, $replay->getStatusCode());
+            self::assertTrue($this->json($replay)['replayed']);
+            self::assertSame(409, $this->queued($saved, array_replace($first, ['assessment' => 'fixed']))->getStatusCode());
+            self::assertCount(1, $this->rows('finding_assessment'));
+            self::assertCount(1, $this->rows('review_queued_assessment_receipt'));
+        } finally {
+            ClockMock::withClockMock(false);
+        }
+    }
+
+    public function testMarkerPatchInvalidatesTheOldCardAndObservationUntilRetested(): void
+    {
+        $finding = $this->finding('marker change');
+        $finding->setExpectedEvidence('MARKER-OLD');
+        $oldRun = (new RetestRun())->setFinding($finding)->setMode('browser')->setResult(RetestResult::INCONCLUSIVE)
+            ->setFinishedAt(new \DateTimeImmutable());
+        $this->entityManager->persist($oldRun);
+        $this->entityManager->flush();
+        $original = $this->request('/review')->getContent();
+        self::assertStringContainsString('class="review-observation-value" data-result="inconclusive"', $original);
+        self::assertStringContainsString('<option value="'.$oldRun->getId().'"', $original);
+        [, $oldCard] = $this->fields($original);
+        $assessment = ['assessment' => 'confirmed', 'outbox' => '1', 'operation_id' => Uuid::v7()->toRfc4122(), 'observation_id' => $oldRun->getId()];
+        $path = '/api/findings/'.$finding->getId().'/intake-configuration';
+        self::assertSame(1, preg_match('/data-intake-configuration-token="([^"]+)"/', $this->request('/')->getContent(), $matches));
+        $markerPatch = ['_token' => $matches[1], 'payload' => 'MARKER-NEW', 'expectedPrevious' => ['payload' => 'MARKER-OLD']];
+        self::assertSame(200, $this->request($path, 'PATCH', $markerPatch)->getStatusCode());
+        self::assertSame(409, $this->queued($finding, $assessment + $oldCard)->getStatusCode());
+
+        $freshPage = $this->request('/review?trail='.$oldCard['trail_id'])->getContent();
+        self::assertStringContainsString('class="review-observation-value" data-result="unchecked"', $freshPage);
+        self::assertStringNotContainsString('<option value="'.$oldRun->getId().'"', $freshPage);
+        [, $freshCard] = $this->fields($freshPage);
+        $staleObservation = $this->queued($finding, $assessment + $freshCard);
+        self::assertSame(409, $staleObservation->getStatusCode());
+        self::assertStringContainsString('früheren Kennzeichen', $this->json($staleObservation)['message']);
+        self::assertNull($this->assessment($finding));
+        self::assertSame([], $this->rows('review_queued_assessment_receipt'));
+
+        self::assertSame(200, $this->request($path, 'PATCH', array_replace($markerPatch, [
+            'payload' => 'MARKER-OLD', 'expectedPrevious' => ['payload' => 'MARKER-NEW'],
+        ]))->getStatusCode());
+        $returned = $this->request('/review?trail='.$oldCard['trail_id'])->getContent();
+        self::assertStringContainsString('class="review-observation-value" data-result="unchecked"', $returned);
+        $currentFinding = $this->entityManager->find(Finding::class, $finding->getId());
+        $freshRun = self::getContainer()->get(RetestService::class)->recordBrowserResult(
+            $currentFinding, new RetestResultData(RetestResult::INCONCLUSIVE), noStatusUpdate: true,
+        );
+        $retested = $this->request('/review?trail='.$oldCard['trail_id'])->getContent();
+        self::assertStringContainsString('class="review-observation-value" data-result="inconclusive"', $retested);
+        self::assertStringContainsString('<option value="'.$freshRun->getId().'"', $retested);
+        [, $retestedCard] = $this->fields($retested);
+        self::assertSame(200, $this->queued($finding, ['observation_id' => $freshRun->getId()] + $assessment + $retestedCard)->getStatusCode());
+        self::assertSame($freshRun->getId(), $this->rows('finding_assessment')[0]['observation_id']);
+    }
+
+    public function testObservationFromPocRevisionZeroCannotBeUsedOnARevisionOneCard(): void
+    {
+        $finding = $this->finding('PoC change');
+        self::assertSame(0, $finding->getPocRevision());
+        $oldRun = self::getContainer()->get(RetestService::class)->recordBrowserResult(
+            $finding, new RetestResultData(RetestResult::INCONCLUSIVE), noStatusUpdate: true,
+        );
+        $original = $this->request('/review')->getContent();
+        self::assertStringContainsString('<option value="'.$oldRun->getId().'"', $original);
+        [, $oldCard] = $this->fields($original);
+
+        $finding->setPocUrl($finding->getUrl().'?revision=1', 1);
+        $this->entityManager->flush();
+        $url = '/review?trail='.$oldCard['trail_id'];
+        $updated = $this->request($url)->getContent();
+        self::assertStringContainsString('class="review-observation-value" data-result="unchecked"', $updated);
+        self::assertStringNotContainsString('<option value="'.$oldRun->getId().'"', $updated);
+        [, $freshCard] = $this->fields($updated);
+        $assessment = ['assessment' => 'confirmed', 'outbox' => '1', 'operation_id' => Uuid::v7()->toRfc4122()];
+        $rejected = $this->queued($finding, ['observation_id' => $oldRun->getId()] + $assessment + $freshCard);
+        self::assertSame(409, $rejected->getStatusCode());
+        self::assertStringContainsString('früheren PoC-Revision', $this->json($rejected)['message']);
+        self::assertNull($this->assessment($finding));
+        self::assertSame([], $this->rows('review_queued_assessment_receipt'));
+
+        $currentFinding = $this->entityManager->find(Finding::class, $finding->getId());
+        $newRun = self::getContainer()->get(RetestService::class)->recordBrowserResult(
+            $currentFinding, new RetestResultData(RetestResult::INCONCLUSIVE), noStatusUpdate: true,
+        );
+        $retested = $this->request($url)->getContent();
+        self::assertStringContainsString('<option value="'.$newRun->getId().'"', $retested);
+        self::assertStringNotContainsString('<option value="'.$oldRun->getId().'"', $retested);
+        [, $retestedCard] = $this->fields($retested);
+        self::assertSame(200, $this->queued($finding, ['observation_id' => $newRun->getId()] + $assessment + $retestedCard)->getStatusCode());
+        self::assertSame($newRun->getId(), $this->rows('finding_assessment')[0]['observation_id']);
     }
 
     public function testQueuedClaimSelectionPreservesCertaintyAndImmutableHistoryOnReceiptReplay(): void

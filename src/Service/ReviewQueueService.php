@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Doctrine\SqliteConnection;
 use App\Dto\ReviewQueueView;
 use App\Entity\Evidence;
 use App\Entity\Finding;
@@ -15,6 +16,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Uid\Uuid;
+use Psr\Cache\CacheItemPoolInterface;
 
 /** Reads an unresolved review supply; GET never creates work or changes a case. */
 final class ReviewQueueService
@@ -32,6 +34,7 @@ final class ReviewQueueService
         private readonly ?ReportProjectionService $reports = null,
         private readonly ?CribrumReviewSelectionService $selection = null,
         ?SettingsService $settings = null,
+        private readonly ?CacheItemPoolInterface $cache = null,
     ) {
         $this->settings = $settings ?? new SettingsService($entityManager);
     }
@@ -39,57 +42,41 @@ final class ReviewQueueService
     /** @param array<string, mixed> $query */
     public function get(array $query, ?string $currentId = null, bool $explicitReview = false, ?int $cursorRank = null): ReviewQueueView
     {
-        return $this->project($query, $currentId, $explicitReview, $this->supply(), $cursorRank);
+        return $this->project($query, $currentId, $explicitReview, $this->rankedSupply($query, $currentId), $cursorRank);
     }
 
     public function readyCount(): int
     {
-        [$latestRun, $active, $pending] = $this->candidateStateSql();
-        $connection = $this->entityManager->getConnection();
-        $paths = $connection->iterateAssociative(<<<SQL
-            SELECT e.finding_id, e.file_path, CASE WHEN $pending THEN 1 ELSE 0 END AS candidate
-            FROM evidence e JOIN finding f ON f.id = e.finding_id
-            $latestRun
-            WHERE e.kind = 'screenshot' AND e.file_path IS NOT NULL AND e.file_path <> '' AND $active
-            SQL, ['now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')]);
-
-        $ready = [];
-        foreach ($paths as $path) {
-            $id = $path['finding_id'];
-            if (!isset($ready[$id]) && $this->storage->exists($path['file_path'])) {
-                $ready[$id] = (bool) $path['candidate'];
-            }
-        }
-
-        // A notice only adds to the count when a screenshot is present and the
-        // finding is outside the ordinary review supply.
-        $noticeIds = array_keys($ready, false, true);
-        $count = count($ready) - count($noticeIds);
-        foreach (array_chunk($noticeIds, 400) as $ids) {
-            foreach ($this->notices->forFindings($ids) as $notice) {
-                if ($notice->observations !== []) {
-                    ++$count;
-                }
-            }
-        }
-
-        return $count;
+        return count($this->supply()['ready']);
     }
 
     /** Upcoming projections share one queue scan; they never alter navigation. */
     public function preview(array $query, int $limit = 5, ?string $exclude = null): array
     {
-        $this->filters($query);
-        $supply = $this->supply();
+        return $this->previewBatch($query, $limit, $exclude)['cards'];
+    }
+
+    public function previewBatch(array $query, int $limit, ?string $exclude): array
+    {
+        $supply = $this->rankedSupply($query, $exclude);
         $views = [];
+        $end = null;
         for ($i = 0; $i < min(10, max(1, $limit)); ++$i) {
             $view = $this->project($query, null, false, $supply, exclude: $exclude);
-            if ($view->detail === null) break;
+            if ($view->detail === null) {
+                $end = $view;
+                break;
+            }
             $views[] = $view;
             $query['after'] = $view->detail->finding->getId();
-            unset($query['after_rank'], $query['evidence'], $query['card']);
+            $query['after_rank'] = (string) $view->cursorRank;
+            unset($query['evidence'], $query['card']);
+            if ($view->remaining <= 1) {
+                $end = $this->project($query, null, false, $supply, exclude: $exclude);
+                break;
+            }
         }
-        return $views;
+        return ['cards' => $views, 'end' => $end];
     }
 
     private function project(array $query, ?string $currentId, bool $explicitReview, array $supply, ?int $cursorRank = null, ?string $exclude = null): ReviewQueueView
@@ -105,9 +92,10 @@ final class ReviewQueueService
         if ($lastReviewedId !== null && $connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$lastReviewedId]) === false) {
             $lastReviewedId = null;
         }
-        [$candidates, $ready, $noticesAvailable, $now, $skips] = $supply;
+        [$candidates, $ready, $noticesAvailable, $ranks, $fingerprints] = $supply;
+        $now = new \DateTimeImmutable();
 
-        $anchor = $after === null ? null : $this->position($after, $candidates, $skips);
+        $anchor = $after === null ? null : $this->position($after, $candidates, $afterRank ?? $ranks[$after] ?? 0);
         if ($after !== null && $anchor === null && !$explicitReview) {
             throw new \InvalidArgumentException('Der Ausgangsfall ist nicht mehr vorhanden. Den Review-Vorrat bitte neu öffnen.');
         }
@@ -131,9 +119,7 @@ final class ReviewQueueService
             if ($candidate['id'] === $currentId) {
                 $eligible = true;
             }
-            if (($kind !== 'all' && $kind !== $candidateKind && !($kind === 'changed' && $independentNotice))
-                || ($images === 'ready' && !$hasImage) || ($images === 'missing' && $hasImage)
-            ) {
+            if (!self::matches($candidate, $hasImage, $kind, $images)) {
                 continue;
             }
             $filtered[] = $candidate;
@@ -145,7 +131,7 @@ final class ReviewQueueService
             }
         }
         $id = $currentId ?? ($remaining[0]['id'] ?? null);
-        $position = $id === null ? null : $this->position($id, $candidates, $skips);
+        $position = $id === null ? null : $this->position($id, $candidates, $ranks[$id] ?? 0);
         // A reopened card can have a newer live rank than the cursor saved in
         // the trail. Keep the live count for display and the old rank for navigation.
         $skipRank = $position['skip_rank'] ?? 0;
@@ -155,8 +141,9 @@ final class ReviewQueueService
         // Capture the state before hydrating the card. An observation arriving
         // during rendering makes this token stale rather than authorizing a
         // decision about unseen data.
-        $stateFingerprint = $id === null ? '' : $this->fingerprint($id);
-        $currentDetail = $id === null ? null : $this->detail->get($id, true);
+        // Reuse the snapshot that determined the skip rank, when it exists.
+        $stateFingerprint = $id === null ? '' : ($fingerprints[$id] ?? SqliteConnection::readTransactional($connection, fn () => $this->fingerprint($id)));
+        $currentDetail = $id === null || !$this->exists($id) ? null : $this->detail->get($id, true);
         $reviewDueAt = $currentDetail?->finding->getFixedReviewDueAt();
         $expired = RetestReviewState::deadlineExpired($reviewDueAt, $now);
         $currentNotice = $currentDetail?->notice;
@@ -235,6 +222,26 @@ final class ReviewQueueService
     private function supply(): array
     {
         $connection = $this->entityManager->getConnection();
+        if ($this->cache === null || !$connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'review_supply_revision'")) {
+            return $this->loadSupply();
+        }
+        // The revision changes in the transaction publishing the evidence or
+        // decision. An overlapping reader can only cache under the old key.
+        $revision = $connection->fetchOne('SELECT revision FROM review_supply_revision');
+        $item = $this->cache->getItem('review.supply');
+        $cached = $item->get();
+        if ($item->isHit() && $cached['revision'] === $revision && $cached['validUntil'] > time()) {
+            return $cached['supply'];
+        }
+        $supply = $this->loadSupply($cached['supply']['checks'] ?? []);
+        $validUntil = min([time(), ...array_column($supply['checks'], 0)]) + 5;
+        $this->cache->save($item->set(['revision' => $revision, 'supply' => $supply, 'validUntil' => $validUntil])->expiresAfter(5));
+        return $supply;
+    }
+
+    private function loadSupply(array $previousChecks = []): array
+    {
+        $connection = $this->entityManager->getConnection();
         $now = new \DateTimeImmutable();
         $candidates = $connection->fetchAllAssociative(
             $this->candidatesSql(),
@@ -245,7 +252,7 @@ final class ReviewQueueService
         $notices = $this->notices->forFindings();
         $noticeIds = array_keys(array_filter($notices, static fn ($notice): bool => $notice->observations !== []));
         if ($noticeIds !== []) {
-            foreach ($connection->fetchAllAssociative('SELECT id, created_at, fixed_review_due_at FROM finding WHERE id IN ('.implode(',', array_fill(0, count($noticeIds), '?')).')', $noticeIds) as $candidate) {
+            foreach ($connection->fetchAllAssociative('SELECT id, created_at, fixed_review_due_at FROM finding WHERE id IN (SELECT value FROM json_each(?))', [json_encode($noticeIds, JSON_THROW_ON_ERROR)]) as $candidate) {
                 if ($candidate['fixed_review_due_at'] !== null && isset($candidates[$candidate['id']])) {
                     $candidates[$candidate['id']]['independent_notice'] = true;
                 } else {
@@ -259,25 +266,64 @@ final class ReviewQueueService
                 $skips[$row['finding_id']][$row['context_fingerprint']] = (int) $row['skip_count'];
             }
         }
-        foreach (array_keys($candidates) as $id) {
-            $candidates[$id]['skip_rank'] = $this->skipRank($id, $skips);
-        }
-        uasort($candidates, static fn (array $a, array $b): int => self::orderKey($a) <=> self::orderKey($b));
         $ready = [];
         // All evidence paths are read together. Only the displayed case receives
         // its full entity/detail projection; job status cannot prove file presence.
         $candidateIds = array_column($candidates, 'id');
         $paths = $candidateIds === [] ? [] : $connection->fetchAllAssociative(
-            'SELECT id, finding_id, file_path, sha256 FROM evidence WHERE kind = ? AND file_path IS NOT NULL AND file_path <> ? AND finding_id IN ('.implode(',', array_fill(0, count($candidateIds), '?')).') ORDER BY created_at DESC, id DESC',
-            ['screenshot', '', ...$candidateIds],
+            'SELECT id, finding_id, file_path, sha256 FROM evidence WHERE kind = ? AND file_path IS NOT NULL AND file_path <> ? AND finding_id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, id DESC',
+            ['screenshot', '', json_encode($candidateIds, JSON_THROW_ON_ERROR)],
         );
+        $checks = [];
+        $checkedAt = time();
         foreach ($paths as $path) {
-            if (!isset($ready[$path['finding_id']]) && $this->storage->exists($path['file_path'])) {
-                $ready[$path['finding_id']] = $path;
-            }
+            if (isset($ready[$path['finding_id']])) continue;
+            $file = $path['file_path'];
+            $key = $path['id'].'|'.$file.'|'.$path['sha256'];
+            $previous = $previousChecks[$key] ?? null;
+            $checks[$key] = $previous !== null && $previous[0] > $checkedAt - 5
+                ? $previous : [$checkedAt, $this->storage->exists($file)];
+            if ($checks[$key][1]) $ready[$path['finding_id']] = $path;
         }
 
-        return [$candidates, $ready, $noticesAvailable, $now, $skips];
+        return compact('candidates', 'ready', 'noticesAvailable', 'skips', 'checks');
+    }
+
+    private function rankedSupply(array $query, ?string $currentId): array
+    {
+        [$kind, $images, $after, $afterRank] = $this->filters($query);
+        ['candidates' => $candidates, 'ready' => $ready, 'noticesAvailable' => $noticesAvailable, 'skips' => $skips] = $this->supply();
+        $ids = [];
+        foreach (array_intersect_key($candidates, $skips) as $id => $candidate) {
+            if ($id === $currentId || $id === $after || self::matches($candidate, isset($ready[$id]), $kind, $images)) {
+                $ids[] = $id;
+            }
+        }
+        if ($after !== null && $afterRank === null && isset($skips[$after])) $ids[] = $after;
+        if ($currentId !== null && isset($skips[$currentId])) $ids[] = $currentId;
+        $connection = $this->entityManager->getConnection();
+        $fingerprints = [];
+        // Keep observation bodies bounded in memory and release each read
+        // snapshot before processing the next group.
+        foreach (array_chunk(array_unique($ids), 40) as $batch) {
+            $fingerprints += SqliteConnection::readTransactional($connection, fn () => $this->fingerprints($batch));
+        }
+        $ranks = [];
+        foreach ($fingerprints as $id => $fingerprint) {
+            $ranks[$id] = $skips[$id][$fingerprint] ?? 0;
+        }
+        foreach ($candidates as $id => &$candidate) {
+            $candidate['skip_rank'] = $ranks[$id] ?? 0;
+        }
+        unset($candidate);
+        uasort($candidates, static fn (array $a, array $b): int => self::orderKey($a) <=> self::orderKey($b));
+        return [$candidates, $ready, $noticesAvailable, $ranks, $fingerprints];
+    }
+
+    private static function matches(array $candidate, bool $hasImage, string $kind, string $images): bool
+    {
+        return ($kind === 'all' || $kind === ($candidate['result'] ?? 'unchecked') || ($kind === 'changed' && ($candidate['independent_notice'] ?? false)))
+            && ($images !== 'ready' || $hasImage) && ($images !== 'missing' || !$hasImage);
     }
 
     private static function orderKey(array $position): array
@@ -285,21 +331,14 @@ final class ReviewQueueService
         return [$position['skip_rank'], $position['created_at'], $position['id']];
     }
 
-    private function position(string $id, array $candidates, array $skips): ?array
+    private function position(string $id, array $candidates, int $rank): ?array
     {
         if (isset($candidates[$id])) {
             return $candidates[$id];
         }
         $row = $this->entityManager->getConnection()->fetchAssociative('SELECT created_at, id FROM finding WHERE id = ?', [$id]);
 
-        return $row === false ? null : $row + ['skip_rank' => $this->skipRank($id, $skips)];
-    }
-
-    private function skipRank(string $id, array $skips): int
-    {
-        // An observation can change before the next Skip POST replaces the
-        // stored counter. Only the current review context counts toward rank.
-        return isset($skips[$id]) ? ($skips[$id][$this->fingerprint($id)] ?? 0) : 0;
+        return $row === false ? null : $row + ['skip_rank' => $rank];
     }
 
     /** @return list<array<string,mixed>> */
@@ -477,6 +516,8 @@ final class ReviewQueueService
         ) {
             throw new \InvalidArgumentException('Ungültige Bewertung oder ungültiger Verwerfungsgrund.');
         }
+        [$fingerprint, $token] = array_pad(explode(':', $contextToken, 2), 2, '');
+        $validContext = $this->csrf->isTokenValid(new CsrfToken('review_context_'.$id.'_'.$fingerprint, $token));
         $connection = $this->entityManager->getConnection();
         $connection->beginTransaction();
         try {
@@ -486,17 +527,11 @@ final class ReviewQueueService
             if ($connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$id]) !== 1) {
                 throw new \UnexpectedValueException('Der Fall ist nicht mehr vorhanden.');
             }
-            if ($receipt !== null && ($saved = $this->queuedReceipt($receipt['id'])) !== null) {
-                if ($saved['finding_id'] !== $id || $saved['trail_id'] !== $receipt['trail'] || !hash_equals($saved['payload_hash'], $receipt['hash'])) {
-                    throw new \UnexpectedValueException('Diese Speicheranfrage wurde bereits für eine andere Bewertung verwendet.');
-                }
+            if ($receipt !== null && ($saved = $this->matchingReceipt($id, $receipt)) !== null) {
                 $connection->commit();
                 return $saved['fingerprint'];
             }
-            [$fingerprint, $token] = array_pad(explode(':', $contextToken, 2), 2, '');
-            if (ReviewDispositionService::isDeferred($connection, $id)
-                || !$this->csrf->isTokenValid(new CsrfToken('review_context_'.$id.'_'.$fingerprint, $token))
-            ) {
+            if (!$validContext || ReviewDispositionService::isDeferred($connection, $id)) {
                 throw new \UnexpectedValueException('Der Fall oder seine letzte Beobachtung hat sich geändert. Bitte die angezeigten Daten erneut prüfen.');
             }
             $finding = $this->findings->getFindingOrFail($id);
@@ -554,6 +589,7 @@ final class ReviewQueueService
                     if (!$run instanceof RetestRun || $run->getFinding()->getId() !== $id) {
                         throw new \InvalidArgumentException('Die gewählte Beobachtung gehört nicht zu diesem Fall.');
                     }
+                    PocObservation::assertBasisContext($run->getRawResult() ?? [], $finding);
                     $snapshot['observation'] = ['id' => $run->getId(), 'result' => $run->getResult(), 'mode' => $run->getMode(), 'startedAt' => $run->getStartedAt()->format(DATE_ATOM), 'finishedAt' => $run->getFinishedAt()?->format(DATE_ATOM), 'screenshotPath' => $run->getScreenshotPath()];
                 }
                 if ($evidenceId !== null) {
@@ -587,14 +623,7 @@ final class ReviewQueueService
             // unseen concurrent decision committed immediately after this one.
             $resultFingerprint = $this->fingerprint($id);
             if ($receipt !== null) {
-                // The receipt and every claim/report/assessment write share this
-                // transaction. There is no commit-before-receipt crash window.
-                $connection->insert('review_queued_assessment_receipt', [
-                    'id' => $receipt['id'], 'finding_id' => $id, 'trail_id' => $receipt['trail'],
-                    'payload_hash' => $receipt['hash'], 'fingerprint' => $resultFingerprint,
-                    'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-                ]);
-                $connection->executeStatement('DELETE FROM review_queued_assessment_receipt WHERE created_at < ?', [(new \DateTimeImmutable('-7 days'))->format('Y-m-d H:i:s')]);
+                $this->storeReceipt($id, $receipt, $resultFingerprint);
             }
             $connection->commit();
             return $resultFingerprint;
@@ -614,6 +643,27 @@ final class ReviewQueueService
     public function queuedReceipt(string $operation): ?array
     {
         return $this->entityManager->getConnection()->fetchAssociative('SELECT * FROM review_queued_assessment_receipt WHERE id = ?', [$operation]) ?: null;
+    }
+
+    public function matchingReceipt(string $id, array $receipt): ?array
+    {
+        $saved = $this->queuedReceipt($receipt['id']);
+        if ($saved !== null && ($saved['finding_id'] !== $id || $saved['trail_id'] !== $receipt['trail'] || !hash_equals($saved['payload_hash'], $receipt['hash']))) {
+            throw new \UnexpectedValueException('Diese Speicheranfrage wurde bereits für eine andere Bewertung verwendet.');
+        }
+        return $saved;
+    }
+
+    public function storeReceipt(string $id, array $receipt, string $fingerprint): void
+    {
+        // Called inside the same writer transaction as the human decision.
+        $connection = $this->entityManager->getConnection();
+        $connection->insert('review_queued_assessment_receipt', [
+            'id' => $receipt['id'], 'finding_id' => $id, 'trail_id' => $receipt['trail'],
+            'payload_hash' => $receipt['hash'], 'fingerprint' => $fingerprint,
+            'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+        ]);
+        $connection->executeStatement('DELETE FROM review_queued_assessment_receipt WHERE created_at < ?', [(new \DateTimeImmutable('-14 days'))->format('Y-m-d H:i:s')]);
     }
 
     public function ownsScreenshot(string $findingId, string $evidenceId): bool
@@ -639,21 +689,54 @@ final class ReviewQueueService
 
     public function fingerprint(string $id): string
     {
+        return $this->fingerprints([$id])[$id];
+    }
+
+    /** Preserve the row shape and ordering used by previously issued tokens and skip counters. */
+    private function fingerprints(array $ids): array
+    {
         $connection = $this->entityManager->getConnection();
-        $finding = $connection->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]);
-        $observations = $connection->fetchAllAssociative('SELECT * FROM retest_run WHERE finding_id = ? ORDER BY rowid ASC', [$id]);
-        $decision = $connection->fetchAssociative('SELECT * FROM finding_assessment WHERE finding_id = ? ORDER BY assessed_at DESC, id DESC LIMIT 1', [$id]);
-        $ack = $this->notices->available() ? $connection->fetchAssociative('SELECT * FROM finding_review_acknowledgement WHERE finding_id = ? ORDER BY reviewed_at DESC, id DESC LIMIT 1', [$id]) : false;
-        $reset = AssessmentHistoryProjection::available($connection) ? $connection->fetchAssociative('SELECT * FROM finding_assessment_reset WHERE finding_id = ? ORDER BY reset_at DESC, id DESC LIMIT 1', [$id]) : false;
-
-        $disposition = ReviewDispositionService::available($connection) ? $connection->fetchAssociative('SELECT * FROM finding_review_disposition WHERE finding_id = ?', [$id]) : false;
-        $claims = CribrumClaimService::available($connection) ? $connection->fetchAllAssociative('SELECT * FROM finding_claim WHERE finding_id = ? ORDER BY claim', [$id]) : [];
-        $httpObservations = $connection->fetchAllAssociative("SELECT id, poc_revision, http_status, classification, classified_at, created_at FROM http_observation WHERE finding_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 3", [$id]);
-
-        $reportContext = $connection->fetchOne("SELECT name FROM sqlite_master WHERE name = 'finding_report_context'") === false ? false : $connection->fetchAssociative('SELECT * FROM finding_report_context WHERE finding_id = ?', [$id]);
-        $report = $connection->fetchOne("SELECT name FROM sqlite_master WHERE name = 'finding_report_current'") === false ? false : $connection->fetchAssociative('SELECT * FROM finding_report_current WHERE finding_id = ?', [$id]);
-
-        return hash('sha256', json_encode([$finding, $observations, $decision, $ack, $reset, $disposition, $claims, $httpObservations, $reportContext, $report], JSON_THROW_ON_ERROR));
+        $optional = array_flip($connection->fetchFirstColumn("SELECT name FROM sqlite_master WHERE name IN ('finding_review_acknowledgement', 'finding_assessment_reset', 'finding_assessment_cancellation', 'finding_review_disposition', 'finding_claim', 'finding_report_context', 'finding_report_current')"));
+        $hasNotices = isset($optional['finding_review_acknowledgement']) && $this->notices->available();
+        $hasResets = isset($optional['finding_assessment_reset'], $optional['finding_assessment_cancellation']) && AssessmentHistoryProjection::available($connection);
+        $parts = [
+            ['finding', 'id', 't.*', '', 1, true],
+            ['retest_run', 'finding_id', 't.*', 'rowid ASC', null, true],
+            ['finding_assessment', 'finding_id', 't.*', 'assessed_at DESC, id DESC', 1, true],
+            ['finding_review_acknowledgement', 'finding_id', 't.*', 'reviewed_at DESC, id DESC', 1, $hasNotices],
+            ['finding_assessment_reset', 'finding_id', 't.*', 'reset_at DESC, id DESC', 1, $hasResets],
+            ['finding_review_disposition', 'finding_id', 't.*', '', 1, isset($optional['finding_review_disposition'])],
+            ['finding_claim', 'finding_id', 't.*', 'claim', null, isset($optional['finding_claim'])],
+            ['http_observation', 'finding_id', 'id, poc_revision, http_status, classification, classified_at, created_at', 'created_at DESC, rowid DESC', 3, true],
+            ['finding_report_context', 'finding_id', 't.*', '', 1, isset($optional['finding_report_context'])],
+            ['finding_report_current', 'finding_id', 't.*', '', 1, isset($optional['finding_report_current'])],
+        ];
+        $parameters = [json_encode($ids, JSON_THROW_ON_ERROR)];
+        $rows = array_fill_keys($ids, []);
+        foreach ($parts as [$table, $key, $columns, $order, $limit, $available]) {
+            $grouped = [];
+            if ($available) {
+                $query = "SELECT t.$key AS review_id, $columns FROM $table t WHERE t.$key IN (SELECT value FROM json_each(?))";
+                if ($order !== '' && $limit !== null) {
+                    $query = "SELECT * FROM (SELECT t.$key AS review_id, $columns, ROW_NUMBER() OVER (PARTITION BY t.$key ORDER BY $order) AS review_row FROM $table t WHERE t.$key IN (SELECT value FROM json_each(?))) WHERE review_row <= $limit ORDER BY review_id, review_row";
+                } elseif ($order !== '') {
+                    $query .= " ORDER BY t.$key, $order";
+                }
+                foreach ($connection->iterateAssociative($query, $parameters) as $row) {
+                    $id = $row['review_id'];
+                    unset($row['review_id'], $row['review_row']);
+                    if ($table === 'finding' && (int) ($row['expected_marker_revision'] ?? 0) === 0) {
+                        unset($row['expected_marker_revision']);
+                    }
+                    $grouped[$id][] = $row;
+                }
+            }
+            foreach ($rows as $id => &$row) {
+                $row[] = $limit === 1 ? ($grouped[$id][0] ?? false) : ($grouped[$id] ?? []);
+            }
+            unset($row);
+        }
+        return array_map(static fn (array $row): string => hash('sha256', json_encode($row, JSON_THROW_ON_ERROR)), $rows);
     }
 
     public function exists(string $id): bool

@@ -167,6 +167,7 @@ final class RetestService
             'fixed_review_due_at' => $finding->getFixedReviewDueAt()?->format(DATE_ATOM),
             'fixed_review_observation_id' => $finding->getFixedReviewObservationId(),
             'expected_evidence' => $finding->getExpectedEvidence(),
+            'expected_marker_revision' => $finding->getExpectedMarkerRevision(),
             'active_poc_url' => $finding->getPocUrl(),
             'poc_revision' => $finding->getPocRevision(),
             // The revision detects defer → resume even when the case returns
@@ -188,6 +189,7 @@ final class RetestService
         ?array $expectedFindingContext = null,
         bool $recovery = false,
     ): void {
+        $markerRevision = $expectedFindingContext['expected_marker_revision'] ?? $finding->getExpectedMarkerRevision();
         $connection = $this->entityManager->getConnection();
         $managed = $this->entityManager->contains($finding);
         $ownsTransaction = $managed && !$connection->isTransactionActive();
@@ -201,7 +203,7 @@ final class RetestService
                 $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
             }
             $this->applyLockedResult($run, $finding, $result, $screenshot, $noStatusUpdate,
-                $expectedPocUrl, $expectedPocRevision, $expectedFindingContext, $recovery);
+                $expectedPocUrl, $expectedPocRevision, $markerRevision, $expectedFindingContext, $recovery);
             if ($ownsTransaction) {
                 $connection->commit();
             }
@@ -221,6 +223,7 @@ final class RetestService
         bool $noStatusUpdate,
         string $expectedPocUrl,
         int $expectedPocRevision,
+        int $markerRevision,
         ?array $expectedFindingContext,
         bool $recovery,
     ): void {
@@ -239,12 +242,14 @@ final class RetestService
         $run->setErrorMessage($result->errorMessage === null || WorkerFailure::reference($result->errorMessage) !== null ? $result->errorMessage
             : $normalizer->safeMessage($result->errorMessage, $fallback, $result->httpStatus));
         $stalePoc = $finding->getPocUrl() !== $expectedPocUrl || $finding->getPocRevision() !== $expectedPocRevision;
-        $staleContext = $expectedFindingContext !== null && $this->captureContext($finding) !== $expectedFindingContext;
+        $staleContext = $finding->getExpectedMarkerRevision() !== $markerRevision
+            || ($expectedFindingContext !== null && $this->captureContext($finding) !== $expectedFindingContext);
         $connection = $this->entityManager->getConnection();
         $deferred = !$recovery && ReviewDispositionService::isDeferred($connection, $finding->getId());
         $blocked = !$recovery && !(new FindingWorkPolicy($connection))->checksAllowed($finding);
         // Browser logs and page/response excerpts can contain secrets. Keep
         // proof events and structured capture details without the raw logs.
+        // Server-owned transition/review markers are never taken from the worker.
         $raw = BrowserDiagnostics::details($result->raw) + array_intersect_key($result->raw, ['dialogEvents' => true, 'hookedDialogEvents' => true]);
         unset($raw['inconclusiveTransition'], $raw['reviewResult']);
         $run->setRawResult(array_merge($raw, [
@@ -253,6 +258,7 @@ final class RetestService
             'screenshotRequested' => $screenshot,
             'pocUrl' => $expectedPocUrl,
             'pocRevision' => $expectedPocRevision,
+            'expectedMarkerRevision' => $markerRevision,
             'stalePoc' => $stalePoc,
             'staleFindingContext' => $staleContext || $deferred || $blocked,
             'recovery' => $recovery,

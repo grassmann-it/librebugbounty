@@ -45,6 +45,7 @@
     const resetForm = root.querySelector('[data-review-reset-form]');
     const deferForm = root.querySelector('[data-review-defer-form]');
     const quickDeferForm = root.querySelector('[data-review-quick-defer-form]');
+    const resumeForm = root.querySelector('[data-review-deferred-banner] [data-review-resume-form]');
     const fixed = root.querySelector('[data-review-fixed]');
     const confirm = root.querySelector('[data-review-confirm]');
     const keep = root.querySelector('[data-review-keep]');
@@ -179,10 +180,14 @@
     const claimPanel = root.querySelector('[data-review-claims]');
     const claimList = claimPanel?.querySelector('[data-review-claim-list]');
     const claimCounter = claimPanel?.querySelector('[data-review-claim-count]');
+    const claimRows = Array.from(claimList?.querySelectorAll('[data-review-claim]') ?? []);
+    const selectedClaims = () => claimRows.filter(row => row.querySelector('input:checked'));
+    // Short viewports can show the selection over several scroll positions.
+    const viewedClaims = new Set();
+    let reviewingClaims = false;
     const updateClaimSummary = () => {
-      if (!claimList) return;
-      const boxes = Array.from(claimList.querySelectorAll('input[type="checkbox"]'));
-      if (claimCounter) claimCounter.textContent = `${boxes.filter(box => box.checked).length}/${boxes.length}`;
+      viewedClaims.clear();
+      if (claimCounter) claimCounter.textContent = `${selectedClaims().length}/${claimRows.length}`;
     };
     on(claimPanel, 'change', updateClaimSummary);
     updateClaimSummary();
@@ -193,6 +198,48 @@
       dockSize.observe(dock);
       signal.addEventListener('abort', () => dockSize.disconnect(), { once: true });
     }
+    const legend = claimPanel?.querySelector('legend');
+    const column = claimPanel?.closest('.review-case-column');
+    const visibleClaims = (rows) => {
+      if (getComputedStyle(legend).visibility !== 'visible') return [];
+      const columnBounds = column.getBoundingClientRect();
+      const workspaceBounds = workspace.getBoundingClientRect();
+      const dockTop = dock?.getBoundingClientRect().top ?? window.innerHeight;
+      const visibleTop = Math.max(0, columnBounds.top, workspaceBounds.top);
+      const visibleBottom = Math.min(window.innerHeight, columnBounds.bottom, workspaceBounds.bottom, dockTop);
+      const visibleLeft = Math.max(0, columnBounds.left, workspaceBounds.left);
+      const visibleRight = Math.min(window.innerWidth, columnBounds.right, workspaceBounds.right);
+      return rows.filter(row => {
+        const bounds = row.getBoundingClientRect();
+        // Vertical visibility decides; a row that is only partly cut off horizontally is still readable
+        // and must not trap the keyboard verdict in an endless scroll loop.
+        return bounds.height > 0 && bounds.top >= visibleTop - 1 && bounds.bottom <= visibleBottom + 1
+          && bounds.right > visibleLeft && bounds.left < visibleRight;
+      });
+    };
+    const rememberVisibleClaims = () => {
+      if (reviewingClaims) visibleClaims(selectedClaims()).forEach(row => viewedClaims.add(row));
+    };
+    on(document, 'scroll', rememberVisibleClaims, true);
+    on(window, 'resize', rememberVisibleClaims);
+    const showClaimsBeforeVerdict = () => {
+      if (!claimPanel) return true;
+      const rows = selectedClaims();
+      const targets = rows.length ? rows : [claimRows[0] ?? legend];
+      const visible = visibleClaims(targets);
+      const missing = targets.filter(row => !visible.includes(row) && !viewedClaims.has(row));
+      if (missing.length === 0) return true;
+      revealControls();
+      if (reviewingClaims) missing[0].scrollIntoView({ block: 'center', inline: 'nearest' });
+      else claimPanel.scrollIntoView({ block: 'start', inline: 'nearest' });
+      reviewingClaims = true;
+      visible.forEach(row => { if (rows.includes(row)) viewedClaims.add(row); });
+      legend.focus({ preventScroll: true });
+      return false;
+    };
+    [fixed, confirm].forEach((button) => on(button, 'click', (event) => {
+      if (event.detail === 0 && !showClaimsBeforeVerdict()) event.preventDefault();
+    }));
     const network = root.querySelector('[data-review-network]');
     const networkMessage = root.querySelector('[data-review-network-message]');
     const recover = root.querySelector('[data-review-recover]');
@@ -287,7 +334,7 @@
       if (!nextShell || !nextRoot) throw new Error('Invalid review response');
       lifecycle.abort();
       root.querySelector('[data-review-shell]').replaceWith(nextShell);
-      ['reviewTrail', 'reviewDecisionDelay', 'reviewPreloadCount', 'total', 'remaining', 'currentId', 'reviewSkipRank', 'reviewCursorRank'].forEach((key) => { root.dataset[key] = nextRoot.dataset[key] || ''; });
+      ['reviewTrail', 'reviewDecisionDelay', 'reviewPreloadCount', 'total', 'remaining', 'currentId', 'reviewHost', 'reviewSkipRank', 'reviewCursorRank'].forEach((key) => { root.dataset[key] = nextRoot.dataset[key] || ''; });
       window.LibreBugBountyShortcuts?.update(page);
       document.title = page.title;
       if (url) window.history.pushState(null, '', url);
@@ -343,7 +390,7 @@
           throw new Error('Review request failed');
         }
         if (!response.redirected || destination.pathname !== '/review') throw new Error('Missing confirmation');
-        if (actionForm === resetForm) install(page, destination.href);
+        if (actionForm === resetForm || actionForm === resumeForm) install(page, destination.href);
         else await advance(page, destination.href, direction);
       } catch (_) {
         network.hidden = false; network.setAttribute('role', 'alert');
@@ -356,7 +403,7 @@
     const delaySeconds = [3, 5].includes(Number(root.dataset.reviewDecisionDelay)) ? Number(root.dataset.reviewDecisionDelay) : 0;
     const delayStatus = root.querySelector('[data-review-delay-status]');
     const delayProgress = root.querySelector('[data-review-delay-progress]');
-    const judgments = Array.from(root.querySelectorAll('button[name="assessment"]:not([value="keep"])'));
+    const judgments = Array.from(root.querySelectorAll('button[name="assessment"]:not([value="keep"]), [data-review-quick-defer]'));
     const originalDisabled = new Map(judgments.map((button) => [button, button.disabled]));
     let delayLocked = false;
     let delayTimer = null;
@@ -406,14 +453,14 @@
     };
 
     // Keep the submitter enabled: its name/value belongs in the native POST.
-    const actionForms = [form, skipForm, backForm, resetForm, deferForm, quickDeferForm].filter(Boolean);
+    const actionForms = [form, skipForm, backForm, resetForm, deferForm, quickDeferForm, resumeForm].filter(Boolean);
     actionForms.forEach((actionForm) => {
       on(actionForm, 'submit', (event) => {
-        if (submitting || root.dataset.reviewArriving === 'true' || !event.submitter || event.submitter.disabled || (actionForm === form && event.submitter.value !== 'keep' && delayLocked)) {
+        if (submitting || root.dataset.reviewArriving === 'true' || !event.submitter || event.submitter.disabled || (delayLocked && originalDisabled.has(event.submitter))) {
           event.preventDefault();
           return;
         }
-        if (actionForm === form && ['confirmed', 'fixed', 'keep'].includes(event.submitter.value)) {
+        if (actionForm === form && event.submitter.value !== 'discarded') {
           const reason = form.elements.namedItem('discard_reason');
           if (reason) reason.value = '';
         }
@@ -431,7 +478,7 @@
       });
     });
     on(root, 'click', (event) => {
-      if ((submitting || root.dataset.reviewArriving === 'true') && event.target instanceof Element && event.target.closest('a, button, summary') && !event.target.closest('[data-review-recover], [data-review-density-toggle], [data-review-chrome-toggle], [data-review-open-details], [data-review-menu] > summary, [data-review-inspector] > summary')) event.preventDefault();
+      if ((submitting || root.dataset.reviewArriving === 'true') && event.target instanceof Element && event.target.closest('a, button, summary') && !event.target.closest('[data-review-recover], [data-review-save-queue], [data-review-density-toggle], [data-review-chrome-toggle], [data-review-open-details], [data-review-menu] > summary, [data-review-inspector] > summary')) event.preventDefault();
     });
     on(window, 'pageshow', (event) => {
       if (!event.persisted) return;
@@ -580,8 +627,9 @@
       }
       event.preventDefault();
       if (event.repeat || submitting || root.dataset.reviewArriving === 'true') return;
-      if (action === 'confirmed') confirmFinding();
-      else if (action === 'fixed') markFixed();
+      if (action === 'confirmed' || action === 'fixed') {
+        if (!delayLocked && showClaimsBeforeVerdict()) (action === 'confirmed' ? confirmFinding : markFixed)();
+      }
       else if (action === 'back') submitAction(backForm, back);
       else if (action === 'skip') submitAction(skipForm, skip);
       else if (action === 'quick_defer') submitAction(quickDeferForm, quickDefer);

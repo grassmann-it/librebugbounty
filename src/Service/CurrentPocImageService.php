@@ -12,7 +12,7 @@ final class CurrentPocImageService
     /** @return array<string, array<string, mixed>> Missing image problems, keyed by finding ID. */
     public function missing(): array
     {
-        $findings = $this->connection->fetchAllAssociative('SELECT id, url, poc_url, poc_revision, created_at FROM finding');
+        $findings = $this->connection->fetchAllAssociative('SELECT id, url, poc_url, poc_revision, expected_marker_revision, created_at FROM finding');
         $evidence = $jobs = $runs = [];
         foreach ($this->connection->fetchAllAssociative("SELECT id, finding_id, file_path, created_at FROM evidence WHERE kind = 'screenshot' ORDER BY created_at DESC, rowid DESC") as $row) $evidence[$row['finding_id']][] = $row;
         foreach ($this->connection->fetchAllAssociative('SELECT finding_id, url, screenshot_path, capture_metadata, requested_at FROM screenshot_job') as $row) $jobs[$row['finding_id']][] = $row;

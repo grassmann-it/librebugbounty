@@ -55,6 +55,12 @@ final class SettingsForm
                 'label' => 'Fälle vorladen', 'help' => 'Lädt die nächsten Fälle und vorhandenen Screenshots vor und füllt nach jeder Bewertung nach. 0 schaltet das Vorladen aus; maximal 50. Es werden keine neuen Aufnahmen gestartet.',
                 'value' => $this->settings->getReviewPreloadCount(), 'range' => SettingsService::REVIEW_PRELOAD_COUNT,
             ],
+            'review_offline_defer_days' => [
+                'section' => 'review', 'key' => 'review.offline_defer_days', 'id' => 'settings-review-offline-defer-days',
+                'label' => 'Wiedervorlage bei Offline/Wartung', 'help' => 'Tage bis zur Wiedervorlage um 09:00 Uhr (Berlin).',
+                'value' => $this->settings->getReviewOfflineDeferDays(), 'range' => SettingsService::REVIEW_OFFLINE_DEFER_DAYS,
+                'default' => SettingsService::DEFAULTS['review.offline_defer_days'], 'unit' => 'Tage',
+            ],
             'recheck_interval_days' => [
                 'section' => 'review', 'key' => 'recheck.interval_days', 'id' => 'settings-recheck-interval',
                 'label' => 'Recheck-Intervall', 'help' => 'Tage nach einem abgeschlossenen Check. Verkürzen zieht bereits geplante Checks vor; Fehler-Backoffs bleiben unverändert.',

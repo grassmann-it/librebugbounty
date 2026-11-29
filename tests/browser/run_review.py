@@ -19,7 +19,7 @@ project = Path(__file__).resolve().parents[2]
 run_id = uuid.uuid4().hex
 root = Path(tempfile.gettempdir()) / f"librebugbounty-studio-review-{run_id}"
 review_mode = os.environ.get("STUDIO_REVIEW_ONLY")
-suite_name = {"recovery": "review-recovery", "claims": "review-claim-selection", "queue": "review-queue", "preloads": "review-preloads"}.get(review_mode, "review-focus")
+suite_name = {"recovery": "review-recovery", "claims": "review-claim-selection", "queue": "review-queue", "preloads": "review-preloads", "outbox": "review-outbox"}.get(review_mode, "review-focus")
 output = project / "var" / f"{suite_name}-acceptance-{run_id}"
 output.mkdir(parents=True)
 env = os.environ.copy()
@@ -58,6 +58,11 @@ try:
             subprocess.run(["node", "tests/browser/studio-review-preload-settings.cjs"], cwd=project,
                            env=env, check=True, timeout=300)
             print(f"Review configurable preload artifacts: {output}", flush=True)
+            sys.exit(0)
+        if review_mode == "outbox":
+            subprocess.run(["node", "tests/browser/studio-review-outbox.cjs"], cwd=project,
+                           env=env, check=True, timeout=300)
+            print(f"Review outbox artifacts: {output}", flush=True)
             sys.exit(0)
         if review_mode == "queue":
             subprocess.run(["node", "tests/browser/studio-review-queue.cjs"], cwd=project,
@@ -108,7 +113,7 @@ try:
                 const url = new URL(route.request().url());
                 // This walk checks the normal assessment redirect. Queued
                 // navigation and persistence have an isolated suite of their own.
-                return url.origin === base && url.pathname !== '/review/preview'
+                return url.origin === base && url.pathname !== '/js/studio-review-queue.js'
                   ? route.continue() : route.abort();
               });
               await context.addCookies([{ name: "lbb_locale", value: "en", url: base }]);

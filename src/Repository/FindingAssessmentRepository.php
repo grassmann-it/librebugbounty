@@ -45,20 +45,21 @@ class FindingAssessmentRepository extends ServiceEntityRepository
     }
 
     /** @return list<FindingAssessment> */
-    public function findRecentByFinding(Finding $finding, int $limit = 20): array
+    public function findRecentByFinding(Finding $finding, ?int $limit = 20, bool $refresh = false): array
     {
         if (!$this->schemaAvailable()) {
             return $this->findBy(['finding' => $finding], ['assessedAt' => 'DESC', 'id' => 'DESC'], $limit);
         }
-        return $this->createQueryBuilder('a')
+        $query = $this->createQueryBuilder('a')
             ->andWhere('a.finding = :finding')
             ->setParameter('finding', $finding)
             ->orderBy('a.assessedAt', 'DESC')
             // UUIDv7 preserves creation order when SQLite stores equal seconds.
             ->addOrderBy('a.id', 'DESC')
             ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
+            ->getQuery();
+        if ($refresh) $query->setHint(Query::HINT_REFRESH, true);
+        return $query->getResult();
     }
 
     private function schemaAvailable(): bool

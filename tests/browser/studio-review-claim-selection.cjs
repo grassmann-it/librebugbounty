@@ -1,22 +1,18 @@
-/* Isolated mixed finding only:
- *   ddev exec env STUDIO_BROWSER_ROOT=/tmp/librebugbounty-studio-review-claim-selection-RUN STUDIO_CLAIM_SELECTION_FIXTURE=1 php tests/Support/studio_review_browser_router.php init
- *   ddev exec env STUDIO_BROWSER_ROOT=/tmp/librebugbounty-studio-review-claim-selection-RUN STUDIO_CLAIM_SELECTION_FIXTURE=1 php -S 0.0.0.0:8098 -t public tests/Support/studio_review_browser_router.php
- *   docker exec -e STUDIO_BROWSER_BASE=http://web:8098 -e STUDIO_BROWSER_OUTPUT=/tmp/librebugbounty-review-claim-selection ddev-librebugbounty-playwright node /var/www/html/tests/browser/studio-review-claim-selection.cjs
- */
+/* Run with STUDIO_REVIEW_ONLY=claims python3 tests/browser/run_review.py. */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium, request } = require('../../playwright-worker/node_modules/playwright');
 
-const base = process.env.STUDIO_BROWSER_BASE || 'http://web:8098';
+const base = process.env.STUDIO_BROWSER_BASE;
 const origin = new URL(base).origin;
 const output = process.env.STUDIO_BROWSER_OUTPUT || '/tmp/librebugbounty-review-claim-selection';
 assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
 
 (async () => {
   await fs.mkdir(output, { recursive: true });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   const contexts = [], outside = [], errors = [];
   const api = await request.newContext();
   const snapshot = async () => {
@@ -34,7 +30,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     ctx.on('page', page => page.on('pageerror', error => errors.push(error.message)));
     await ctx.route('**/*', route => {
       // Queued assessments have dedicated coverage; verify normal form replay here.
-      if (new URL(route.request().url()).pathname === '/review/preview') return route.abort();
+      if (new URL(route.request().url()).pathname === '/js/studio-review-queue.js') return route.abort();
       if (new URL(route.request().url()).origin === origin) return route.continue();
       outside.push(route.request().url()); return route.abort();
     });
@@ -70,9 +66,28 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     assert.ok(bounds.helper.bottom <= bounds.panel.bottom - 1, `Helper stays inside selection panel: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.confirm.top >= bounds.dock.top - 2 && bounds.confirm.bottom <= bounds.dock.bottom + 2, `Verdict stays inside action dock: ${JSON.stringify(bounds)}`);
   };
+  const assertInitialClaims = async (page) => {
+    const bounds = await page.locator('[data-review-claims]').evaluate(panel => {
+      const legend = panel.querySelector('legend').getBoundingClientRect();
+      const choice = [...panel.querySelectorAll('.review-claim-badge')].at(-1).getBoundingClientRect();
+      const column = panel.closest('.review-case-column');
+      const clip = column.getBoundingClientRect();
+      const dock = document.querySelector('[data-review-dock]').getBoundingClientRect();
+      return { top: legend.top, bottom: choice.bottom, clipTop: clip.top, clipBottom: Math.min(clip.bottom, dock.top, innerHeight), scroll: column.scrollTop, dockHeight: dock.height };
+    });
+    assert.equal(bounds.scroll, 0);
+    assert.ok(bounds.top >= bounds.clipTop && bounds.bottom <= bounds.clipBottom, `First viewport ${JSON.stringify(bounds)}`);
+    assert.ok(bounds.dockHeight <= 155, `Offline action fits the existing keypad rows ${JSON.stringify(bounds)}`);
+  };
   let failure;
   try {
     const baseline = await snapshot();
+    for (const [width, height] of [[1440, 900], [1280, 800], [915, 900]]) {
+      const firstView = await (await context({ width, height })).newPage();
+      await openCase(firstView, baseline);
+      await assertInitialClaims(firstView);
+      await firstView.screenshot({ path: path.join(output, `claims-initial-${width}x${height}.png`) });
+    }
     const ctx = await context({ width: 1920, height: 1080 });
     const page = await ctx.newPage();
     await openCase(page, baseline);
@@ -202,9 +217,37 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     const number = await keyboardChoice.getAttribute('aria-keyshortcuts');
     assert.match(number, /^[1-9]$/, 'An eligible finding has a number key');
     assert.equal(await keyboardChoice.isChecked(), true);
-    await keyboardPage.locator('[data-review-focus]').focus();
+    await assertInitialClaims(keyboardPage);
+    await keyboardPage.locator('#review-main').focus({ preventScroll: true });
     await keyboardPage.keyboard.press(number);
     assert.equal(await keyboardChoice.isChecked(), false, 'Number key deselects the matching finding');
+    await keyboardPage.setViewportSize({ width: 1280, height: 500 });
+    const beforeHiddenVerdict = (await snapshot()).snapshot;
+    await keyboardPage.locator('[data-review-inspector]').evaluate(inspector => {
+      inspector.open = true;
+      const column = inspector.closest('.review-case-column');
+      column.scrollTop = column.scrollHeight;
+    });
+    await keyboardPage.locator('#review-main').focus({ preventScroll: true });
+    await keyboardPage.keyboard.press('ArrowRight');
+    assert.equal(await keyboardPage.locator('[data-review-claims] legend').evaluate(legend => document.activeElement === legend), true);
+    assert.deepEqual((await snapshot()).snapshot, beforeHiddenVerdict, 'First verdict shortcut reveals clipped claims without saving');
+    const lastSelected = keyboardPage.locator('[data-review-claim]:has(input:checked)').last();
+    assert.equal(await lastSelected.evaluate(row => {
+      const bottom = Math.min(innerHeight, row.closest('.review-case-column').getBoundingClientRect().bottom,
+        document.querySelector('[data-review-dock]').getBoundingClientRect().top);
+      return row.getBoundingClientRect().bottom > bottom;
+    }), true, 'A checked finding is still clipped after the first shortcut');
+    let keyboardPosts = 0;
+    keyboardPage.on('request', request => { if (request.method() === 'POST') keyboardPosts++; });
+    await keyboardPage.keyboard.press('ArrowRight');
+    assert.equal(await keyboardPage.locator('body').getAttribute('data-current-id'), baseline.fixtures.claimSelectionKeyboard.id);
+    assert.equal(keyboardPosts, 0, 'A second shortcut cannot save with previously unseen selected findings');
+    for (const row of await keyboardPage.locator('[data-review-claim]:has(input:checked)').all()) {
+      await row.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await keyboardPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    await keyboardPage.locator('#review-main').focus({ preventScroll: true });
     await keyboardPage.keyboard.press('ArrowRight');
     await keyboardPage.waitForFunction(id => document.body.dataset.currentId !== id, baseline.fixtures.claimSelectionKeyboard.id);
     const keyboardSaved = (await snapshot()).snapshot;

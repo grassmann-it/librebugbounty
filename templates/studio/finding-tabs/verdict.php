@@ -35,7 +35,7 @@ use App\Value\FindingReadLabels;
           <label for="studio-observation-basis"><?= $escape($t('Beurteilte Beobachtung')) ?></label>
           <select name="observation_id" id="studio-observation-basis">
             <option value=""><?= $escape($t('Unbekannt / keine konkrete Beobachtung')) ?></option>
-            <?php foreach ($view->runs as $run): ?><option value="<?= $escape($run->getId()) ?>"><?= $escape($formatTime($run->getFinishedAt() ?? $run->getStartedAt()).' · '.$t(FindingReadLabels::observation($run->getResult())).' · '.substr($run->getId(), 0, 8)) ?></option><?php endforeach; ?>
+            <?php foreach ($view->currentRuns as $run): ?><option value="<?= $escape($run->getId()) ?>"><?= $escape($formatTime($run->getFinishedAt() ?? $run->getStartedAt()).' · '.$t(FindingReadLabels::observation($run->getResult())).' · '.substr($run->getId(), 0, 8)) ?></option><?php endforeach; ?>
           </select>
           <label for="studio-evidence-basis"><?= $escape($t('Beurteilter Beleg')) ?></label>
           <select name="evidence_id" id="studio-evidence-basis">

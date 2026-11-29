@@ -8,7 +8,9 @@
     const value = root.dataset.reviewPreloadCount;
     return /^\d+$/.test(value || '') ? Math.min(50, Number(value)) : 5;
   };
-  const maxPending = 10;
+  const maxBackoff = 60000;
+  const outboxPrefix = 'lbb.review.outbox.';
+  const storageError = t('Die Ausgangswarteschlange konnte im Browser nicht gespeichert werden.');
   const lifetime = 60000;
   const operationId = () => {
     if (crypto.randomUUID) return crypto.randomUUID();
@@ -17,25 +19,53 @@
     const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   };
-  const jobs = [];
-  const failures = [];
-  let state, cards = [], fetching, pumping, timer, expiryTimer, stoppedAt, advancingCard, dirty = false, blocked = false, native = false, suspended = false;
-  let restoredTrail, status, statusText, recovery, dismiss;
-  let skipPrompt;
+  let jobs = [], failures = [];
+  let state, cards = [], terminal, fetching, pumping, timer, expiryTimer, stoppedAt, advancingCard, departed, dirty = false, native = false, suspended = false;
+  let status, statusText, recovery, dismiss, failureList, nextButton, retryTimer, notice = '', skipPrompt;
   const allowed = () => !suspended && !document.hidden && !navigator.connection?.saveData && !['slow-2g', '2g'].includes(navigator.connection?.effectiveType);
   const generationOf = form => {
     try { return JSON.parse(atob(form?.querySelector('[name="queued_card"]')?.value || '')).generation ?? null; }
     catch (_) { return null; }
   };
-  const storageKey = () => `lbb.review.queue.${state?.trail || ''}`;
-  const persist = () => {
+  const jobKey = job => outboxPrefix + job.operationId;
+  const saveJob = job => localStorage.setItem(jobKey(job), JSON.stringify(job));
+  const readOutbox = () => {
     try {
-      if (!jobs.length && !failures.length) sessionStorage.removeItem(storageKey());
-      else sessionStorage.setItem(storageKey(), JSON.stringify({
-        pending: jobs.map(job => ({ id: job.id, operationId: job.operationId })),
-        failures: failures.slice(-maxPending)
-      }));
-    } catch (_) {}
+      const entries = Object.keys(localStorage).filter(key => key.startsWith(outboxPrefix)).flatMap(key => {
+        try {
+          const job = JSON.parse(localStorage.getItem(key));
+          if (job && key === jobKey(job) && Array.isArray(job.fields) && /^[a-f0-9-]{36}$/.test(job.id)
+              && ['assessment', 'skip', 'defer'].includes(job.action)) return [job];
+        } catch (_) { /* Other records remain available. */ }
+        return [];
+      }).sort((a, b) => a.createdAt - b.createdAt);
+      // Resume intents parked by older clients after their retry limit.
+      jobs = [];
+      failures = [];
+      for (const job of entries) {
+        const pending = !job.failed || (job.retryable && job.fields.length > 0);
+        (pending ? jobs : failures).push(job);
+      }
+    } catch (_) { notice = storageError; }
+  };
+  const updateOutbox = operation => {
+    try { operation(); }
+    catch (_) { notice = storageError; renderStatus(); return false; }
+    readOutbox(); renderStatus(); return true;
+  };
+  const restoreLegacyJournal = trail => {
+    const key = 'lbb.review.queue.' + trail;
+    try {
+      const journal = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (!journal) return;
+      for (const entry of [...(journal.pending || []), ...(journal.failures || [])]) {
+        if (!/^[a-f0-9-]{36}$/.test(entry.id) || !/^[a-f0-9-]{36}$/.test(entry.operationId)) continue;
+        if (localStorage.getItem(jobKey(entry)) === null) {
+          saveJob({ ...entry, fields: [], action: 'assessment', failed: true, createdAt: Date.now() });
+        }
+      }
+      sessionStorage.removeItem(key);
+    } catch (_) { /* Leave the original journal available. */ }
   };
   const recoveryUrl = () => {
     const url = new URL('/review', location.href);
@@ -53,28 +83,41 @@
       recovery.textContent = t('Offene Fälle prüfen');
       dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.textContent = '×';
       dismiss.setAttribute('aria-label', t('Meldung schließen'));
-      dismiss.addEventListener('click', () => { failures.length = 0; persist(); renderStatus(); });
-      recovery.addEventListener('click', async (event) => {
-        if (!jobs.length || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault(); await drain(); window.location.assign(recoveryUrl());
-      });
-      status.append(statusText, recovery, dismiss);
+      dismiss.addEventListener('click', () => updateOutbox(() => {
+        failures.forEach(job => localStorage.removeItem(jobKey(job)));
+      }));
+      nextButton = document.createElement('button'); nextButton.type = 'button'; nextButton.dataset.reviewQueueNext = '';
+      nextButton.textContent = t('Nächsten Fall laden');
+      nextButton.addEventListener('click', () => { stoppedAt = null; void prefetch(true); });
+      failureList = document.createElement('ul'); failureList.dataset.reviewSaveQueueFailures = '';
+      status.append(statusText, recovery, dismiss, nextButton, failureList);
       state.root.append(status);
     }
     state.root.dataset.reviewPending = String(jobs.length);
     state.root.dataset.reviewQueueReady = String(cards.length);
     clearTimeout(expiryTimer);
-    if (cards.length) expiryTimer = setTimeout(() => {
+    const soonest = cards[0] || terminal;
+    if (soonest) expiryTimer = setTimeout(() => {
       if (expireCards()) { renderStatus(); schedule(true); }
-    }, Math.max(1, cards[0].at + lifetime - Date.now() + 1));
-    status.hidden = jobs.length === 0 && failures.length === 0;
-    status.dataset.failed = String(failures.length > 0);
-    recovery.hidden = dismiss.hidden = failures.length === 0;
+    }, Math.max(1, soonest.at + lifetime - Date.now() + 1));
+    const waitingForCard = Boolean(departed && stoppedAt?.reason === 'error');
+    status.hidden = !jobs.length && !failures.length && !notice && !waitingForCard;
+    status.dataset.failed = String(failures.length > 0 || Boolean(notice));
+    recovery.hidden = failures.length === 0;
+    dismiss.hidden = failures.length === 0;
+    nextButton.hidden = !waitingForCard;
     recovery.href = recoveryUrl();
-    statusText.textContent = failures.length
-      ? t('{count} Review-Aktionen nicht bestätigt. Offene Fälle bitte erneut prüfen.', { count: failures.length })
-        + (jobs.length ? ' ' + t('{count} Review-Aktionen werden gespeichert …', { count: jobs.length }) : '')
-      : t('{count} Review-Aktionen werden gespeichert …', { count: jobs.length });
+    const counts = t('{pending} ausstehend / {failed} fehlgeschlagen', { pending: jobs.length, failed: failures.length });
+    statusText.textContent = notice ? `${counts} · ${notice}` : counts;
+    failureList.replaceChildren(...failures.map(job => {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '/findings/' + encodeURIComponent(job.id);
+      link.textContent = job.host || job.id;
+      item.append(link, ' · ', job.message || t('Die Speicherung konnte nicht bestätigt werden.'));
+      return item;
+    }));
+    failureList.hidden = failures.length === 0;
     if (skipPrompt && state.id !== skipPrompt) {
       const template = state.root.querySelector('[data-review-queued-prompt-template]');
       if (template) {
@@ -86,12 +129,6 @@
       skipPrompt = null;
     }
   };
-  const fail = (job, uncertain, message) => {
-    const existing = failures.find(failure => failure.operationId === job.operationId && failure.id === job.id);
-    if (existing) { existing.uncertain ||= uncertain; existing.message ||= message; return; }
-    failures.push({ id: job.id, operationId: job.operationId, uncertain, message });
-    if (failures.length > maxPending) failures.shift();
-  };
   const parse = (html, id) => {
     const page = new DOMParser().parseFromString(html, 'text/html');
     const body = page.querySelector('[data-studio-review]');
@@ -99,13 +136,13 @@
     return page;
   };
   const discardCards = () => {
-    cards = []; stoppedAt = null;
+    cards = []; terminal = null; stoppedAt = null;
     clearTimeout(expiryTimer);
     if (state) state.context = {};
     fetching?.abort(); fetching = null;
   };
   const expireCards = () => {
-    if (!cards.some(card => Date.now() - card.at >= lifetime)) return false;
+    if (!cards.some(card => Date.now() - card.at >= lifetime) && !(terminal && Date.now() - terminal.at >= lifetime)) return false;
     // Dropping only expired entries would skip their cases and leave a newer
     // suffix from later batches. Rebuild the contiguous buffer from this case.
     discardCards();
@@ -115,13 +152,16 @@
   const schedule = (immediate = false) => {
     clearTimeout(timer);
     if (expireCards()) renderStatus();
-    if (!state?.generation || !state.limit || native || blocked || state.root.dataset.reviewSubmitting === 'true' || !allowed()
+    if (!state?.generation || !state.limit || native || state.root.dataset.reviewSubmitting === 'true' || !allowed()
         || fetching || advancingCard || jobs.some(job => job.action === 'skip') || cards.length >= state.limit || stoppedAt?.cursor === tail()?.id) return;
     timer = setTimeout(() => { void prefetch(); }, immediate === true ? 0 : 200);
   };
-  const prefetch = async () => {
-    if (!state?.generation || !state.limit || native || blocked || state.root.dataset.reviewSubmitting === 'true' || !allowed()
-        || fetching || advancingCard || jobs.some(job => job.action === 'skip') || cards.length >= state.limit || !state.id || stoppedAt?.cursor === tail()?.id) return;
+  const prefetch = async (required = false) => {
+    if (!state) return;
+    const limit = required ? Math.max(1, state.limit) : state.limit;
+    if (!state?.generation || !limit || native || fetching || advancingCard || !state.id || navigator.onLine === false
+        || (!required && (state.root.dataset.reviewSubmitting === 'true' || !allowed() || jobs.some(job => job.action === 'skip') || stoppedAt?.cursor === tail()?.id))
+        || cards.length >= limit) return;
     const context = state.context;
     const { id: after, skipRank: afterRank } = tail();
     const url = new URL('/review/preview', location.href);
@@ -130,7 +170,7 @@
     url.searchParams.set('after_rank', afterRank);
     // Make the first cards usable promptly, then fill a larger configured buffer
     // without one large render request or parallel speculative requests.
-    const count = Math.min(batchSize, state.limit - cards.length);
+    const count = Math.min(batchSize, limit - cards.length);
     url.searchParams.set('limit', String(count));
     const request = new AbortController();
     fetching = request;
@@ -142,7 +182,7 @@
       const batch = await response.json();
       // A normal forward transition preserves context and the tail cursor. Do
       // not throw away an in-flight refill merely because its first card moved.
-      if (request.signal.aborted || state?.context !== context || native || blocked || tail()?.id !== after || tail()?.skipRank !== afterRank) return;
+      if (request.signal.aborted || state?.context !== context || native || tail()?.id !== after || tail()?.skipRank !== afterRank) return;
       if (!Array.isArray(batch.cards) || batch.cards.length > count) throw new Error('Invalid review preview batch');
       const staged = [];
       let cursor = after;
@@ -164,47 +204,119 @@
         cursor = card.id;
         cursorRank = skipRank;
       }
+      let end;
+      if (batch.end) {
+        const destination = new URL(batch.end.url, location.href);
+        if (destination.origin !== location.origin || destination.pathname !== '/review' || destination.username || destination.password
+            || destination.searchParams.get('trail') !== state.trail || destination.searchParams.get('after') !== cursor
+            || destination.searchParams.get('after_rank') !== cursorRank) throw new Error('Invalid review end');
+        end = { id: '', after: cursor, skipRank: cursorRank, page: parse(batch.end.html, ''), url: destination.href, at: Date.now() };
+      }
       // A malformed middle entry must not leave a gap and silently bypass its
       // case. Commit only a complete, contiguous batch.
       cards.push(...staged);
-      progressed = staged.length > 0;
-      stoppedAt = batch.exhausted === true || !progressed ? { cursor: tail()?.id, reason: 'end' } : null;
+      terminal = end;
+      progressed = staged.length > 0 || Boolean(end);
+      stoppedAt = end ? { cursor, reason: 'end' } : progressed ? null : { cursor, reason: 'error' };
     } catch (_) {
       // Retry only after another real interaction/network visibility update,
       // never spin on a failed, malformed or empty speculative response.
-      if (fetching === request && state?.context === context && !native && !blocked) stoppedAt = { cursor: tail()?.id, reason: 'error' };
+      if (fetching === request && state?.context === context && !native) stoppedAt = { cursor: tail()?.id, reason: 'error' };
     } finally {
       clearTimeout(deadline);
       if (fetching === request) fetching = null;
+      if (departed && progressed) moveNext();
       renderStatus();
       if (progressed || state?.context !== context || tail()?.id !== after || tail()?.skipRank !== afterRank) schedule(true);
     }
   };
+  const sendJob = async job => {
+    const request = new AbortController();
+    const deadline = setTimeout(() => request.abort(), 25000);
+    let problem = { retryable: true };
+    try {
+      const response = await fetch(`/review/${job.id}/queued-${job.action}`, {
+        method: 'POST', body: new URLSearchParams(job.fields), credentials: 'same-origin',
+        signal: request.signal, headers: { Accept: 'application/json' }
+      });
+      const receipt = await response.json();
+      if (receipt.id !== job.id || receipt.operationId !== job.operationId || typeof receipt.ok !== 'boolean') throw new Error('Invalid review receipt');
+      if (response.ok && receipt.ok) {
+        if (receipt.prompt === true) skipPrompt = job.id;
+        return updateOutbox(() => localStorage.removeItem(jobKey(job)));
+      }
+      const validationFailure = response.status >= 400 && response.status < 500
+        && ![408, 425, 429].includes(response.status) && receipt.ok === false && receipt.retryable !== true;
+      problem = { message: receipt.message, retryable: !validationFailure };
+    } catch (_) {
+      // An interrupted response can follow a commit. Retry the exact payload
+      // against the same transaction receipt.
+    } finally { clearTimeout(deadline); }
+    const attempts = job.attempts + (navigator.onLine === false ? 0 : 1);
+    return updateOutbox(() => {
+      if (localStorage.getItem(jobKey(job)) !== JSON.stringify(job)) return;
+      const backoff = Math.min(maxBackoff, 750 * 2 ** Math.max(0, attempts - 1));
+      saveJob({ ...job, ...problem, attempts, failed: !problem.retryable,
+        retryAt: problem.retryable ? Date.now() + backoff : 0 });
+    });
+  };
   const pump = () => {
     if (pumping) return pumping;
-    pumping = (async () => {
-      while (jobs.length) {
+    clearTimeout(retryTimer);
+    if (navigator.onLine === false || suspended) return;
+    const flush = async () => {
+      readOutbox(); renderStatus();
+      while (!suspended && navigator.onLine !== false) {
         const job = jobs[0];
-        const request = new AbortController();
-        const deadline = setTimeout(() => request.abort(), 90000);
-        try {
-          const response = await fetch(job.url, { method: 'POST', body: job.data, credentials: 'same-origin', signal: request.signal, headers: { Accept: 'application/json' } });
-          const receipt = await response.json();
-          if (receipt.id !== job.id || receipt.operationId !== job.operationId || typeof receipt.ok !== 'boolean') throw new Error('Invalid review receipt');
-          if (!response.ok || !receipt.ok) fail(job, receipt.outcome === 'unknown', receipt.message || '');
-          else if (job.action === 'skip' && receipt.prompt === true) skipPrompt = job.id;
-        } catch (_) {
-          // A response can be lost after commit. Do not retry or relabel it as
-          // unsaved: the authoritative open queue decides what needs review.
-          fail(job, true, '');
-        } finally {
-          clearTimeout(deadline); jobs.shift(); persist(); renderStatus();
+        if (!job) break;
+        if (job.retryAt > Date.now()) {
+          retryTimer = setTimeout(pump, job.retryAt - Date.now());
+          break;
         }
+        if (!await sendJob(job)) break;
       }
-    })().finally(() => { pumping = null; schedule(); });
+    };
+    // Every intent has its own storage key. Web Locks serialize tabs when
+    // available; server receipts also cover simultaneous transport retries.
+    pumping = (navigator.locks ? navigator.locks.request(outboxPrefix, flush) : flush()).finally(() => {
+      pumping = null; schedule();
+    });
     return pumping;
   };
-  const drain = async () => { while (jobs.length || pumping) await (pumping || pump()); };
+  const drain = async () => {
+    await pump();
+    if (jobs.some(job => job.trail === state.trail)) throw new Error('Review actions are pending');
+  };
+  const moveNext = () => {
+    if (!departed || advancingCard) return;
+    const next = cards.shift() || (terminal?.after === state.id && terminal.skipRank === state.skipRank ? terminal : null);
+    if (!next) {
+      if (!fetching && navigator.onLine !== false) void prefetch(true);
+      else if (navigator.onLine === false) stoppedAt = { cursor: state.id, reason: 'error' };
+      renderStatus();
+      return;
+    }
+    const { direction, staleSkipOrder } = departed;
+    departed = null; advancingCard = next;
+    if (next === terminal) terminal = null;
+    if (staleSkipOrder) {
+      // The new skip can invalidate an already-skipped suffix.
+      const firstUncertain = cards.findIndex(card => Number(card.skipRank) > 0);
+      if (firstUncertain !== -1) { cards.splice(firstUncertain); terminal = null; }
+      stoppedAt = null;
+      fetching?.abort(); fetching = null;
+    }
+    const callback = state.callbacks.advance;
+    Promise.resolve().then(() => callback(next.page, next.url, direction)).catch(() => {
+      departed = { direction, staleSkipOrder };
+      stoppedAt = { cursor: state.id, reason: 'error' };
+    }).finally(() => {
+      advancingCard = null;
+      if (!departed) delete state.root.dataset.reviewArriving;
+      renderStatus(); schedule(true);
+      window.LibreReviewPreload?.refill();
+    });
+  };
 
   window.LibreReviewQueue = {
     update(root, callbacks) {
@@ -223,87 +335,67 @@
         if (state.id !== id && stoppedAt?.reason === 'error') stoppedAt = null;
       }
       const context = same ? state.context : {};
-      state = { root, callbacks, trail, kind, images, id, skipRank: root.dataset.reviewCursorRank, generation, limit, context };
+      state = { root, callbacks, trail, kind, images, id, host: root.dataset.reviewHost, skipRank: root.dataset.reviewCursorRank, generation, limit, context };
       native = false;
       if (dirty) {
         const back = root.querySelector('[data-review-back]');
         if (back) back.disabled = false;
       }
-      if (restoredTrail !== trail) {
-        restoredTrail = trail;
-        try {
-          const journal = JSON.parse(sessionStorage.getItem(storageKey()) || '{}');
-          for (const entry of [...(journal.pending || []), ...(journal.failures || [])].slice(-maxPending)) {
-            if (entry && typeof entry.id === 'string') fail(entry, true, '');
-          }
-          persist();
-        } catch (_) {}
-      }
+      restoreLegacyJournal(trail);
+      readOutbox();
       renderStatus(); schedule();
+      if (jobs.length) void pump();
     },
 
     trySubmit(form, submitter) {
-      if (blocked) return true;
-      if (!state?.limit || advancingCard || jobs.length >= maxPending) return false;
       const skip = form.matches('[data-review-skip-form]');
-      if (!skip && (!form.matches('[data-review-form]') || !['confirmed', 'fixed', 'keep'].includes(submitter.value))) return false;
-      const skipToken = form.elements.namedItem('queued_skip_token')?.value;
-      if (skip && !skipToken) return false;
-      const bindingForm = skip ? state.root.querySelector('[data-review-form]') : form;
+      const defer = form.matches('[data-review-defer-form], [data-review-quick-defer-form]');
+      const action = skip ? 'skip' : defer ? 'defer' : 'assessment';
+      if (!state?.generation || (!skip && !defer && !form.matches('[data-review-form]'))) return false;
+      if (departed || advancingCard) return true;
+      readOutbox();
+      if (jobs.some(job => job.id === state.id)) return true;
+      const bindingForm = state.root.querySelector('[data-review-form]');
       const binding = bindingForm?.elements.namedItem('queued_card')?.value;
       const token = bindingForm?.elements.namedItem('queued_token')?.value;
-      if (!binding || !token) return false;
+      const skipToken = form.elements.namedItem('queued_skip_token')?.value;
+      if (!binding || !token || (skip && !skipToken)) return false;
       if (expireCards()) renderStatus();
-      const next = cards[0];
-      if (!next || !state.callbacks?.advance) { schedule(); return false; }
       const data = new FormData(form);
       if (submitter.name) data.append(submitter.name, submitter.value);
       if (skip) {
         data.set('_token', skipToken);
         data.delete('queued_skip_token');
       }
+      const schedule = data.get('schedule');
+      if (defer && !['manual', 'offline'].includes(schedule)) return false;
+      if (defer && schedule === 'offline') {
+        // Keep the same Berlin calendar date across retries and reloads.
+        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts();
+        const day = Object.fromEntries(parts.map(part => [part.type, part.value]));
+        const days = Number(form.elements.namedItem('schedule').dataset.days);
+        const due = new Date(Date.UTC(Number(day.year), Number(day.month) - 1, Number(day.day) + days));
+        data.set('due_date', due.toISOString().slice(0, 10));
+      }
+      const operation = operationId();
       data.set('queued_card', binding);
       data.set('queued_token', token);
-      const operation = operationId();
       data.set('operation_id', operation);
-      const url = new URL(form.action, location.href);
-      const action = skip ? 'skip' : 'assessment';
-      if (url.origin !== location.origin || !url.pathname.endsWith('/' + action)) return false;
-      url.pathname = url.pathname.slice(0, -action.length) + 'queued-' + action;
-      const job = { id: state.id, operationId: operation, data, url: url.href, action };
-      jobs.push(job);
-      cards.shift();
-      if (skip) {
-        // Skip can reinsert the outgoing card among the prepared suffix.
-        // The next card and any unseen cards still come first. Refill the
-        // rest from the updated server order once the writes settle.
-        const firstUncertain = cards.findIndex(card => Number(card.skipRank) > 0);
-        if (firstUncertain !== -1) cards.splice(firstUncertain);
-        stoppedAt = null;
-        fetching?.abort(); fetching = null;
-      }
-      dirty = true; advancingCard = next;
+      data.set('outbox', '1');
+      const direction = skip || defer ? 'skip' : submitter.value;
+      const job = { id: state.id, host: state.host, trail: state.trail, operationId: operation,
+        fields: [...data], action, createdAt: Date.now(), attempts: 0, retryAt: 0 };
+      notice = '';
+      if (!updateOutbox(() => saveJob(job))) { renderStatus(); return true; }
+      dirty = true;
+      departed = { direction, staleSkipOrder: skip };
       state.root.dataset.reviewArriving = 'true';
-      persist(); renderStatus();
-      const callback = state.callbacks.advance;
+      moveNext();
       void pump();
-      Promise.resolve().then(() => callback(next.page, next.url, skip ? 'skip' : submitter.value)).catch(() => {
-        // Saving is independent of a cosmetic/rendering failure. Recovery GET
-        // refreshes the actual state; never submit the old card a second time.
-        fail(job, true, ''); persist(); renderStatus();
-        blocked = true;
-        state.root.dataset.reviewSubmitting = 'true';
-        state.root.querySelectorAll('[data-review-confirm], [data-review-fixed], [data-review-keep], [data-review-skip], [data-review-quick-defer], [data-review-back], [data-review-discard] button[type="submit"], [data-review-form] button[type="submit"], [data-review-defer-form] button[type="submit"]').forEach(button => { button.disabled = true; });
-      }).finally(() => {
-        advancingCard = null; delete state.root.dataset.reviewArriving;
-        schedule(true);
-        window.LibreReviewPreload?.refill();
-      });
       return true;
     },
 
     async prepareNative(form) {
-      if (blocked) throw new Error('Review needs recovery');
       const data = new FormData(form);
       native = true; clearTimeout(timer); discardCards(); renderStatus();
       if (!dirty) return data;
@@ -346,9 +438,15 @@
   });
   const resume = () => {
     if (stoppedAt?.reason === 'error') stoppedAt = null;
+    if (departed) moveNext();
+    if (jobs.length) void pump();
     schedule();
   };
   document.addEventListener('visibilitychange', resume);
+  window.addEventListener('online', resume);
+  window.addEventListener('storage', event => {
+    if (event.key === null || event.key.startsWith(outboxPrefix)) { readOutbox(); renderStatus(); resume(); }
+  });
   navigator.connection?.addEventListener('change', resume);
   window.addEventListener('pagehide', () => {
     suspended = true; clearTimeout(timer); clearTimeout(expiryTimer);
@@ -356,9 +454,9 @@
     // pageshow can refill, and a late rejection cannot pause the new request.
     if (state) state.context = {};
     const request = fetching; fetching = null; request?.abort();
-    persist();
+    clearTimeout(retryTimer);
   });
   window.addEventListener('pageshow', event => {
-    if (event.persisted) { suspended = false; renderStatus(); resume(); }
+    if (event.persisted) { suspended = false; readOutbox(); renderStatus(); resume(); }
   });
 })();

@@ -48,7 +48,7 @@ final class ReviewDispositionService
         return $connection->fetchAssociative('SELECT * FROM finding_review_disposition WHERE finding_id = ?', [$id]) ?: null;
     }
 
-    public function defer(string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, string $contextToken): void
+    public function defer(string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, string $contextToken, ?array $receipt = null, bool $preserveRecheck = false): ?array
     {
         // A null note means "not submitted" (quick defer): keep any stored note. An empty note clears it.
         $keepNote = $note === null;
@@ -56,9 +56,10 @@ final class ReviewDispositionService
         if (!in_array($reason, self::REASONS, true) || mb_strlen($note) > 2000 || ($due !== null && $due <= new \DateTimeImmutable())) {
             throw new \InvalidArgumentException('Bitte einen gültigen Grund, höchstens 2000 Zeichen Notiz und einen zukünftigen Termin wählen.');
         }
-        $this->mutate($id, $contextToken, function (Connection $connection) use ($id, $reason, $note, $due, $keepNote): void {
-            $this->storeDeferral($connection, $id, $reason, $note === '' ? null : $note, $due, new \DateTimeImmutable(), $keepNote);
-        });
+        return $this->mutate($id, $contextToken, function (Connection $connection) use ($id, $reason, $note, $due, $keepNote, $preserveRecheck): ?array {
+            $this->storeDeferral($connection, $id, $reason, $note === '' ? null : $note, $due, new \DateTimeImmutable(), $keepNote, $preserveRecheck);
+            return null;
+        }, $receipt);
     }
 
     /** The inventory batch holds the writer lock and has checked eligibility and CSRF. */
@@ -74,13 +75,15 @@ final class ReviewDispositionService
         );
     }
 
-    private function storeDeferral(Connection $connection, string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, \DateTimeImmutable $now, bool $keepNote = false): void
+    private function storeDeferral(Connection $connection, string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, \DateTimeImmutable $now, bool $keepNote = false, bool $preserveRecheck = false): void
     {
         $connection->executeStatement(
             "INSERT INTO finding_review_disposition (finding_id, revision, state, reason, note, due_at, changed_at, retry_state) VALUES (?, 1, 'deferred', ?, ?, ?, ?, ?) ON CONFLICT(finding_id) DO UPDATE SET revision = revision + 1, state = 'deferred', reason = excluded.reason, note = CASE WHEN CAST(? AS INTEGER) = 1 THEN finding_review_disposition.note ELSE excluded.note END, due_at = excluded.due_at, changed_at = excluded.changed_at, retry_state = excluded.retry_state, retry_token = NULL, retry_started_at = NULL, retry_finished_at = NULL, retry_result = NULL, retry_message = NULL, retry_run_id = NULL, retry_context = NULL",
-            [$id, $reason, $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $due === null ? null : 'pending', (int) $keepNote],
+            [$id, $reason, $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $due === null || $preserveRecheck ? null : 'pending', (int) $keepNote],
         );
-        $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$id]);
+        if (!$preserveRecheck) {
+            $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$id]);
+        }
     }
 
     public function resume(string $id, string $contextToken): void
@@ -93,7 +96,7 @@ final class ReviewDispositionService
     }
 
     /** Count only unique confirmed POST actions; a context gets at most one prompt. */
-    public function recordSkip(string $id, string $contextToken, string $actionId): bool
+    public function recordSkip(string $id, string $contextToken, string $actionId, ?array $receipt = null): bool|array
     {
         if (!preg_match('/^[A-Za-z0-9_:-]{16,100}$/D', $actionId)) throw new \InvalidArgumentException('Ungültige Skip-Aktion.');
         return $this->mutate($id, $contextToken, function (Connection $connection) use ($id, $contextToken, $actionId): bool {
@@ -110,21 +113,37 @@ final class ReviewDispositionService
             // the current bounded counter rather than a lifetime action log.
             $connection->executeStatement('DELETE FROM finding_review_skip WHERE finding_id = ? AND context_fingerprint <> ?', [$id, $fingerprint]);
             return $prompt;
-        });
+        }, $receipt);
     }
 
-    private function mutate(string $id, string $contextToken, callable $action): mixed
+    public function skipPromptedBy(string $id, string $fingerprint, string $operation): bool
+    {
+        $actions = $this->entityManager->getConnection()->fetchOne('SELECT actions FROM finding_review_skip WHERE finding_id = ? AND context_fingerprint = ? AND prompted = 1', [$id, $fingerprint]);
+        return $actions !== false && array_slice(json_decode($actions, true, flags: JSON_THROW_ON_ERROR), -1) === [$operation];
+    }
+
+    private function mutate(string $id, string $contextToken, callable $action, ?array $receipt = null): mixed
     {
         $connection = $this->entityManager->getConnection();
         if (!self::available($connection)) throw new \LogicException('Bitte zuerst die Datenbank für Review-Zurückstellungen aktualisieren.');
+        [$fingerprint, $token] = array_pad(explode(':', $contextToken, 2), 2, '');
+        $validContext = $this->csrf->isTokenValid(new CsrfToken('review_context_'.$id.'_'.$fingerprint, $token));
         $connection->beginTransaction();
         try {
+            if ($receipt !== null && ($saved = $this->queue->matchingReceipt($id, $receipt)) !== null) {
+                $connection->commit();
+                return ['fingerprint' => $saved['fingerprint'], 'replayed' => true, 'prompt' => false];
+            }
             if ($connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$id]) !== 1) throw new \UnexpectedValueException('Der Fall ist nicht mehr vorhanden.');
-            [$fingerprint, $token] = array_pad(explode(':', $contextToken, 2), 2, '');
-            if (!hash_equals($this->queue->fingerprint($id), $fingerprint) || !$this->csrf->isTokenValid(new CsrfToken('review_context_'.$id.'_'.$fingerprint, $token))) {
+            if (!$validContext || !hash_equals($this->queue->fingerprint($id), $fingerprint)) {
                 throw new \UnexpectedValueException('Der Fall hat sich inzwischen geändert. Bitte die aktuellen Daten erneut prüfen.');
             }
             $result = $action($connection);
+            if ($receipt !== null) {
+                $fingerprint = $result === null ? $this->queue->fingerprint($id) : $fingerprint;
+                $this->queue->storeReceipt($id, $receipt, $fingerprint);
+                $result = ['fingerprint' => $fingerprint, 'replayed' => false, 'prompt' => $result === true];
+            }
             $connection->commit();
             return $result;
         } catch (\Throwable $error) {
@@ -208,7 +227,9 @@ final class ReviewDispositionService
         try {
             $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$claim['finding_id']]);
             if (!$this->claimCurrent($claim) || !$this->contextCurrent($claim) || !(new FindingWorkPolicy($connection))->checksAllowed($finding)) {
-                $historical = $this->retests->recordBrowserResult($finding, $result, true, true, $claim['context']['pocUrl'], $claim['context']['pocRevision'], ['staleRecovery' => true], recovery: true);
+                $historical = $this->retests->recordBrowserResult($finding, $result, true, true, $claim['context']['pocUrl'], $claim['context']['pocRevision'], [
+                    'staleRecovery' => true, 'expected_marker_revision' => (int) ($claim['context']['finding']['expected_marker_revision'] ?? 0),
+                ], recovery: true);
                 $outcome = $this->cancelClaim($claim, 'Das verspätete Ergebnis wurde wegen einer zwischenzeitlichen Änderung nicht übernommen.', $result->result, $historical->getId());
                 $connection->commit(); return $outcome;
             }

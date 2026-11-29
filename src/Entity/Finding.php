@@ -60,6 +60,9 @@ class Finding extends AbstractTimestampedEntity
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $expectedEvidence = null;
 
+    #[ORM\Column(type: 'integer', options: ['default' => 0])]
+    private int $expectedMarkerRevision = 0;
+
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $privateNotes = null;
 
@@ -266,6 +269,19 @@ class Finding extends AbstractTimestampedEntity
         $this->expectedEvidence = $expectedEvidence;
 
         return $this;
+    }
+
+    public function getExpectedMarkerRevision(): int
+    {
+        return $this->expectedMarkerRevision;
+    }
+
+    public function changeExpectedEvidence(?string $expectedEvidence): void
+    {
+        if ($this->expectedEvidence !== $expectedEvidence) {
+            $this->setExpectedEvidence($expectedEvidence);
+            ++$this->expectedMarkerRevision;
+        }
     }
 
     public function getPrivateNotes(): ?string

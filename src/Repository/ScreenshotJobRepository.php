@@ -9,6 +9,7 @@ use App\Value\FindingStatus;
 use App\Value\ScreenshotJobStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
+use Doctrine\ORM\Query;
 
 /** @extends ServiceEntityRepository<ScreenshotJob> */
 final class ScreenshotJobRepository extends ServiceEntityRepository
@@ -24,7 +25,7 @@ final class ScreenshotJobRepository extends ServiceEntityRepository
     }
 
     /** @return list<ScreenshotJob> */
-    public function findRecentByFinding(Finding $finding, ?int $limit = 20): array
+    public function findRecentByFinding(Finding $finding, ?int $limit = 20, bool $refresh = false): array
     {
         $query = $this->createQueryBuilder('j')
             ->andWhere('j.finding = :finding')
@@ -35,7 +36,9 @@ final class ScreenshotJobRepository extends ServiceEntityRepository
             $query->setMaxResults($limit);
         }
 
-        return $query->getQuery()->getResult();
+        $result = $query->getQuery();
+        if ($refresh) $result->setHint(Query::HINT_REFRESH, true);
+        return $result->getResult();
     }
 
     /** @param list<string> $ids @return array<string, ScreenshotJob> */

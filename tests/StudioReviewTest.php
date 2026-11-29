@@ -66,7 +66,7 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame(1, $xpath->query('//section[@class="review-evidence"]//*[@data-review-interactive-entry]')->length);
         self::assertSame(1, $xpath->query('//section[@class="review-evidence"]//*[@data-review-viewer-tools]')->length);
         self::assertSame($finding->getDomain()->getHostname(), $xpath->evaluate('string(//aside/header//h2)'));
-        self::assertSame(4, $xpath->query('//aside/dl[@class="lbb-status4"]//dt')->length);
+        self::assertSame(4, $xpath->query('//aside/dl[contains(@class,"lbb-status4--compact")]//dt')->length);
         self::assertSame($finding->getPocUrl(), $xpath->evaluate('string(//aside/section//code[@id="review-url"])'));
         self::assertSame(1, $xpath->query('//aside/following-sibling::section[@data-review-dock]//*[@data-review-confirm]')->length);
     }
@@ -105,8 +105,8 @@ final class StudioReviewTest extends DatabaseTestCase
         $response = $this->request('/review?images=all');
         self::assertSame(200, $response->getStatusCode());
         $xpath = $this->xpath($response->getContent());
-        $intake = '//dl[@class="lbb-status4"]/div[dt="Erfassung"]';
-        self::assertSame($label, $xpath->evaluate('string('.$intake.'//span)'));
+        $intake = '//dl[contains(@class,"lbb-status4--compact")]/div[dt="Erfassung"]';
+        self::assertStringEndsWith(' · '.$label, $xpath->evaluate('string('.$intake.'/dd/@aria-label)'));
         self::assertStringContainsString($cause, $xpath->evaluate('string('.$intake.'//dd)'));
         self::assertSame($anchor, parse_url($xpath->evaluate('string('.$intake.'//a/@href)'), PHP_URL_FRAGMENT));
         self::assertSame(0, $xpath->query('//*[@class="review-alerts" or @class="review-queue-notice"]')->length);
@@ -271,6 +271,7 @@ final class StudioReviewTest extends DatabaseTestCase
         $inconclusive = $this->finding('inconclusive');
         $this->observation($inconclusive, 'inconclusive');
         $this->image($inconclusive);
+        $this->image($inconclusive);
         $error = $this->finding('error');
         $this->observation($error, 'error');
         $missing = (new Evidence())->setFinding($error)->setKind('screenshot')->setFilePath('storage/artifacts/missing.png');
@@ -308,16 +309,23 @@ final class StudioReviewTest extends DatabaseTestCase
         $queue = self::getContainer()->get(ReviewQueueService::class);
         $view = $queue->get([]);
         self::assertSame(['all' => 6, 'inconclusive' => 1, 'error' => 1, 'unchecked' => 4, 'ready' => 4, 'missing' => 2, 'changed' => 0], $view->counts);
-        foreach (['/', '/review'] as $path) {
-            $xpath = $this->xpath($this->request($path)->getContent());
-            self::assertSame('4', $xpath->evaluate('string(//*[@data-studio-review-ready-count]/@data-studio-review-ready-count)'));
-        }
+        self::assertSame($view->counts['ready'], $queue->readyCount());
         self::assertSame(4, $view->total);
         self::assertSame($inconclusive->getId(), $view->detail->finding->getId());
         self::assertSame($error->getId(), $queue->get(['kind' => 'error', 'images' => 'all'])->detail->finding->getId());
         self::assertSame(2, $queue->get(['images' => 'missing'])->total);
         self::assertSame($unchecked->getId(), $queue->get(['kind' => 'unchecked'])->detail->finding->getId());
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function testFooterShowsTheReviewSupplyOnFindingsAndReview(): void
+    {
+        $image = $this->image($this->finding('footer review count'));
+        $footerCount = 'string(//*[@data-studio-review-ready-count]/@data-studio-review-ready-count)';
+        self::assertSame('1', $this->xpath($this->request('/findings')->getContent())->evaluate($footerCount));
+        self::getContainer()->get(EvidenceStorageInterface::class)->deleteFile($image->getFilePath());
+        self::assertSame('0', $this->xpath($this->request('/review')->getContent())->evaluate($footerCount));
+        self::assertSame('0', $this->xpath($this->request('/findings')->getContent())->evaluate($footerCount));
     }
 
     public function testGetAndSkipAreNeutralAndPoCIsEscapedWithUnknownCaptureTime(): void
@@ -502,23 +510,51 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertStringContainsString('Keep &lt;em&gt;literal&lt;/em&gt; &amp; quotes.', $html);
     }
 
-    public function testQuickDeferUsesExistingOfflineDispositionAndAdvances(): void
+    #[TestWith([null, 7])]
+    #[TestWith(['3', 3])]
+    #[TestWith(['0', 7])]
+    #[TestWith(['91', 7])]
+    public function testQuickDeferSchedulesOfflineDispositionAndCanResumeFromBack(?string $setting, int $days): void
     {
         $first = $this->finding('offline');
         $this->image($first);
         $second = $this->finding('next');
         $this->image($second);
+        if ($setting !== null) self::getContainer()->get(SettingsService::class)->save(['review.offline_defer_days' => $setting]);
+        $db = $this->entityManager->getConnection();
+        $recheck = '2030-01-01 09:00:00';
+        $db->update('finding', ['next_due_at' => $recheck], ['id' => $first->getId()]);
+        $db->insert('finding_review_disposition', [
+            'finding_id' => $first->getId(), 'revision' => 1, 'state' => 'active', 'reason' => 'unreachable',
+            'note' => 'Keep the maintenance note', 'changed_at' => '2026-01-01 09:00:00',
+        ]);
         $html = $this->request('/review')->getContent();
         self::assertSame('review-quick-defer-form', $this->xpath($html)->evaluate('string(//*[@data-review-dock]//button[@data-shortcut-action="review.quick_defer"]/@form)'));
         $fields = $this->form($html, 'review-quick-defer-form');
         self::assertSame('unreachable', $fields['reason']);
+        self::assertSame('offline', $fields['schedule']);
         $response = $this->request('/review/'.$first->getId().'/defer', 'POST', $fields);
         self::assertSame(303, $response->getStatusCode());
-        $disposition = $this->entityManager->getConnection()->fetchAssociative('SELECT state, reason, due_at FROM finding_review_disposition WHERE finding_id = ?', [$first->getId()]);
-        self::assertSame(['state' => 'deferred', 'reason' => 'unreachable', 'due_at' => null], $disposition);
+        $due = (new \DateTimeImmutable('today 09:00', new \DateTimeZone('Europe/Berlin')))->modify('+'.$days.' days')
+            ->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
+        $disposition = $db->fetchAssociative('SELECT state, reason, due_at, retry_state, note FROM finding_review_disposition WHERE finding_id = ?', [$first->getId()]);
+        self::assertSame(['state' => 'deferred', 'reason' => 'unreachable', 'due_at' => $due, 'retry_state' => null, 'note' => 'Keep the maintenance note'], $disposition);
+        self::assertSame($recheck, $db->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$first->getId()]));
         self::assertNull($this->state($first)['manual_assessment']);
         $next = $this->request($response->headers->get('Location'));
         self::assertSame($second->getId(), $this->xpath($next->getContent())->evaluate('string(//body/@data-current-id)'));
+        $back = $this->request('/review/back', 'POST', $this->form($next->getContent(), 'review-back-form'));
+        self::assertSame(303, $back->getStatusCode());
+        $previous = $this->request($back->headers->get('Location'))->getContent();
+        self::assertStringContainsString('Zurückgestellt bis', $this->xpath($previous)->evaluate('string(//*[@data-review-deferred-banner]/strong)'));
+        self::assertSame(1, $this->xpath($previous)->query('//*[@data-review-deferred-banner]//button')->length);
+        $resume = $this->request('/review/'.$first->getId().'/resume', 'POST', $this->form($previous, 'review-resume-form'));
+        self::assertSame(303, $resume->getStatusCode());
+        $resumed = $this->xpath($this->request($resume->headers->get('Location'))->getContent());
+        self::assertSame($first->getId(), $resumed->evaluate('string(//body/@data-current-id)'));
+        self::assertSame(0, $resumed->query('//*[@data-review-deferred-banner]')->length);
+        self::assertSame('active', $db->fetchOne('SELECT state FROM finding_review_disposition WHERE finding_id = ?', [$first->getId()]));
+        self::assertSame($recheck, $db->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$first->getId()]));
     }
 
     public function testSuccessfulAssessmentAndNextDoNotSkipARecordRemovedFromQueue(): void
@@ -697,6 +733,44 @@ final class StudioReviewTest extends DatabaseTestCase
         $saved = $this->submit($finding, $this->form($stale->getContent()) + ['assessment' => 'confirmed']);
         self::assertSame(303, $saved->getStatusCode());
         self::assertCount(1, $this->history($finding));
+    }
+
+    #[TestWith([['staleFindingContext' => true], 'confirmed'])]
+    #[TestWith([['stalePoc' => true], 'confirmed'])]
+    #[TestWith([['pocUrl' => 'http://localhost/previous-poc'], 'confirmed'])]
+    #[TestWith([['staleFindingContext' => true], 'keep'])]
+    #[TestWith([['stalePoc' => true], 'keep'])]
+    #[TestWith([['pocUrl' => 'http://localhost/previous-poc'], 'keep'])]
+    public function testStaleObservationCannotBeUsedAsReviewBasis(array $staleContext, string $assessment): void
+    {
+        $finding = $this->finding('stale-observation');
+        $this->image($finding);
+        if ($assessment === 'keep') {
+            self::getContainer()->get(FindingService::class)->assess($finding, 'fixed');
+        }
+        $current = $this->observation($finding, 'inconclusive');
+        $stale = $this->observation($finding, 'inconclusive')->setRawResult($staleContext + [
+            'pocRevision' => $finding->getPocRevision(),
+            'expectedMarkerRevision' => $finding->getExpectedMarkerRevision(),
+            'pocUrl' => $finding->getPocUrl(),
+        ]);
+        $this->entityManager->flush();
+
+        $html = $this->request($assessment === 'keep' ? '/review?kind=changed' : '/review')->getContent();
+        $xpath = $this->xpath($html);
+        $options = '//select[@name="observation_id"]/option';
+        self::assertSame(1, $xpath->query($options.'[@value="'.$current->getId().'"]')->length);
+        self::assertSame(0, $xpath->query($options.'[@value="'.$stale->getId().'"]')->length);
+
+        $before = $this->snapshot();
+        $response = $this->submit($finding, $this->form($html) + [
+            'assessment' => $assessment,
+            'observation_id' => $stale->getId(),
+        ]);
+        self::assertSame(409, $response->getStatusCode());
+        self::assertStringContainsString('Die gewählte Beobachtung ist veraltet.', $response->getContent());
+        self::assertSame($before, $this->snapshot());
+        self::assertSame(0, $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM finding_review_acknowledgement'));
     }
 
     public function testExplicitBasisMustBelongToCaseAndDisplayedImageDoesNotChooseBasis(): void

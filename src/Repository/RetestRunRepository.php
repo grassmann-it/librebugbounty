@@ -5,7 +5,7 @@ namespace App\Repository;
 use App\Entity\Finding;
 use App\Entity\RetestRun;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
-use Doctrine\ORM\QueryBuilder;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -21,7 +21,7 @@ class RetestRunRepository extends ServiceEntityRepository
     /**
      * @return list<RetestRun>
      */
-    public function findRecentByFinding(Finding $finding, int $limit = 5): array
+    public function findRecentByFinding(Finding $finding, int $limit = 5, bool $refresh = false): array
     {
         // SQLite datetimes have second precision. Persisted insertion order
         // resolves ties without treating random UUIDs as a time sequence.
@@ -33,7 +33,11 @@ class RetestRunRepository extends ServiceEntityRepository
             return [];
         }
         $byId = [];
-        foreach ($this->findBy(['id' => $ids]) as $run) {
+        $runs = $refresh
+            ? $this->createQueryBuilder('r')->where('r.id IN (:ids)')->setParameter('ids', $ids)
+                ->getQuery()->setHint(Query::HINT_REFRESH, true)->getResult()
+            : $this->findBy(['id' => $ids]);
+        foreach ($runs as $run) {
             $byId[$run->getId()] = $run;
         }
 

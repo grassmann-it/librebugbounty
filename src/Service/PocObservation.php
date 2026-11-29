@@ -4,19 +4,21 @@ namespace App\Service;
 use App\Entity\Finding;
 use Doctrine\DBAL\Connection;
 
-/** Historical observations are current only for the exact PoC revision they tested. */
+/** Observations are current only for the PoC URL and revisions they tested. */
 final class PocObservation
 {
     public const AUTOMATIC_DECISION_KEY = '__automatic_browser_decision';
 
     public static function currentSql(Connection $connection, string $findingAlias = 'f', string $runAlias = 'latest'): string
     {
-        $columns = $connection->fetchAllAssociative('PRAGMA table_info(finding)');
-        if (!in_array('poc_revision', array_column($columns, 'name'), true)) return '1 = 1';
+        $columns = array_column($connection->fetchAllAssociative('PRAGMA table_info(finding)'), 'name');
+        if (!in_array('poc_revision', $columns, true)) return '1 = 1';
         $raw = "CASE WHEN json_valid($runAlias.raw_result) THEN $runAlias.raw_result ELSE '{}' END";
+        $marker = in_array('expected_marker_revision', $columns, true)
+            ? " AND COALESCE(json_extract($raw, '$.expectedMarkerRevision'), 0) = $findingAlias.expected_marker_revision" : '';
         return self::validSql($runAlias)
             ." AND COALESCE(json_extract($raw, '$.pocRevision'), 0) = COALESCE($findingAlias.poc_revision, 0)"
-            ." AND (json_extract($raw, '$.pocUrl') IS NULL OR json_extract($raw, '$.pocUrl') = COALESCE($findingAlias.poc_url, $findingAlias.url))";
+            ." AND (json_extract($raw, '$.pocUrl') IS NULL OR json_extract($raw, '$.pocUrl') = COALESCE($findingAlias.poc_url, $findingAlias.url))".$marker;
     }
 
     public static function validSql(string $runAlias = 'latest'): string
@@ -48,9 +50,46 @@ final class PocObservation
 
     public static function current(array $run, array $finding): bool
     {
-        $raw = json_decode($run['raw_result'] ?? '{}', true) ?: [];
-        return !($raw['stalePoc'] ?? false) && !($raw['staleFindingContext'] ?? false)
-            && (int) ($raw['pocRevision'] ?? 0) === (int) ($finding['poc_revision'] ?? 0)
-            && (!isset($raw['pocUrl']) || $raw['pocUrl'] === ($finding['poc_url'] ?? $finding['url']));
+        $raw = json_decode($run['raw_result'] ?? '{}', true);
+        return self::contextError(
+            is_array($raw) ? $raw : [],
+            (int) ($finding['poc_revision'] ?? 0),
+            (int) ($finding['expected_marker_revision'] ?? 0),
+            $finding['poc_url'] ?? $finding['url'] ?? null,
+        ) === null;
+    }
+
+    public static function currentForFinding(array $raw, Finding $finding): bool
+    {
+        return self::findingContextError($raw, $finding) === null;
+    }
+
+    public static function assertBasisContext(array $raw, Finding $finding): void
+    {
+        $error = self::findingContextError($raw, $finding);
+        if ($error !== null) {
+            throw new \UnexpectedValueException($error);
+        }
+    }
+
+    private static function findingContextError(array $raw, Finding $finding): ?string
+    {
+        return self::contextError($raw, $finding->getPocRevision(), $finding->getExpectedMarkerRevision(), $finding->getPocUrl());
+    }
+
+    private static function contextError(array $raw, int $pocRevision, int $markerRevision, ?string $pocUrl): ?string
+    {
+        if ((int) ($raw['pocRevision'] ?? 0) !== $pocRevision) {
+            return 'Die gewählte Beobachtung stammt von einer früheren PoC-Revision. Bitte den Fall erneut prüfen.';
+        }
+        if ((int) ($raw['expectedMarkerRevision'] ?? 0) !== $markerRevision) {
+            return 'Die gewählte Beobachtung stammt von einem früheren Kennzeichen. Bitte den Fall erneut prüfen.';
+        }
+        if (($raw['stalePoc'] ?? false) || ($raw['staleFindingContext'] ?? false)
+            || (isset($raw['pocUrl']) && $raw['pocUrl'] !== $pocUrl)) {
+            return 'Die gewählte Beobachtung ist veraltet. Bitte den Fall erneut prüfen.';
+        }
+
+        return null;
     }
 }

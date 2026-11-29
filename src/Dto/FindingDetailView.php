@@ -13,6 +13,7 @@ final readonly class FindingDetailView
     /**
      * @param list<Evidence> $evidence
      * @param list<RetestRun> $runs
+     * @param list<RetestRun> $currentRuns
      * @param list<ScreenshotJob> $screenshotJobs
      * @param list<FindingAssessment> $assessments
      * @param list<array{evidence: Evidence, available: bool, url: ?string, capturedAt: ?\DateTimeImmutable, job: ?ScreenshotJob}> $screenshots
@@ -21,6 +22,7 @@ final readonly class FindingDetailView
         public Finding $finding,
         public array $evidence,
         public array $runs,
+        public array $currentRuns,
         public array $screenshotJobs,
         public array $assessments,
         public array $screenshots,

@@ -14,55 +14,60 @@
               <?php if ($canKeep): ?><button class="review-button lbb-btn lbb-btn--small review-button-keep" type="submit" form="review-assessment-form" name="assessment" value="keep" data-review-keep<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Bewertung behalten')) ?></button><?php endif; ?>
             </div>
             <div class="review-keypad" role="group" aria-label="<?= $escape($t('Prüftasten')) ?>">
-              <button class="review-button lbb-btn lbb-btn--small lbb-btn--ghost review-key-back" data-shortcut-action="review.back" type="submit" form="review-back-form" title="<?= $escape($t('Vorherigen Fall ansehen')) ?>" data-review-back<?= !$reviewBackAvailable ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.back" aria-hidden="true" hidden>↓</kbd><span><?= $escape($t('Zurück')) ?></span></button>
-              <?php if ($canOpenPoc): ?><a class="review-button lbb-btn lbb-btn--small review-key-poc" data-shortcut-action="review.poc" href="<?= $escape($pocUrl) ?>" target="_blank" rel="noopener noreferrer" data-review-poc-open><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></a><?php else: ?><button class="review-button lbb-btn lbb-btn--small review-key-poc" data-shortcut-action="review.poc" type="button" disabled><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></button><?php endif; ?>
-              <?php if ($finding !== null): ?>
-                <details class="review-more" data-review-menu<?= ($submitted['assessment'] ?? '') === 'discarded' ? ' open' : '' ?>>
-                  <summary data-shortcut-action="review.menu"><?= $escape($t('Mehr')) ?> <kbd data-shortcut-hint="review.menu" hidden>M</kbd></summary>
-                  <div class="review-more-panel" data-review-menu-panel>
-                    <?php
-                    $recoveryFindingId = $finding->getId();
-                    $recoveryContextToken = $contextToken;
-                    $recoveryDisposition = $detail->reviewDisposition;
-                    $recoveryTrailId = $reviewTrailId;
-                    $recoveryTrailVersion = $reviewTrailVersion;
-                    $recoveryButtonClass = 'lbb-btn lbb-btn--small';
-                    require dirname(__DIR__).'/review-recovery.php';
-                    ?>
-                    <details class="review-discard" data-review-discard<?= ($submitted['assessment'] ?? '') === 'discarded' ? ' open' : '' ?>>
-                      <summary><?= $escape($t('Fall verwerfen')) ?></summary>
-                      <p><?= $escape($t('Der Fall bleibt gespeichert und wird im normalen Arbeiten ignoriert. Ein unzureichendes Bild kannst du stattdessen überspringen.')) ?></p>
-                      <label for="review-discard-reason"><?= $escape($t('Grund')) ?>
-                        <select id="review-discard-reason" name="discard_reason" form="review-assessment-form"<?= !$canAssess ? ' disabled' : '' ?>>
-                          <option value=""><?= $escape($t('Ohne besonderen Grund')) ?></option>
-                          <option value="duplicate"<?= ($submitted['discard_reason'] ?? '') === 'duplicate' ? ' selected' : '' ?>><?= $escape($t('Duplikat')) ?></option>
-                        </select>
-                      </label>
-                      <button class="review-button lbb-btn lbb-btn--small lbb-btn--danger" type="submit" name="assessment" value="discarded" form="review-assessment-form"<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Verwerfen speichern')) ?></button>
-                    </details>
-                    <?php if ($reviewResetTokenId !== null): ?>
-                      <details class="review-reset">
-                        <summary><?= $escape($t('Bewertung zurücksetzen')) ?></summary>
-                        <form method="post" action="<?= $escape('/review/'.$finding->getId().'/reset-assessment') ?>" id="review-reset-form" data-review-reset-form autocomplete="off">
-                          <?= $csrfField($reviewResetTokenId) ?>
-                          <input type="hidden" name="trail_id" value="<?= $escape($reviewTrailId) ?>">
-                          <input type="hidden" name="trail_version" value="<?= $reviewTrailVersion ?>">
-                          <input type="hidden" name="displayed_evidence_id" value="<?= $escape($selectedEvidenceId ?? '') ?>" data-review-displayed-evidence>
-                          <p><?= $escape($t('Der angezeigte Fall wird auf unbewertet gesetzt. Frühere Bewertungen bleiben im Verlauf erhalten.')) ?></p>
-                          <label><input type="checkbox" name="confirm_reset" value="1" required> <?= $escape($t('Die Bewertung dieses Falls zurücksetzen.')) ?></label>
-                          <button class="review-button lbb-btn lbb-btn--small lbb-btn--danger" type="submit"><?= $escape($t('Bewertung zurücksetzen')) ?></button>
-                        </form>
+              <div class="review-pad-bar">
+                <?php if ($finding !== null): ?>
+                  <details class="review-more" data-review-menu<?= ($submitted['assessment'] ?? '') === 'discarded' ? ' open' : '' ?>>
+                    <summary data-shortcut-action="review.menu"><?= $escape($t('Mehr')) ?> <kbd data-shortcut-hint="review.menu" hidden>M</kbd></summary>
+                    <div class="review-more-panel" data-review-menu-panel>
+                      <?php
+                      $recoveryFindingId = $finding->getId();
+                      $recoveryContextToken = $contextToken;
+                      $recoveryDisposition = $detail->reviewDisposition;
+                      $recoveryTrailId = $reviewTrailId;
+                      $recoveryTrailVersion = $reviewTrailVersion;
+                      $recoveryButtonClass = 'lbb-btn lbb-btn--small';
+                      $recoveryResumeInBanner = $isDeferred;
+                      require dirname(__DIR__).'/review-recovery.php';
+                      ?>
+                      <details class="review-discard" data-review-discard<?= ($submitted['assessment'] ?? '') === 'discarded' ? ' open' : '' ?>>
+                        <summary><?= $escape($t('Fall verwerfen')) ?></summary>
+                        <p><?= $escape($t('Der Fall bleibt gespeichert und wird im normalen Arbeiten ignoriert. Ein unzureichendes Bild kannst du stattdessen überspringen.')) ?></p>
+                        <label for="review-discard-reason"><?= $escape($t('Grund')) ?>
+                          <select id="review-discard-reason" name="discard_reason" form="review-assessment-form"<?= !$canAssess ? ' disabled' : '' ?>>
+                            <option value=""><?= $escape($t('Ohne besonderen Grund')) ?></option>
+                            <option value="duplicate"<?= ($submitted['discard_reason'] ?? '') === 'duplicate' ? ' selected' : '' ?>><?= $escape($t('Duplikat')) ?></option>
+                          </select>
+                        </label>
+                        <button class="review-button lbb-btn lbb-btn--small lbb-btn--danger" type="submit" name="assessment" value="discarded" form="review-assessment-form"<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Verwerfen speichern')) ?></button>
                       </details>
-                    <?php endif; ?>
-                  </div>
-                </details>
-              <?php endif; ?>
-              <button class="review-button lbb-btn lbb-btn--small review-button-fixed review-key-fixed" data-shortcut-action="review.fixed" type="submit" form="review-assessment-form" name="assessment" value="fixed" data-review-fixed<?= !$canAssess ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.fixed" aria-hidden="true" hidden>←</kbd><span><?= $escape($fixedLabel) ?></span></button>
-              <button class="review-button lbb-btn lbb-btn--small review-key-skip" data-shortcut-action="review.skip" type="submit" form="review-skip-form" data-review-skip<?= $finding === null ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.skip" hidden>↵</kbd><span><?= $escape($t('Überspringen')) ?></span></button>
-              <button class="review-button lbb-btn lbb-btn--small review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
-              <?php if ($canQuickDefer): ?>
-                <button class="review-button lbb-btn lbb-btn--small review-key-quick-defer" data-shortcut-action="review.quick_defer" type="submit" form="review-quick-defer-form" data-review-quick-defer><kbd data-shortcut-hint="review.quick_defer" aria-hidden="true" hidden>D</kbd><span><?= $escape($t('Offline/Wartung')) ?></span></button>
-              <?php endif; ?>
+                      <?php if ($reviewResetTokenId !== null): ?>
+                        <details class="review-reset">
+                          <summary><?= $escape($t('Bewertung zurücksetzen')) ?></summary>
+                          <form method="post" action="<?= $escape('/review/'.$finding->getId().'/reset-assessment') ?>" id="review-reset-form" data-review-reset-form autocomplete="off">
+                            <?= $csrfField($reviewResetTokenId) ?>
+                            <input type="hidden" name="trail_id" value="<?= $escape($reviewTrailId) ?>">
+                            <input type="hidden" name="trail_version" value="<?= $reviewTrailVersion ?>">
+                            <input type="hidden" name="displayed_evidence_id" value="<?= $escape($selectedEvidenceId ?? '') ?>" data-review-displayed-evidence>
+                            <p><?= $escape($t('Der angezeigte Fall wird auf unbewertet gesetzt. Frühere Bewertungen bleiben im Verlauf erhalten.')) ?></p>
+                            <label><input type="checkbox" name="confirm_reset" value="1" required> <?= $escape($t('Die Bewertung dieses Falls zurücksetzen.')) ?></label>
+                            <button class="review-button lbb-btn lbb-btn--small lbb-btn--danger" type="submit"><?= $escape($t('Bewertung zurücksetzen')) ?></button>
+                          </form>
+                        </details>
+                      <?php endif; ?>
+                    </div>
+                  </details>
+                <?php endif; ?>
+                <?php if ($canQuickDefer): ?>
+                  <button class="review-button lbb-btn lbb-btn--small review-key-quick-defer" data-shortcut-action="review.quick_defer" type="submit" form="review-quick-defer-form" data-review-quick-defer title="<?= $escape($t('Offline/Wartung')) ?>"><kbd data-shortcut-hint="review.quick_defer" aria-hidden="true" hidden>D</kbd><span><?= $escape($t('Offline')) ?></span></button>
+                <?php endif; ?>
+              </div>
+              <div class="review-pad">
+                <?php if ($canOpenPoc): ?><a class="review-button lbb-btn lbb-btn--small review-key-poc" data-shortcut-action="review.poc" href="<?= $escape($pocUrl) ?>" target="_blank" rel="noopener noreferrer" data-review-poc-open><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></a><?php else: ?><button class="review-button lbb-btn lbb-btn--small review-key-poc" data-shortcut-action="review.poc" type="button" disabled><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></button><?php endif; ?>
+                <button class="review-button lbb-btn lbb-btn--small review-button-fixed review-key-fixed" data-shortcut-action="review.fixed" type="submit" form="review-assessment-form" name="assessment" value="fixed" data-review-fixed<?= !$canAssess ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.fixed" aria-hidden="true" hidden>←</kbd><span><?= $escape($fixedLabel) ?></span></button>
+                <button class="review-button lbb-btn lbb-btn--small review-key-skip" data-shortcut-action="review.skip" type="submit" form="review-skip-form" data-review-skip<?= $finding === null ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.skip" data-shortcut-compact aria-hidden="true" hidden>↵</kbd><span><?= $escape($t('Überspringen')) ?></span></button>
+                <button class="review-button lbb-btn lbb-btn--small review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
+                <button class="review-button lbb-btn lbb-btn--small lbb-btn--ghost review-key-back" data-shortcut-action="review.back" type="submit" form="review-back-form" title="<?= $escape($t('Vorherigen Fall ansehen')) ?>" data-review-back<?= !$reviewBackAvailable ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.back" aria-hidden="true" hidden>↓</kbd><span><?= $escape($t('Zurück')) ?></span></button>
+              </div>
             </div>
           </div>
           <p class="review-submit-status" role="status" aria-live="polite" data-review-submit-status></p>

@@ -163,7 +163,7 @@ final class FindingService
             if (isset($changes['annotate'])) $finding->setPrivateNotes($changes['annotate'] !== '' ? $changes['annotate'] : null);
             if (isset($changes['payload'])) {
                 $marker = trim($changes['payload']);
-                $finding->setExpectedEvidence($marker !== '' ? $marker : null);
+                $finding->changeExpectedEvidence($marker !== '' ? $marker : null);
             }
             $this->entityManager->flush();
 
@@ -493,10 +493,12 @@ final class FindingService
                 throw new \UnexpectedValueException('Der Fall ist nicht mehr vorhanden.');
             }
             // A retest can open a review window after this case was loaded.
-            $stored = $connection->fetchAssociative('SELECT fixed_review_due_at, fixed_review_observation_id, poc_revision FROM finding WHERE id = ?', [$finding->getId()]);
+            $stored = $connection->fetchAssociative('SELECT fixed_review_due_at, fixed_review_observation_id, COALESCE(poc_url, url) AS effective_poc_url, poc_revision, expected_marker_revision FROM finding WHERE id = ?', [$finding->getId()]);
             if ($managed && ($stored['fixed_review_due_at'] !== $finding->getFixedReviewDueAt()?->format('Y-m-d H:i:s')
                 || $stored['fixed_review_observation_id'] !== $finding->getFixedReviewObservationId()
-                || (int) $stored['poc_revision'] !== $finding->getPocRevision())) {
+                || $stored['effective_poc_url'] !== $finding->getPocUrl()
+                || (int) $stored['poc_revision'] !== $finding->getPocRevision()
+                || (int) $stored['expected_marker_revision'] !== $finding->getExpectedMarkerRevision())) {
                 $this->entityManager->refresh($finding);
             }
         }
@@ -521,6 +523,7 @@ final class FindingService
             if (!$observation instanceof RetestRun || $observation->getFinding()->getId() !== $finding->getId()) {
                 throw new FindingFormException('Die gewählte Beobachtung gehört nicht zu diesem Fall.');
             }
+            PocObservation::assertBasisContext($observation->getRawResult() ?? [], $finding);
             $snapshot['observation'] = [
                 'id' => $observation->getId(),
                 'mode' => $observation->getMode(),

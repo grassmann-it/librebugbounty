@@ -131,7 +131,7 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         $updated = $db->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]);
         unset($original['updated_at'], $updated['updated_at']);
         self::assertSame(array_replace($original, [
-            'private_notes' => 'Updated note', 'expected_evidence' => 'UPDATED', 'type' => 'information_disclosure',
+            'private_notes' => 'Updated note', 'expected_evidence' => 'UPDATED', 'expected_marker_revision' => 1, 'type' => 'information_disclosure',
         ]), $updated);
         self::assertSame(1, $this->entityManager->getRepository(ScreenshotJob::class)->count([]));
 

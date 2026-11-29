@@ -10,6 +10,7 @@ final class SettingsService
     public const REVIEW_SCAN_TIMEOUT = [1000, 120000];
     public const UI_THEMES = ['system', 'dark', 'light'];
     public const REVIEW_PRELOAD_COUNT = [0, 50];
+    public const REVIEW_OFFLINE_DEFER_DAYS = [1, 90];
     public const REVIEW_DECISION_DELAYS = ['0', '3', '5'];
     public const RECHECK_INTERVAL = [1, 90];
     public const RECHECK_ERROR_BACKOFF = [1, 30];
@@ -33,6 +34,7 @@ final class SettingsService
         'review.scan_timeout_ms' => '45000',
         'review.decision_delay_seconds' => '0',
         'review.preload_count' => '5',
+        'review.offline_defer_days' => '7',
         'inventory.page_size' => '25',
         'inventory.batch_limit' => '200',
         'export.default_profile' => 'report',
@@ -143,6 +145,15 @@ final class SettingsService
         return ctype_digit($value) && (int) $value <= self::REVIEW_PRELOAD_COUNT[1]
             ? (int) $value
             : (int) self::DEFAULTS['review.preload_count'];
+    }
+
+    public function getReviewOfflineDeferDays(): int
+    {
+        $default = (int) self::DEFAULTS['review.offline_defer_days'];
+        $value = $this->getInt('review.offline_defer_days', $default);
+        [$min, $max] = self::REVIEW_OFFLINE_DEFER_DAYS;
+
+        return $value >= $min && $value <= $max ? $value : $default;
     }
 
     public function getInventoryPageSize(): string
