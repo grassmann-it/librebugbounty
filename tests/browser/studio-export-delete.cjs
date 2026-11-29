@@ -362,6 +362,7 @@ async function main() {
     await geometry(375);
     assert.equal(await page.locator('.studio-workspace-nav a').count(), 3);
     await snapshot('detail-workspace-links-375.png');
+    await page.locator('[data-case-tab=technical]').click();
     await page.locator('[data-studio-delete-section] summary').click();
     const form = page.locator('[data-studio-delete]');
     const confirmation = form.locator('[name="confirm_delete"]');
@@ -434,7 +435,7 @@ async function main() {
     assert.deepEqual((await fixture()).snapshot, afterJs.snapshot);
     assert.deepEqual((await fixture()).files, afterJs.files);
     mark('With JavaScript disabled, profile navigation, checked/unchecked content, image selection and JSON/ZIP downloads all work without mutating fixtures');
-    await fallback.goto(base + '/findings/' + f['delete-nojs'].id);
+    await fallback.goto(base + '/findings/' + f['delete-nojs'].id + '?tab=technical');
     await fallback.locator('[data-studio-delete-section] summary').click();
     await fallback.locator('[data-studio-delete] [name="confirm_delete"]').check();
     await snapshot('delete-no-js-640.png', fallback);

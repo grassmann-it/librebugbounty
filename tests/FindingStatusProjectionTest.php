@@ -225,9 +225,16 @@ final class FindingStatusProjectionTest extends DatabaseTestCase
                 self::assertSame(4, $xpath->query('//dl/div')->length);
                 self::assertSame($intake, $xpath->evaluate('string(//dl/div[1]/dt)'));
                 self::assertSame($compact ? 'lbb-visually-hidden' : 'lbb-status4-stage', $xpath->evaluate('string(//dl/div[1]/dt/@class)'));
-                self::assertSame($error, $xpath->evaluate('string(//dl/div[1]/dd/span)'));
-                self::assertSame($confirmed, $xpath->evaluate('string(//dl/div[2]/dd/span)'));
-                self::assertSame($vulnerable, $xpath->evaluate('string(//dl/div[3]/dd/span)'));
+                self::assertSame($error, $xpath->evaluate('normalize-space(//dl/div[1]/dd/span/text()[last()])'));
+                self::assertSame($confirmed, $xpath->evaluate('normalize-space(//dl/div[2]/dd/span/text()[last()])'));
+                self::assertSame($vulnerable, $xpath->evaluate('normalize-space(//dl/div[3]/dd/span/text()[last()])'));
+                self::assertSame($compact ? 4 : 0, $xpath->query('//dd[@aria-label]/span[@title]/span[@aria-hidden="true"]')->length);
+                if ($compact) {
+                    self::assertSame($t('Bildaufnahme').' · '.$error, $xpath->evaluate('string(//dl/div[1]/dd/@aria-label)'));
+                    self::assertSame($t('Maschine').' · '.$confirmed, $xpath->evaluate('string(//dl/div[2]/dd/@aria-label)'));
+                    self::assertSame($t('Urteil').' · '.$vulnerable, $xpath->evaluate('string(//dl/div[3]/dd/@aria-label)'));
+                    self::assertSame($t('Meldung').' · '.$t('Kontakt fehlt'), $xpath->evaluate('string(//dl/div[4]/dd/@aria-label)'));
+                }
                 self::assertSame('lbb-badge lbb-badge--info', $xpath->evaluate('string(//dl/div[2]/dd/span/@class)'));
                 self::assertSame('lbb-badge lbb-badge--err', $xpath->evaluate('string(//dl/div[3]/dd/span/@class)'));
                 self::assertStringContainsString($cause, $xpath->evaluate('normalize-space(//dl/div[1]/dd/div)'));

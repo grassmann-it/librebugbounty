@@ -49,7 +49,7 @@ async function main() {
     await form.locator('[name="schedule"]').selectOption('tomorrow');
     await Promise.all([page.waitForURL(url => url.pathname === '/review' && url.searchParams.has('message')), form.locator('button[type="submit"]').click()]);
     assert.notEqual(await page.locator('[data-studio-review]').getAttribute('data-current-id'), id);
-    await page.goto(base + '/findings/' + id);
+    await page.goto(base + '/findings/' + id + '?tab=review');
     assert.equal(await page.locator('[data-review-recovery-state]').getAttribute('data-review-recovery-state'), 'deferred');
     assert.match(await page.locator('#review-recovery').innerText(), /Gateway 504/);
     assert.equal(await page.locator('[data-review-retry-state]').getAttribute('data-review-retry-state'), 'pending');
@@ -57,7 +57,7 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'review-recovery-detail.png'), fullPage: true });
     await page.goto(base + '/findings?review=deferred');
     assert.ok((await page.locator('a[href*="/findings/' + id + '"]').count()) > 0, 'Deferred case remains findable in inventory');
-    await page.goto(base + '/findings/' + id);
+    await page.goto(base + '/findings/' + id + '?tab=review');
     await Promise.all([page.waitForURL(url => url.searchParams.has('message')), page.locator('[data-review-resume-form] button').click()]);
     assert.equal(await page.locator('[data-review-recovery-state]').getAttribute('data-review-recovery-state'), 'active');
 
@@ -65,7 +65,7 @@ async function main() {
     await plain.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const noJs = await plain.newPage();
     const second = fixture.fixtures.readyUnchecked.id;
-    await noJs.goto(base + '/findings/' + second);
+    await noJs.goto(base + '/findings/' + second + '#review-recovery');
     await noJs.locator('#review-recovery summary').click();
     await noJs.locator('[data-review-defer-form] [name="reason"]').selectOption('evidence');
     await Promise.all([noJs.waitForURL(url => url.searchParams.has('message')), noJs.locator('[data-review-defer-form] button').click()]);

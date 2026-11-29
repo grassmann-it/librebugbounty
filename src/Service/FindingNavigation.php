@@ -7,6 +7,15 @@ use Symfony\Component\Uid\Uuid;
 /** Internal list context shared by detail pages and their native forms. */
 final class FindingNavigation
 {
+    public const CASE_TABS = [
+        'overview' => 'Übersicht',
+        'evidence' => 'Beleg',
+        'review' => 'Prüfung',
+        'contacts' => 'Kontakte',
+        'disclosure' => 'Meldung',
+        'technical' => 'Technik',
+    ];
+
     public function __construct(private readonly FindingListService $list, private readonly FindingProblemService $problems)
     {
     }
@@ -58,10 +67,14 @@ final class FindingNavigation
         $images = $query['images'] ?? 'ready';
         $after = $query['after'] ?? '';
         $evidence = $query['evidence'] ?? '';
+        $trail = $query['trail'] ?? '';
+        $card = $query['card'] ?? '';
         if (!is_string($kind) || !in_array($kind, ['all', 'changed', 'inconclusive', 'error', 'unchecked'], true)
             || !is_string($images) || !in_array($images, ['ready', 'all', 'missing'], true)
             || !is_string($after) || ($after !== '' && !Uuid::isValid($after))
             || !is_string($evidence) || ($evidence !== '' && !Uuid::isValid($evidence))
+            || !is_string($trail) || ($trail !== '' && !Uuid::isValid($trail))
+            || !is_string($card) || ($card !== '' && ($trail === '' || !Uuid::isValid($card)))
         ) {
             return null;
         }
@@ -78,17 +91,26 @@ final class FindingNavigation
         if ($evidence !== '') {
             $normalized['evidence'] = $evidence;
         }
+        if ($trail !== '') {
+            $normalized['trail'] = $trail;
+        }
+        if ($card !== '') {
+            $normalized['card'] = $card;
+        }
 
         return '/review'.($normalized === [] ? '' : '?'.http_build_query($normalized, '', '&', PHP_QUERY_RFC3986));
     }
 
     /** @param array<string, mixed> $parameters */
-    public function findingReturnPath(string $id, array $parameters): string
+    public function findingReturnPath(string $id, array $parameters, mixed $tab = null): string
     {
         $path = '/findings/'.rawurlencode($id);
-        $returnTo = $this->listReturnPath($parameters['return_to'] ?? null);
+        $query = array_filter([
+            'tab' => is_string($tab) && isset(self::CASE_TABS[$tab]) ? $tab : null,
+            'return_to' => $this->listReturnPath($parameters['return_to'] ?? null),
+        ]);
 
-        return $path.($returnTo === null ? '' : '?'.http_build_query(['return_to' => $returnTo], '', '&', PHP_QUERY_RFC3986));
+        return $path.($query === [] ? '' : '?'.http_build_query($query, '', '&', PHP_QUERY_RFC3986));
     }
 
     public function returnPathAfterDeletion(string $deletedId, mixed $value): ?string
@@ -103,11 +125,12 @@ final class FindingNavigation
             return $returnTo;
         }
         parse_str($parts['query'] ?? '', $query);
-        if (($query['after'] ?? null) !== $deletedId) {
-            return $returnTo;
+        if (($query['after'] ?? null) === $deletedId) {
+            unset($query['after'], $query['evidence']);
         }
-
-        unset($query['after'], $query['evidence']);
+        if (($query['card'] ?? null) === $deletedId) {
+            unset($query['card'], $query['evidence']);
+        }
 
         return $this->reviewReturnPath($query);
     }

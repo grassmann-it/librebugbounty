@@ -21,6 +21,7 @@ $recoveryPrefix = 'review-recovery-'.$recoveryFindingId;
     <?php endif; ?>
     <form method="post" action="/review/<?= $escape($recoveryFindingId) ?>/resume" data-review-resume-form>
       <?= $csrfField('review_resume_'.$recoveryFindingId) ?>
+      <?= $recoveryReturnField ?? '' ?>
       <input type="hidden" name="context_token" value="<?= $escape($recoveryContextToken) ?>">
       <button class="review-button studio-detail-button<?= isset($recoveryButtonClass) ? ' '.$escape($recoveryButtonClass) : '' ?>" type="submit"><?= $escape($t('Wieder in die Sichtung aufnehmen')) ?></button>
     </form>
@@ -30,6 +31,7 @@ $recoveryPrefix = 'review-recovery-'.$recoveryFindingId;
     <p><?= $escape($t('Nimmt den Fall aus der normalen Sichtung. Bewertung, Hinweise und Belege bleiben erhalten. Zum Termin wird einmal geprüft; bei erneutem Prüfproblem bleibt der Fall zurückgestellt.')) ?></p>
     <form method="post" action="/review/<?= $escape($recoveryFindingId) ?>/defer" class="review-recovery-form" data-review-defer-form>
       <?= $csrfField('review_defer_'.$recoveryFindingId) ?>
+      <?= $recoveryReturnField ?? '' ?>
       <input type="hidden" name="context_token" value="<?= $escape($recoveryContextToken) ?>">
       <?php if (($recoveryTrailId ?? '') !== ''): ?><input type="hidden" name="trail_id" value="<?= $escape($recoveryTrailId) ?>"><input type="hidden" name="trail_version" value="<?= $escape($recoveryTrailVersion) ?>"><?php endif; ?>
       <label for="<?= $escape($recoveryPrefix) ?>-reason"><?= $escape($t('Grund')) ?><select id="<?= $escape($recoveryPrefix) ?>-reason" name="reason" required><?php foreach (\App\Service\ReviewDispositionService::REASONS as $value): ?><option value="<?= $escape($value) ?>"<?= ($recoveryDisposition['reason'] ?? '') === $value ? ' selected' : '' ?>><?= $escape($t(\App\Value\FindingReadLabels::deferralReason($value))) ?></option><?php endforeach; ?></select></label>

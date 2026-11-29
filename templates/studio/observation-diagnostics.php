@@ -11,11 +11,11 @@ $pageHead = ob_get_clean();
 ob_start();
 ?>
 <main class="lbb-diagnostics">
-<a href="/findings/<?= $escape(rawurlencode($id)) ?>"><?= $escape($t('Zurück zum Fall')) ?></a>
+<a href="<?= $escape($findingBack) ?>"><?= $escape($t('Zurück zum Fall')) ?></a>
 <h1><?= $escape($t('Observation-Diagnostik')) ?></h1>
 <p><?= $escape($t('Nur lokale Artefakte und gespeicherter Aufnahmekontext. Die Diagnose ändert keine Claims oder gespeicherten Ergebnisse.')) ?></p>
 <nav aria-label="<?= $escape($t('Technische Beobachtungen')) ?>"><ul>
-<?php foreach ($observations as $item): ?><li><a href="?observation=<?= $escape(rawurlencode($item->getId())) ?>"><?= $escape($item->getCreatedAt()->format('Y-m-d H:i:s').' · '.$item->getId()) ?></a></li><?php endforeach; ?>
+<?php foreach ($observations as $item): ?><li><a href="?<?= $escape(http_build_query(array_filter(['observation' => $item->getId(), 'return_to' => $returnTo]), '', '&', PHP_QUERY_RFC3986)) ?>"><?= $escape($item->getCreatedAt()->format('Y-m-d H:i:s').' · '.$item->getId()) ?></a></li><?php endforeach; ?>
 </ul></nav>
 <?php if ($diagnostic === null): ?><p><?= $escape($t('Noch keine technische Beobachtung aufgezeichnet.')) ?></p><?php else: ?>
 <h2><?= $escape($diagnostic['id']) ?></h2>

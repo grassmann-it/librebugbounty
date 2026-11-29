@@ -103,7 +103,8 @@ final class DemoFixtures
         $this->entities->flush();
 
         foreach ($cases as [$finding, $scenario, $at, $index]) {
-            $this->seedHistory($finding, $scenario, $at, $now, $images[$index % 2]);
+            $olderImage = $scenario === 'vulnerable' && $index === 0 ? $images[1] : null;
+            $this->seedHistory($finding, $scenario, $at, $now, $images[$index % 2], $olderImage);
             $this->db->update('finding', ['created_at' => $at->format('Y-m-d H:i:s')], ['id' => $finding->getId()]);
             if (in_array($scenario, ['review', 'machine', 'vulnerable'], true)) {
                 $this->seedContact($finding, $scenario, $now);
@@ -114,7 +115,7 @@ final class DemoFixtures
             'detailId' => $cases[2][0]->getId(), 'findingCount' => count($cases)];
     }
 
-    private function seedHistory(Finding $finding, string $scenario, \DateTimeImmutable $at, \DateTimeImmutable $now, string $image): void
+    private function seedHistory(Finding $finding, string $scenario, \DateTimeImmutable $at, \DateTimeImmutable $now, string $image, ?string $olderImage): void
     {
         $confirmed = in_array($scenario, ['machine', 'vulnerable', 'reported'], true);
         $assessment = in_array($scenario, ['vulnerable', 'reported', 'e5-manual'], true) ? ManualAssessment::CONFIRMED : null;
@@ -124,6 +125,9 @@ final class DemoFixtures
             $scenario === 'pending' => RetestResult::PENDING,
             default => RetestResult::INCONCLUSIVE,
         };
+        if ($olderImage !== null) {
+            $this->capture($finding, $scenario, $at->modify('+1 minute'), $olderImage);
+        }
         $first = $this->retest($finding, $at->modify('+2 minutes'), $firstResult, $confirmed, $scenario === 'protection');
         $job = $this->capture($finding, $scenario, $at->modify('+3 minutes'), $image);
         if ($scenario !== 'missing-image') {

@@ -28,7 +28,7 @@ async function main() {
       });
       const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
       await goto(page, '/findings?assessment=confirmed');
-      const id = await page.locator('[data-finding-id]').first().getAttribute('data-finding-id'), detail = '/findings/' + id;
+      const id = await page.locator('[data-finding-id]').first().getAttribute('data-finding-id'), detail = '/findings/' + id + '?tab=disclosure';
       await goto(page, detail);
       const selectedRoute = page.locator('[data-selected-contact-route] > p:first-child code');
       const routeDestination = await selectedRoute.count() ? await selectedRoute.textContent() : null;
@@ -92,9 +92,8 @@ async function main() {
       await page.locator('[data-inventory-view=inventory]').click();
       assert.equal(new URL(page.url()).searchParams.has('view'), false);
       assert.ok((await page.locator('.studio-list-order').textContent()).includes(locale === 'de' ? 'Neueste zuerst' : 'Newest first'));
-      await goto(page, detail);
-      await page.locator('.studio-detail-sections a[href="#meldung"]').click();
-      await page.waitForFunction(() => document.querySelector('#meldung').getBoundingClientRect().top >= document.querySelector('.studio-detail-sections').getBoundingClientRect().bottom);
+      await goto(page, '/findings/' + id + '#meldung');
+      await page.locator('#meldung').waitFor({ state: 'visible' });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.screenshot({ path: path.join(output, `disclosure-${locale}-${width}-${javaScriptEnabled ? 'js' : 'native'}.png`) });
       await submit(page.locator('[data-disclosure-reminder-complete]'));

@@ -60,6 +60,8 @@ async function main() {
         assert.equal(await log.locator('pre').isVisible(), true);
         await Promise.all([page.waitForNavigation(), page.locator('[data-error-detail]').click()]);
         assert.ok((await page.locator('.studio-detail-back').getAttribute('href')).startsWith('/errors?'));
+        await page.locator('[data-case-tab=evidence]').click();
+        await page.locator('.studio-case-comparison > summary').click();
         assert.equal(await page.locator('[data-comparison-side=before]').getAttribute('data-evidence-id'), fixture.images.basis);
         assert.equal(await page.locator('[data-comparison-side=after]').getAttribute('data-evidence-id'), fixture.images.invalid);
         assert.equal(await page.locator('[data-comparison-side=after] img').count(), 0);
@@ -106,7 +108,7 @@ async function main() {
       });
       const page = await context.newPage();
       page.on('request', req => { if (req.method() !== 'GET') writes.push(req.url()); });
-      await goto(page, '/findings/' + fixture.affected);
+      await goto(page, '/findings/' + fixture.affected + '#vergleich');
       await page.locator('[name=compare_before]').selectOption(fixture.images.newer);
       await page.locator('[name=compare_after]').selectOption(fixture.images.latest);
       await Promise.all([page.waitForNavigation(), page.locator('[data-comparison-form] button').click()]);

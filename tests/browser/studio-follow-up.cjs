@@ -37,7 +37,7 @@ async function main() {
       await goto(page, '/findings?assessment=confirmed');
       const id = await page.locator('[data-finding-id]').first().getAttribute('data-finding-id');
       const detail = '/findings/' + id;
-      await goto(page, detail);
+      await goto(page, detail + '?tab=contacts');
       const caseForm = page.locator('[data-follow-up=case]');
       const domainForm = page.locator('[data-follow-up=domain]');
       assert.equal(await caseForm.locator('[name=pursuit]').inputValue(), 'active');
@@ -49,7 +49,7 @@ async function main() {
       await submit(page.locator('[data-contact-route-suggestion]').nth(1));
       assert.ok((await page.locator('[data-selected-contact-route]').innerText()).includes('https://diagnostics.invalid/report'));
       const oldRoute = await context.newPage();
-      await goto(oldRoute, detail);
+      await goto(oldRoute, detail + '?tab=contacts');
       await oldRoute.locator('[data-contact-route-manual-fold] > summary').click();
       await page.locator('[data-contact-route-manual-fold] > summary').click();
       const manual = page.locator('[data-contact-route-manual]');
@@ -64,11 +64,13 @@ async function main() {
       assert.ok(selectedRoute.includes('owner@diagnostics.invalid'));
       assert.ok(selectedRoute.includes('Owner <script>not executable</script>'));
       assert.equal(await page.locator('[data-selected-contact-route] script').count(), 0);
-      await submit(oldRoute.locator('[data-contact-route-manual]'));
-      assert.equal(new URL(oldRoute.url()).searchParams.has('error'), true, 'Old route form must not replace current selection');
+      const [staleRoute] = await submit(oldRoute.locator('[data-contact-route-manual]'));
+      assert.equal(staleRoute.status(), 409, 'Old route form must not replace current selection');
+      assert.equal(await oldRoute.locator('[data-selected-contact-route]').innerText(), selectedRoute);
       await oldRoute.close();
       await submit(page.locator('[data-contact-discovery]'));
       assert.equal(await page.locator('[data-selected-contact-route]').innerText(), selectedRoute, 'Lookup cannot replace the chosen route');
+      await page.locator('[data-case-tab=disclosure]').click();
       await caseForm.locator('[name=pursuit]').selectOption('closed');
       await caseForm.locator('[name=reason]').selectOption('contact_refused');
       await submit(caseForm);
@@ -83,7 +85,7 @@ async function main() {
       assert.equal(await drilldown.getAttribute('data-count'), '1');
       await drilldown.click();
       assert.equal(await page.locator('[data-finding-id]').count(), 1);
-      await goto(page, detail);
+      await goto(page, detail + '?tab=disclosure');
       await page.locator('[data-domain-restrictions] > summary').click();
       await domainForm.locator('[name=checks_blocked]').check();
       await submit(domainForm);
@@ -99,13 +101,14 @@ async function main() {
       assert.equal(await page.locator('[data-studio-retest-action]').count(), 1);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       for (const anchor of ['nachverfolgung', 'kontakte']) {
-        await page.locator(`.studio-detail-sections a[href="#${anchor}"]`).click();
-        await page.waitForFunction(id => document.querySelector('#' + id).getBoundingClientRect().top >= document.querySelector('.studio-detail-sections').getBoundingClientRect().bottom, anchor);
+        await page.goto(base + detail + '#' + anchor);
+        await page.locator('#' + anchor).waitFor({ state: 'visible' });
         await page.screenshot({ path: path.join(output, `follow-up-${locale}-${width}-${javaScriptEnabled ? 'js' : 'native'}-${anchor}.png`) });
       }
       const stale = await context.newPage();
-      await goto(stale, detail);
+      await goto(stale, detail + '?tab=disclosure');
       await stale.locator('[data-domain-restrictions] > summary').click();
+      await page.locator('[data-case-tab=disclosure]').click();
       await page.locator('[data-domain-restrictions] > summary').click();
       await domainForm.locator('[name=checks_blocked]').check();
       await submit(domainForm);
@@ -120,7 +123,7 @@ async function main() {
       await submit(central.locator('[data-restriction-scope=domain] [data-restriction-action=checks_blocked]'));
       assert.equal(new URL(page.url()).searchParams.has('message'), true);
       assert.equal(await central.locator('[data-restriction-scope=domain] [data-restriction-action=checks_blocked]').count(), 0);
-      await goto(page, detail);
+      await goto(page, detail + '?tab=disclosure');
       assert.equal(await page.locator('[data-studio-retest-action]').count(), 1);
       mark(`${locale} ${width}px ${javaScriptEnabled ? 'JS' : 'no JS'}: sourced contacts, close/reopen, case/domain restrictions, manual/suggested contact choice, refresh preservation, statistics drilldown, stale tab rejection and central restriction release`);
       await context.close();

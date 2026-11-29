@@ -138,6 +138,7 @@ final class DisclosureRecordTest extends DatabaseTestCase
         self::assertSame(422, $invalid->getStatusCode());
         self::assertNull($invalid->headers->get('Location'));
         $xpath = $this->xpath($invalid);
+        self::assertSame('disclosure', $xpath->evaluate('string(//*[@data-case-selected]/@data-case-panel)'));
         self::assertSame(1, $xpath->query('//input[@id="record-day" and @type="text" and @aria-invalid="true" and @aria-describedby="record-day-error" and @autofocus]')->length);
         self::assertStringContainsString('JJJJ-MM-TT', $xpath->evaluate('string(//*[@id="record-day-error"])'));
         self::assertSame('response', $xpath->evaluate('string(//*[@id="record-activity"]/option[@selected]/@value)'));

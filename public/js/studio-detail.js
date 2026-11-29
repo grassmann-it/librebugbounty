@@ -16,45 +16,26 @@
     if (image.complete && image.naturalWidth === 0) unavailable();
   });
 
-  // Anchors and all figures work without JavaScript. When enhanced, retain one
-  // image in the work area without implying it was selected as assessment basis.
-  const shots = Array.from(root.querySelectorAll('[data-shot-id]'));
-  const pickers = Array.from(root.querySelectorAll('[data-shot-select]'));
-  if (shots.length > 1 && pickers.length === shots.length) {
-    const selectShot = (id, focus) => {
-      const selected = shots.find((shot) => shot.dataset.shotId === id);
-      if (!selected) return;
-      shots.forEach((shot) => { shot.hidden = shot !== selected; });
-      pickers.forEach((picker) => {
-        if (picker.dataset.shotSelect === id) picker.setAttribute('aria-current', 'true');
-        else picker.removeAttribute('aria-current');
-      });
-      if (focus) selected.focus({ preventScroll: true });
-    };
-    const shotFromHash = () => shots.find((shot) => `#${shot.id}` === window.location.hash);
-    selectShot((shotFromHash() || shots[0]).dataset.shotId, false);
-    pickers.forEach((picker) => {
-      picker.addEventListener('click', (event) => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault();
-        selectShot(picker.dataset.shotSelect, false);
-      });
+  // CSS handles fragment visibility even without JavaScript.
+  const tabs = root.querySelectorAll('[data-case-tab]');
+  const pickers = root.querySelectorAll('[data-shot-select]');
+  const selectedTab = root.querySelector('[data-case-selected]')?.dataset.casePanel;
+  const syncNavigation = () => {
+    const target = root.querySelector(':target');
+    const activeTab = target?.closest('[data-case-panel]')?.dataset.casePanel ?? selectedTab;
+    tabs.forEach(tab => {
+      if (tab.dataset.caseTab === activeTab) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
     });
-    window.addEventListener('hashchange', () => {
-      const shot = shotFromHash();
-      if (shot) selectShot(shot.dataset.shotId, true);
+    root.querySelectorAll('.studio-assessment-form input[name="tab"]').forEach(input => { input.value = activeTab; });
+    const selected = target?.closest('[data-shot-id]')?.dataset.shotId ?? pickers[0]?.dataset.shotSelect;
+    pickers.forEach(picker => {
+      if (picker.dataset.shotSelect === selected) picker.setAttribute('aria-current', 'true');
+      else picker.removeAttribute('aria-current');
     });
-  }
-
-  const history = root.querySelector('[data-studio-history]');
-  const revealHistory = () => {
-    if (history && window.location.hash === '#verlauf') history.open = true;
   };
-  root.querySelectorAll('[data-open-history]').forEach((link) => {
-    link.addEventListener('click', () => { if (history) history.open = true; });
-  });
-  window.addEventListener('hashchange', revealHistory);
-  revealHistory();
+  window.addEventListener('hashchange', syncNavigation);
+  syncNavigation();
 
   const copyStatus = root.querySelector('[data-copy-status]');
   root.querySelectorAll('[data-copy-target]').forEach((button) => {

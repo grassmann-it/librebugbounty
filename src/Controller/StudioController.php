@@ -15,6 +15,7 @@ use App\Service\ScreenshotComparisonService;
 use App\Service\FindingProblemService;
 use App\Service\InventoryViewService;
 use App\Repository\FindingRepository;
+use App\Repository\FindingReadRepository;
 use App\Repository\RetestRunRepository;
 use App\Repository\ScreenshotJobRepository;
 use App\Entity\Finding;
@@ -50,6 +51,9 @@ final class StudioController
         private readonly \App\Service\FollowUpStatisticsService $followUpStatistics,
         private readonly \App\Service\ReviewQueueService $reviewQueue,
         private readonly \App\Service\FindingStatusProjection $findingStatus,
+        private readonly FindingReadRepository $findingReads,
+        private readonly ScreenshotJobRepository $screenshotJobs,
+        private readonly RetestRunRepository $retestRuns,
         private readonly ?\App\Service\ReportProjectionService $reportProjections = null,
         private readonly ?\App\Service\CribrumClaimService $cribrumClaims = null,
     ) {
@@ -195,14 +199,19 @@ final class StudioController
     public function renderFindingFormError(string $id, Request $request, string $form, \Throwable $exception): Response
     {
         $input = $request->request->all();
+        $tab = match ($form) {
+            'contact-manual', 'contact-suggestion' => 'contacts',
+            'activity', 'reminder', 'reminder-complete', 'disclosure' => 'disclosure',
+            default => null,
+        };
         if (!$exception instanceof FindingFormException) {
             $this->logger->error('Finding form failed: {exception}', ['exception' => $exception]);
 
             return $this->errorPage->render($request, Response::HTTP_INTERNAL_SERVER_ERROR, 'Die Änderung am Fall konnte nicht gespeichert werden.',
-                $this->navigation->findingReturnPath($id, $input), 'Zurück zum Fall');
+                $this->navigation->findingReturnPath($id, $input, $tab), 'Zurück zum Fall');
         }
 
-        return $this->renderFinding($id, $request, ['return_to' => $input['return_to'] ?? null], [
+        return $this->renderFinding($id, $request, ['return_to' => $input['return_to'] ?? null, 'tab' => $tab], [
             'form' => $form,
             'message' => $this->i18n->trans($exception->getMessage()),
             'field' => $exception->field,
@@ -215,6 +224,13 @@ final class StudioController
     private function renderFinding(string $id, Request $request, array $query, ?array $formError = null, int $status = Response::HTTP_OK): Response
     {
         $view = $this->findingDetail->get($id);
+        $i18n = $this->i18n;
+        $readFinding = $this->findingReads->findOneById($id);
+        $status4 = $readFinding === null ? [] : $this->findingStatus->projectList(
+            [$readFinding],
+            $this->screenshotJobs,
+            $this->retestRuns,
+        )[$id];
         $reportProjection = $this->reportProjections?->current($view->finding);
         $reportProjectionCurrent = $this->reportProjections?->isCurrent($view->finding);
         $cribrumClaims = $this->cribrumClaims?->readClaims($view->finding) ?? [];
@@ -241,11 +257,28 @@ final class StudioController
         $error = is_string($query['error'] ?? null) ? $query['error'] : null;
 
         $returnPath = $this->navigation->listReturnPath($query['return_to'] ?? null);
-        $languageReturnPath = match ($formError['form'] ?? null) {
-            'contact-manual', 'contact-suggestion' => $this->navigation->findingReturnPath($id, $query).'#kontakte',
-            'activity', 'reminder', 'reminder-complete', 'disclosure' => $this->navigation->findingReturnPath($id, $query).'#meldung',
-            default => $request->getRequestUri(),
-        };
+        $caseTabs = FindingNavigation::CASE_TABS;
+        $requestedTab = $query['tab'] ?? null;
+        $activeTab = is_string($requestedTab) && isset($caseTabs[$requestedTab])
+            ? $requestedTab
+            : (isset($query['compare_before']) || isset($query['compare_after']) ? 'evidence' : 'overview');
+        $findingPath = '/findings/'.$id;
+        $tabParameters = array_filter(['return_to' => $returnPath]);
+        $comparisonParameters = array_intersect_key($query, array_flip(['compare_before', 'compare_after']));
+        $tabUrl = static fn (string $tab): string => $findingPath.'?'.http_build_query(
+            ['tab' => $tab] + $tabParameters + ($tab === 'evidence' ? $comparisonParameters : []),
+            '',
+            '&',
+            PHP_QUERY_RFC3986,
+        );
+        $diagnosticsUrl = $findingPath.'/diagnostics'
+            .($returnPath === null ? '' : '?'.http_build_query(['return_to' => $returnPath], '', '&', PHP_QUERY_RFC3986));
+        $languageReturnPath = $formError === null ? $request->getRequestUri() : $tabUrl($activeTab);
+        $poc = $view->finding->getPocUrl();
+        $pocParts = parse_url($poc);
+        $canInteractiveReview = !$workState['checksBlocked'] && !$view->finding->isDiscarded()
+            && in_array(strtolower($pocParts['scheme'] ?? ''), ['http', 'https'], true)
+            && ($pocParts['host'] ?? '') !== '' && !preg_match('/[\x00-\x1f\x7f]/', $poc);
 
         return StudioView::response('finding', get_defined_vars(), $status);
     }

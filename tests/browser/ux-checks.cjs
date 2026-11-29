@@ -267,6 +267,89 @@ async function verifyPaletteWithoutJavascript(browser, base) {
   }
 }
 
+async function verifyCaseTabs(page, limits) {
+  const tabs = ['overview', 'evidence', 'review', 'analysis', 'contacts', 'disclosure', 'technical'];
+  const metrics = {};
+  for (const tab of tabs) {
+    await page.locator(`[data-case-tab="${tab}"]`).click();
+    await page.waitForLoadState('load');
+    const selected = page.locator('[data-case-panel]:visible');
+    assert.equal(await selected.count(), 1, `${tab}: one panel should be visible`);
+    assert.equal(await selected.getAttribute('data-case-panel'), tab);
+    assert.equal(new URL(page.url()).searchParams.get('tab'), tab);
+    await selected.locator('details').evaluateAll(nodes => nodes.forEach(node => { node.open = true; }));
+    const measured = await page.evaluate(measure, 'detail');
+    assert.ok(measured.smallTextPercent <= limits.smallTextMaxPercent, `${tab} has ${measured.smallTextElements} text elements below 12 px`);
+    assert.ok(await page.locator('#studio-detail-main').evaluate(node =>
+      node.scrollWidth <= node.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1), `${tab} overflows horizontally`);
+    metrics[tab] = measured.smallTextPercent;
+  }
+  await page.goBack();
+  await page.waitForLoadState('load');
+  assert.equal(await page.locator('[data-case-panel]:visible').getAttribute('data-case-panel'), 'disclosure');
+  return metrics;
+}
+
+async function verifyCaseReviewReturn(page, base) {
+  await page.goto(base + '/review?images=all');
+  const reviewCard = page.locator('[data-review-card]');
+  const reviewId = await reviewCard.getAttribute('data-current-id');
+  const activeShot = reviewCard.locator('[data-review-shot]:visible');
+  const evidence = await activeShot.count() ? await activeShot.getAttribute('data-review-shot') : null;
+  const link = reviewCard.locator('[data-review-return-link]');
+  const returnTo = new URL(await link.getAttribute('href'), base).searchParams.get('return_to');
+  assert.ok(new URL(returnTo, base).searchParams.get('trail'));
+  await link.click();
+  await page.locator('[data-case-tab="evidence"]').click();
+  assert.equal(new URL(page.url()).searchParams.get('return_to'), returnTo);
+  assert.equal(await page.locator('.studio-detail-back').getAttribute('href'), returnTo);
+  await page.locator('.studio-detail-back').click();
+  assert.equal(await reviewCard.getAttribute('data-current-id'), reviewId);
+  if (evidence !== null) assert.equal(await activeShot.getAttribute('data-review-shot'), evidence);
+  assert.equal(page.url(), new URL(returnTo, base).href);
+}
+
+async function verifyCaseWithoutJavascript(browser, base, route) {
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  try {
+    await context.route('**/*', interception => {
+      const request = interception.request();
+      return new URL(request.url()).origin === base && request.method() === 'GET' ? interception.continue() : interception.abort();
+    });
+    await context.addCookies([{ name: 'lbb_locale', value: 'de', url: base }]);
+    const page = await context.newPage();
+    for (const [fragment, tab] of Object.entries({
+      beleg: 'evidence',
+      vergleich: 'evidence',
+      'review-notice': 'review',
+      'studio-observation-history-title': 'review',
+      befundanalyse: 'analysis',
+      kontakte: 'contacts',
+      meldung: 'disclosure',
+      nachverfolgung: 'disclosure',
+      verlauf: 'technical',
+    })) {
+      await page.goto(base + route + '#' + fragment);
+      await page.locator('#' + fragment).waitFor({ state: 'visible', timeout: 4000 });
+      assert.equal(await page.locator('[data-case-panel]:visible').getAttribute('data-case-panel'), tab, fragment);
+    }
+    await page.locator('[data-case-tab="evidence"]').click();
+    await page.waitForLoadState('load');
+    assert.equal(await page.locator('[data-case-panel]:visible').getAttribute('data-case-panel'), 'evidence');
+    const availableShot = page.locator('[data-shot-stage] img:visible');
+    assert.ok(await availableShot.evaluate(image => image.decode().then(() => image.naturalWidth > 0)));
+    const shots = page.locator('[data-shot-select]');
+    assert.equal(await shots.count(), 2, 'The demo case has two filmstrip entries');
+    const secondShot = shots.nth(1);
+    const id = await secondShot.getAttribute('data-shot-select');
+    await secondShot.click();
+    assert.equal(await page.locator('[data-shot-id]:visible').getAttribute('data-shot-id'), id);
+    assert.equal(new URL(page.url()).hash, '#bild-' + id);
+  } finally {
+    await context.close();
+  }
+}
+
 async function probe(context, base, viewport, name, route, limits, baseline, detailId) {
   const result = { viewport, name, route, httpStatus: null, errors: [], blockedExternal: [], metrics: {} };
   // Each route has its own page so late console messages cannot be carried into
@@ -332,6 +415,9 @@ async function probe(context, base, viewport, name, route, limits, baseline, det
         }
       }
     }
+    if (name === 'detail' && result.thresholds.smallTextPercent?.result !== 'within') {
+      result.errors.push({ kind: 'metric', message: `smallTextPercent is ${result.metrics.smallTextPercent}.` });
+    }
     result.baselineDelta = Object.fromEntries(metricNames.filter((key) =>
       Number.isFinite(result.metrics[key]) && Number.isFinite(baseline?.[key]))
       .map((key) => [key, Math.round(100 * (result.metrics[key] - baseline[key])) / 100]));
@@ -344,6 +430,11 @@ async function probe(context, base, viewport, name, route, limits, baseline, det
     }
     result.screenshot = `${viewport}-${name}.png`;
     await page.screenshot({ path: path.join(output, result.screenshot), animations: 'disabled' });
+    if (name === 'detail') {
+      result.caseTabSmallTextPercent = await verifyCaseTabs(page, limits);
+      await verifyCaseReviewReturn(page, base);
+      if (mac) await verifyCaseWithoutJavascript(context.browser(), base, route);
+    }
     if (palette) {
       await verifyPalette(page, palette, detailId);
       if (!mac) await verifyPaletteWithoutJavascript(context.browser(), base);

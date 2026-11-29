@@ -37,7 +37,7 @@ final class FindingWorkController
         if (!is_string($token) || !$this->csrf->isTokenValid(new CsrfToken(($discovery ? 'finding_contact_discovery_' : 'finding_follow_up_').$id, $token))) return $this->errorPage->render($request, 403, 'Ungültiges Formular. Bitte lade die Seite neu.', '/findings', 'Zum Bestand');
         $finding = Uuid::isValid($id) ? $this->findings->find($id) : null;
         if (!$finding instanceof Finding) return $this->errorPage->render($request, 404, 'Fall nicht gefunden.', '/findings', 'Zum Bestand');
-        $return = $this->navigation->findingReturnPath($id, $input);
+        $return = $this->navigation->findingReturnPath($id, $input, $discovery ? 'contacts' : 'disclosure');
         $kind = 'message';
         try {
             if ($discovery) {

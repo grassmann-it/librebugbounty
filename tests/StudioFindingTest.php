@@ -109,6 +109,39 @@ final class StudioFindingTest extends DatabaseTestCase
         self::assertStringContainsString('Der Vergleich benötigt Bildbelege dieses Falls.', $response->getContent());
     }
 
+    public function testCaseTabAndVerdictReturnKeepTheReviewCardContext(): void
+    {
+        $finding = $this->finding('case-tab');
+        $path = $this->studioPath($finding);
+        $returnTo = '/review?images=all&after='.$finding->getId()
+            .'&evidence=00000000-0000-4000-8000-000000000001&trail=00000000-0000-4000-8000-000000000002&card='.$finding->getId();
+        $response = $this->request($path.'?'.http_build_query(['tab' => 'review', 'return_to' => $returnTo]));
+        $html = $response->getContent();
+        self::assertSame(200, $response->getStatusCode());
+        $xpath = $this->xpath($html);
+        self::assertSame('review', $xpath->evaluate('string(//*[@data-case-selected]/@data-case-panel)'));
+        self::assertSame('review', $xpath->evaluate('string(//a[@data-case-tab and @aria-current]/@data-case-tab)'));
+        self::assertSame(7, $xpath->query('//a[@data-case-tab]')->length);
+        self::assertSame($returnTo, $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
+        self::assertSame(1, $xpath->query('//*[@data-case-panel="technical"]//button[@form="assessment-form" and @value="discarded"]')->length);
+        self::assertSame(1, $xpath->query('//*[@data-case-panel="technical"]//form[@data-studio-delete]')->length);
+        self::assertSame(0, $xpath->query('//aside[@id="entscheidung"]//button[@value="discarded"]')->length);
+
+        $saved = $this->request($path.'/assessment', 'POST', [
+            '_token' => $this->token($html, 'assessment'),
+            'assessment' => 'fixed',
+            'return_to' => $returnTo,
+            'tab' => 'review',
+        ]);
+        $this->assertStudioRedirect($saved, $finding);
+        parse_str(parse_url($saved->headers->get('Location'), PHP_URL_QUERY), $query);
+        self::assertSame('review', $query['tab']);
+        self::assertSame($returnTo, $query['return_to']);
+
+        $invalid = $this->xpath($this->request($path.'?tab[]=technical')->getContent());
+        self::assertSame('overview', $invalid->evaluate('string(//*[@data-case-selected]/@data-case-panel)'));
+    }
+
     public function testStoredMarkupAndFailedOrMissingCaptureDiagnosticsAreEscaped(): void
     {
         $finding = $this->finding('escaping');
@@ -287,7 +320,7 @@ final class StudioFindingTest extends DatabaseTestCase
             [$duplicate, ['confirmed', 'fixed']],
         ] as [$finding, $expected]) {
             $studio = $this->request($this->studioPath($finding))->getContent();
-            self::assertSame($expected, $this->assessmentActions($studio));
+            self::assertEqualsCanonicalizing($expected, $this->assessmentActions($studio));
         }
         $legacyText = $this->xpath($this->request($this->studioPath($legacy))->getContent())->evaluate('string(//body)');
         self::assertStringContainsString('Historischer Bestand', $legacyText);

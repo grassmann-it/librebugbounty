@@ -326,6 +326,30 @@ final class InteractiveBrowserNoVncIntegrationTest extends DatabaseTestCase
         self::assertSame('available', $this->panelStatus('noImage', self::A)['state']);
     }
 
+    public function testInteractiveCaseReturnSelectsTheNewEvidenceAndPreservesListContext(): void
+    {
+        $casePath = '/findings/'.$this->id('noImage');
+        $returnTo = $casePath.'?tab=evidence&return_to='.rawurlencode('/review?images=all');
+        $entry = $this->request($this->path('noImage').'?return_to='.rawurlencode($returnTo));
+        self::assertSame(200, $entry->getStatusCode());
+        self::assertSame($returnTo, $this->xpath($entry->getContent())->evaluate('string(//a[@class="interactive-back"]/@href)'));
+        self::assertSame([], $this->worker->state['calls']);
+
+        $started = $this->json($this->post('noImage', 'lease/acquire', self::A, 0), 200);
+        $saved = $this->request($this->path('noImage').'/save', 'POST', [
+            '_token' => $this->token('noImage'), 'channelId' => self::A, 'expectedRevision' => (string) $started['revision'],
+            'expectedCandidateId' => '', 'expectedPocRevision' => '0', 'pocMode' => 'keep', 'return_to' => $returnTo,
+        ]);
+        self::assertSame(303, $saved->getStatusCode(), $saved->getContent());
+        $location = $saved->headers->get('Location');
+        self::assertStringStartsWith($returnTo.'#bild-', $location);
+        $case = $this->request($location);
+        self::assertSame(200, $case->getStatusCode());
+        $xpath = $this->xpath($case->getContent());
+        self::assertSame(1, $xpath->query('//*[@data-case-selected and @data-case-panel="evidence"]//figure[@id="'.parse_url($location, PHP_URL_FRAGMENT).'"]')->length);
+        self::assertSame('/review?images=all', $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
+    }
+
     public function testCommittedSaveReservesClosingBeforeRpcAndPendingCloseCanBeReleased(): void
     {
         $before = $this->snapshot();

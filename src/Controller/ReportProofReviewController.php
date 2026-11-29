@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\FindingNavigation;
 use App\Service\FindingService;
 use App\Service\ReportProjectionService;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -14,7 +15,7 @@ use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 /** Separate explicit evidence attribution; a normal manual verdict is not XSS proof. */
 final class ReportProofReviewController
 {
-    public function __construct(private readonly FindingService $findings, private readonly ReportProjectionService $reports, private readonly CsrfTokenManagerInterface $csrf) {}
+    public function __construct(private readonly FindingService $findings, private readonly ReportProjectionService $reports, private readonly CsrfTokenManagerInterface $csrf, private readonly FindingNavigation $navigation) {}
 
     #[Route('/findings/{id}/report-proof-review', name: 'finding_report_proof_review', methods: ['POST'])]
     public function review(string $id, Request $request): Response
@@ -34,6 +35,6 @@ final class ReportProofReviewController
         } catch (\UnexpectedValueException $error) {
             return new Response($error->getMessage(), 409);
         }
-        return new RedirectResponse('/findings/'.rawurlencode($id).'#worker-proof-review', 303);
+        return new RedirectResponse($this->navigation->findingReturnPath($id, $input, 'review').'#worker-proof-review', 303);
     }
 }

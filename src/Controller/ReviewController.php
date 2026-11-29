@@ -9,6 +9,7 @@ use App\Exception\InteractiveCaptureInvalidatedException;
 use App\Repository\FindingRepository;
 use App\Service\BrowserInteractiveClientInterface;
 use App\Service\FindingDetailService;
+use App\Service\FindingNavigation;
 use App\Service\InteractiveCaptureService;
 use App\Service\ReviewQueueService;
 use App\Service\ReviewDispositionService;
@@ -51,6 +52,7 @@ final class ReviewController
         private readonly ReviewDispositionService $dispositions,
         private readonly \App\Repository\FindingReadRepository $findingReads,
         private readonly \App\Service\FindingStatusProjection $findingStatus,
+        private readonly FindingNavigation $navigation,
         private readonly ?\App\Service\ReportProjectionService $reportProjections = null,
         private readonly ?\App\Service\CribrumClaimService $cribrumClaims = null,
     ) {
@@ -437,7 +439,7 @@ final class ReviewController
                 $this->trails->forward($request->getSession(), $trail, $card);
                 $path = $this->queue->path($view->kind, $view->images, $id, null, $trail['id']);
             } else {
-                $path = '/findings/'.$id;
+                $path = $this->navigation->findingReturnPath($id, $parameters, 'review');
             }
             return new RedirectResponse($path.(str_contains($path, '?') ? '&' : '?').'message='.rawurlencode($message), Response::HTTP_SEE_OTHER, ['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException $error) {

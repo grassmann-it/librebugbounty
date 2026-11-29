@@ -26,13 +26,13 @@ final class ContactRouteController
     {
         $input = $request->request->all();
         if (!is_string($input['_token'] ?? null) || !$this->csrf->isTokenValid(new CsrfToken('finding_contact_route_'.$id, $input['_token']))) {
-            $backPath = Uuid::isValid($id) ? $this->navigation->findingReturnPath($id, $input).'#kontakte' : '/findings';
+            $backPath = Uuid::isValid($id) ? $this->navigation->findingReturnPath($id, $input, 'contacts').'#kontakte' : '/findings';
             $backLabel = Uuid::isValid($id) ? 'Zurück zum Fall' : 'Zum Bestand';
             return $this->errorPage->render($request, 403, 'Ungültiges Formular. Bitte lade die Seite neu.', $backPath, $backLabel);
         }
         $finding = Uuid::isValid($id) ? $this->findings->find($id) : null;
         if (!$finding instanceof Finding) return $this->errorPage->render($request, 404, 'Fall nicht gefunden.');
-        $return = $this->navigation->findingReturnPath($id, $input);
+        $return = $this->navigation->findingReturnPath($id, $input, 'contacts');
         try { $this->routes->save($finding, $input); $message = 'Meldeweg gespeichert. Es wurde keine Nachricht versendet.'; }
         catch (\Throwable $exception) {
             $form = ($input['mode'] ?? null) === 'manual' ? 'contact-manual' : 'contact-suggestion';

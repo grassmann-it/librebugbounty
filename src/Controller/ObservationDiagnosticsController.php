@@ -21,6 +21,7 @@ final class ObservationDiagnosticsController
         private readonly ObservationDiagnostics $diagnostics,
         private readonly UiTranslator $i18n,
         private readonly StudioErrorPage $errorPage,
+        private readonly \App\Service\FindingNavigation $navigation,
     ) {
     }
 
@@ -37,6 +38,8 @@ final class ObservationDiagnosticsController
         );
         $selected = null;
         $requested = $request->query->all()['observation'] ?? '';
+        $returnTo = $this->navigation->listReturnPath($request->query->all()['return_to'] ?? null);
+        $findingBack = $this->navigation->findingReturnPath($id, ['return_to' => $returnTo], 'technical');
         $backPath = '/findings/'.rawurlencode($id).'/diagnostics';
         if (!is_string($requested)) {
             return $this->errorPage->render($request, 400, 'Ungültige Auswahl.', $backPath, 'Zurück zur Diagnose');

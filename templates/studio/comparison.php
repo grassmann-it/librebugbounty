@@ -1,6 +1,6 @@
 <?php /** @var \App\Dto\ScreenshotComparisonView $comparison */ ?>
-<section class="studio-comparison" id="vergleich" aria-labelledby="studio-comparison-title" tabindex="-1" data-screenshot-comparison>
-  <div class="studio-section-heading"><h2 id="studio-comparison-title"><?= $escape($t('Bildvergleich')) ?></h2></div>
+<section class="studio-comparison" id="vergleich" aria-label="<?= $escape($t('Bildvergleich')) ?>" tabindex="-1" data-screenshot-comparison>
+  <h2 class="studio-sr-only" id="studio-comparison-title"><?= $escape($t('Bildvergleich')) ?></h2>
   <p class="studio-detail-hint"><?= $escape($t('Nur gespeicherte Bilder. Die Auswahl ändert weder Bewertung noch Exportgrundlage. Layoutänderungen sind kein Nachweis einer Behebung.')) ?></p>
   <p class="studio-detail-hint" data-comparison-basis>
     <?= $escape($t('Beleg der Bewertung')) ?>:
@@ -12,6 +12,7 @@
   <?php else: ?>
     <form method="get" action="<?= $escape($findingPath) ?>#vergleich" class="studio-comparison-controls" data-comparison-form>
       <?= $returnField ?>
+      <input type="hidden" name="tab" value="evidence">
       <?php foreach (['before' => 'Links / Vorher', 'after' => 'Rechts / Nachher'] as $side => $label): ?>
       <label><?= $escape($t($label)) ?>
         <select name="compare_<?= $escape($side) ?>">
@@ -39,7 +40,7 @@
         </figcaption>
         <?php if ($shot['available']): ?>
           <a class="studio-shot-image-link" href="<?= $escape($shot['url']) ?>" target="_blank" rel="noopener noreferrer" data-comparison-image-link>
-            <img src="<?= $escape($shot['url']) ?>" alt="<?= $escape($t('Gespeicherter Bildbeleg für {side}', ['side' => $t($label)])) ?>" decoding="async" data-comparison-image>
+            <img src="<?= $escape($shot['url']) ?>" alt="<?= $escape($t('Gespeicherter Bildbeleg für {side}', ['side' => $t($label)])) ?>" loading="lazy" decoding="async" data-comparison-image>
           </a>
         <?php endif; ?>
         <div class="studio-shot-missing" data-comparison-missing<?= $shot['available'] ? ' hidden' : '' ?>>

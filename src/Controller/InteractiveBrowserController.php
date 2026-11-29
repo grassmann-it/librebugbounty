@@ -31,6 +31,7 @@ final class InteractiveBrowserController
         private readonly StudioErrorPage $errorPage,
         private readonly ReviewQueueService $queue,
         private readonly ReviewTrail $trails,
+        private readonly \App\Service\FindingNavigation $navigation,
     ) {}
 
     #[Route('/review/{id}/interactive', name: 'studio_review_novnc', methods: ['GET'])]
@@ -44,7 +45,7 @@ final class InteractiveBrowserController
         $t = fn (string $key, array $parameters = []): string => $this->i18n->trans($key, $parameters);
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $csrfToken = $interactiveCsrfToken = $this->csrf->getToken('review_interactive_'.$id)->getValue();
-        $returnPath = $this->returnPath($request->query->get('return_to'));
+        $returnPath = $this->returnPath($request->query->all()['return_to'] ?? null, $id);
         return StudioView::response('review-novnc', get_defined_vars());
     }
 
@@ -198,17 +199,24 @@ final class InteractiveBrowserController
         return $revision ?? throw new \RuntimeException('Interactive revision required.', 400);
     }
 
-    private function returnPath(mixed $value): string
+    private function returnPath(mixed $value, string $id): string
     {
-        if (!is_string($value) || preg_match('/[\x00-\x20\x7f]/', $value)) { return '/review?images=all'; }
+        if (!is_string($value) || !str_starts_with($value, '/') || preg_match('/[\x00-\x20\x7f]/', $value)) { return '/review?images=all'; }
         $parts = parse_url($value);
+        if (is_array($parts) && ($parts['path'] ?? null) === '/findings/'.$id && $value[1] !== '/') {
+            parse_str($parts['query'] ?? '', $query);
+            return $this->navigation->findingReturnPath($id, $query, 'evidence');
+        }
         return is_array($parts) && !isset($parts['scheme']) && !isset($parts['host']) && ($parts['path'] ?? '') === '/review'
             ? $value : '/review?images=all';
     }
 
     private function evidenceReturn(Request $request, Finding $finding, string $evidenceId, mixed $returnTo): string
     {
-        $path = $this->returnPath($returnTo);
+        $path = $this->returnPath($returnTo, $finding->getId());
+        if (str_starts_with($path, '/findings/')) {
+            return $path.'#bild-'.rawurlencode($evidenceId);
+        }
         parse_str((string) parse_url($path, PHP_URL_QUERY), $query);
         $query = array_intersect_key($query, array_flip(['kind', 'images', 'after', 'trail']));
         try {

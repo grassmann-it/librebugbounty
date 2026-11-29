@@ -119,7 +119,7 @@ final class WebController
         if (!$this->validNavigationParameters($parameters)) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für die technische Prüfung.');
         }
-        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters, 'review');
 
         try {
             $finding = $this->findingService->getFindingOrFail($id);
@@ -159,7 +159,7 @@ final class WebController
         if (!$this->validNavigationParameters($parameters)) {
             return $error(Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für den Screenshot-Auftrag.');
         }
-        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters, 'technical');
 
         try {
             $finding = $this->findingService->getFindingOrFail($id);
@@ -208,7 +208,7 @@ final class WebController
                 return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Bewertungsangaben.');
             }
         }
-        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters, ($parameters['assessment'] ?? null) === 'discarded' ? 'technical' : ($parameters['tab'] ?? null));
 
         try {
             $finding = $this->findingService->getFindingOrFail($id);
@@ -267,7 +267,7 @@ final class WebController
         if (($parameters['confirm_correction'] ?? null) !== '1') {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Bitte bestätige die Wiederöffnung des Falls.');
         }
-        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters, $parameters['tab'] ?? null);
 
         try {
             $this->findingService->correctExpiredFix($this->findingService->getFindingOrFail($id), $window);
@@ -290,7 +290,7 @@ final class WebController
         if (!is_string($parameters['notes'] ?? null) || !$this->validNavigationParameters($parameters)) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Notizangaben.');
         }
-        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters, 'overview');
         try {
             $finding = $this->findingService->getFindingOrFail($id);
             $this->findingService->updateNotes($finding, $parameters['notes']);
@@ -311,7 +311,7 @@ final class WebController
         if (!$this->validNavigationParameters($parameters)) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Kontaktangaben.');
         }
-        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters, 'contacts');
         try {
             $finding = $this->findingService->getFindingOrFail($id);
             $this->findingService->markContacted($finding);
@@ -332,7 +332,7 @@ final class WebController
         if (!$this->validNavigationParameters($parameters)) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Versandangaben.');
         }
-        $returnPath = $this->navigation->findingReturnPath($id, $parameters);
+        $returnPath = $this->navigation->findingReturnPath($id, $parameters, 'disclosure');
         try {
             $finding = $this->findingService->getFindingOrFail($id);
             $this->findingService->markSent($finding);
@@ -355,7 +355,7 @@ final class WebController
                 return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Löschangaben.');
             }
         }
-        $failurePath = $this->navigation->findingReturnPath($id, $parameters);
+        $failurePath = $this->navigation->findingReturnPath($id, $parameters, 'technical');
         if (($parameters['confirm_delete'] ?? null) !== '1') {
             return $this->redirectError($this->i18n->trans('Bitte bestätige das endgültige Löschen dieses Falls und seiner Belege.'), $failurePath);
         }

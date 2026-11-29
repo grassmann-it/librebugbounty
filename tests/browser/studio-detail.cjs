@@ -54,8 +54,8 @@ async function main() {
     return result;
   };
   const mark = (description) => { checks.push(description); console.log('PASS ' + description); };
-  const gotoCase = async (id) => {
-    const response = await page.goto(base + '/findings/' + id);
+  const gotoCase = async (id, tab = 'evidence') => {
+    const response = await page.goto(base + '/findings/' + id + '?tab=' + tab);
     assert.equal(response.status(), 200);
     await page.locator('[data-studio-detail]').waitFor();
     assert.match(response.headers()['cache-control'], /(?:^|,\s*)no-store(?:,|$)/);
@@ -73,6 +73,7 @@ async function main() {
     assert.ok(geometry.workspace <= geometry.workspaceClient, `${width}: workspace clips ${geometry.workspace} > ${geometry.workspaceClient}`);
   };
   const layout = async (width, height, save = true) => {
+    await page.waitForLoadState('load');
     await page.setViewportSize({ width, height });
     await page.evaluate(() => {
       document.querySelector('#studio-detail-main').scrollTop = 0;
@@ -85,7 +86,7 @@ async function main() {
         const r = document.querySelector(selector).getBoundingClientRect();
         return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width };
       };
-      return { image: rect('[data-shot-stage]'), evidence: rect('#beleg'), inspector: rect('#entscheidung'), nav: rect('.studio-detail-sections') };
+      return { image: rect('[data-shot-stage]'), evidence: rect('#beleg'), inspector: rect('#entscheidung'), nav: rect('.studio-case-tabs') };
     });
     assert.ok(geometry.image.x >= 0 && geometry.image.right <= width, `${width}: image stage is clipped`);
     assert.ok(geometry.inspector.x >= 0 && geometry.inspector.right <= width, `${width}: inspector is clipped`);
@@ -93,12 +94,12 @@ async function main() {
     if (width > 1100) assert.ok(geometry.inspector.x >= geometry.evidence.right - 1, 'Wide: inspector must sit next to the evidence');
     else assert.ok(geometry.inspector.y >= geometry.evidence.bottom - 1, 'Narrow: inspector must follow the evidence');
     if (save) await screenshot(`studio-detail-${width}x${height}.png`);
-    await page.locator('.studio-detail-sections a[href="#entscheidung"]').click();
     const confirm = page.locator('#assessment-form button[value="confirmed"]');
     await confirm.scrollIntoViewIfNeeded();
     const box = await confirm.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height, `${width}: decision action cannot be reached`);
     if ([720, 390].includes(width)) await screenshot(`studio-detail-${width}-decision.png`, false);
+    await page.locator('[data-case-tab=technical]').click();
     await expand('[data-studio-history]');
     await expand('.studio-basis');
     await noOverflow(width);
@@ -106,6 +107,7 @@ async function main() {
       await page.locator('[data-studio-history]').scrollIntoViewIfNeeded();
       await screenshot('studio-detail-720-history.png', false);
     }
+    await page.locator('[data-case-tab=evidence]').click();
     mark(`${width}×${height}: evidence and reachable decisions, no horizontal overflow including expanded history`);
   };
   const submit = async (trigger, expectedPath) => {
@@ -135,10 +137,10 @@ async function main() {
     mark('Studio detail loads fixture data, separated screenshot/recheck actions, escaped content and no legacy navigation');
 
     await page.waitForFunction(() => {
-      const image = document.querySelector('[data-shot-id]:not([hidden]) img');
+      const image = [...document.querySelectorAll('[data-shot-id] img')].find(img => img.checkVisibility());
       return image?.complete && image.naturalWidth === 960;
     });
-    const imageUrl = await page.locator('[data-shot-id]:not([hidden]) img').getAttribute('src');
+    const imageUrl = await page.locator('[data-shot-id]:visible img').getAttribute('src');
     assert.ok(imageUrl.startsWith('/artifacts/'));
     assert.ok(imageUrl.includes('%20') && imageUrl.includes('%23') && imageUrl.includes('%3F') && imageUrl.includes('%C3%BC'));
     assert.equal(new URL(imageUrl, base).search, '');
@@ -150,20 +152,20 @@ async function main() {
 
     await page.setViewportSize({ width: 960, height: 900 });
     await page.locator(`[data-shot-select="${main.missingEvidenceId}"]`).click();
-    assert.equal(await page.locator('[data-shot-id]:not([hidden])').getAttribute('data-shot-id'), main.missingEvidenceId);
-    assert.match(await page.locator('[data-shot-id]:not([hidden])').innerText(), /Bilddatei nicht verfügbar/);
-    assert.equal(await page.locator('[data-shot-id]:not([hidden]) img').count(), 0);
+    assert.equal(await page.locator('[data-shot-id]:visible').getAttribute('data-shot-id'), main.missingEvidenceId);
+    assert.match(await page.locator('[data-shot-id]:visible').innerText(), /Bilddatei nicht verfügbar/);
+    assert.equal(await page.locator('[data-shot-id]:visible img').count(), 0);
     assert.equal(await page.locator('#studio-observation-basis').inputValue(), '');
     assert.equal(await page.locator('#studio-evidence-basis').inputValue(), '');
     await page.locator(`[data-shot-select="${main.olderEvidenceId}"]`).click();
-    assert.match(await page.locator('[data-shot-id]:not([hidden]) figcaption').innerText(), /Aufnahme: unbekannt/);
+    assert.match(await page.locator('[data-shot-id]:visible figcaption').innerText(), /Aufnahme: unbekannt/);
     await page.locator(`[data-shot-select="${main.latestEvidenceId}"]`).click();
-    assert.match(await page.locator('[data-shot-id]:not([hidden]) figcaption').innerText(), /Aufnahme: 03\.10\.2026/);
+    assert.match(await page.locator('[data-shot-id]:visible figcaption').innerText(), /Aufnahme: 03\.10\.2026/);
     assert.equal(await page.locator('#studio-evidence-basis').inputValue(), '');
     mark('Image selection preserves missing records and unknown capture time without choosing an assessment basis');
 
     const popupPromise = page.waitForEvent('popup');
-    await page.locator('[data-shot-id]:not([hidden]) .studio-shot-image-link').click();
+    await page.locator('[data-shot-id]:visible .studio-shot-image-link').click();
     const popup = await popupPromise;
     await popup.waitForLoadState();
     assert.equal(new URL(popup.url()).origin, origin);
@@ -171,7 +173,7 @@ async function main() {
     await popup.close();
     mark('Original image opens its local artifact in a separate tab');
 
-    await page.locator('.studio-detail-sections a[href="#verlauf"]').click();
+    await page.goto(base + studioPath + '#verlauf');
     assert.equal(await page.locator('[data-studio-history]').evaluate((node) => node.open), true);
     assert.match(await page.locator('[data-studio-history]').innerText(), /Browser-Schutz erkannt.*beendet/);
     assert.equal(await page.evaluate(() => window.__fixtureExecuted), undefined);
@@ -181,7 +183,7 @@ async function main() {
     for (const [name, text] of Object.entries(stateTexts)) {
       await gotoCase(initial.fixtures[name].id);
       assert.match(await page.locator('#beleg').innerText(), text);
-      if (name === 'failed') assert.match(await page.locator('#beleg').innerText(), /Lokaler Aufnahmefehler/);
+      if (name === 'failed') assert.match(await page.locator('#beleg').innerText(), /Die Aufnahme konnte nicht abgeschlossen werden/);
       if (name === 'challenge') await screenshot('studio-detail-challenge.png');
       if (name === 'missing') await screenshot('studio-detail-missing.png');
       await noOverflow(960);
@@ -192,17 +194,21 @@ async function main() {
     await protect(noJs);
     const fallback = await noJs.newPage();
     assert.equal((await fallback.goto(base + studioPath)).status(), 200);
-    assert.equal(await fallback.locator('[data-shot-id]:visible').count(), 3);
+    await fallback.locator('[data-case-tab=evidence]').click();
+    await fallback.waitForLoadState('load');
+    assert.equal(await fallback.locator('[data-shot-id]:visible').count(), 1);
+    await fallback.locator(`[data-shot-select="${main.olderEvidenceId}"]`).click();
+    assert.equal(await fallback.locator('[data-shot-id]:visible').getAttribute('data-shot-id'), main.olderEvidenceId);
     assert.equal(await fallback.locator('#assessment-form button[value="confirmed"]').count(), 1);
     assert.equal(await fallback.locator('[data-studio-notes] textarea').inputValue(), main.initialNotes);
-    await fallback.locator('.studio-detail-sections a[href="#entscheidung"]').click();
+    await fallback.goto(base + studioPath + '#entscheidung');
     assert.equal(new URL(fallback.url()).hash, '#entscheidung');
     await noJs.close();
     mark('Without JavaScript all images, native forms and section anchors remain available');
     assert.deepEqual((await fixture()).snapshot, initial.snapshot, 'All detail reads and image/history selections must leave persisted records unchanged');
     mark('Responsive views, image switching and history reads leave the entire isolated database unchanged');
 
-    await gotoCase(main.id);
+    await gotoCase(main.id, 'overview');
     const newNote = 'Neue gemeinsame Notiz\nzweite Zeile · <nur Text>\n' + 'long-note-'.repeat(90);
     await page.locator('#studio-case-notes').fill(newNote);
     const beforeEnterPosts = postRequests.length;
@@ -219,6 +225,7 @@ async function main() {
     assert.equal(await page.locator('#studio-case-notes').inputValue(), savedNote);
     mark('Notes save explicitly; Enter is a newline; the canonical detail reloads the exact multiline note');
 
+    await page.locator('[data-case-tab=contacts]').click();
     await submit(() => page.locator('form[action$="/mark-contacted"] button').click(), studioPath);
     const contactAt = (await fixture()).snapshot.finding.find((row) => row.id === main.id).contacted_at;
     assert.ok(contactAt);
@@ -253,14 +260,15 @@ async function main() {
     assert.equal(await page.locator('.studio-assessment-value').getAttribute('data-assessment'), 'fixed');
     mark('Explicitly chosen observation/evidence persists its snapshot and the canonical detail keeps correction actions');
 
+    await page.locator('[data-case-tab=technical]').click();
     await expand('.studio-discard');
     await page.locator('#studio-discard-reason').selectOption('duplicate');
-    await submit(() => page.locator('#assessment-form button[value="discarded"]').click(), studioPath);
+    await submit(() => page.locator('[form="assessment-form"][value="discarded"]').click(), studioPath);
     let persistedFinding = (await fixture()).snapshot.finding.find((row) => row.id === main.id);
     assert.equal(persistedFinding.manual_assessment, 'discarded');
     assert.equal(persistedFinding.discard_reason, 'duplicate');
     assert.match(await page.locator('#entscheidung').innerText(), /ignoriert/);
-    assert.equal(await page.locator('#assessment-form button[value="discarded"]').count(), 0);
+    assert.equal(await page.locator('[form="assessment-form"][value="discarded"]').count(), 0);
     await submit(() => page.locator('#assessment-form button[value="confirmed"]').click(), studioPath);
     persistedFinding = (await fixture()).snapshot.finding.find((row) => row.id === main.id);
     assert.equal(persistedFinding.manual_assessment, 'confirmed');

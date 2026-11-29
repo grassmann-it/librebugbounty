@@ -25,8 +25,7 @@ if (($activityError['field'] ?? null) === 'entry_id' || !\Symfony\Component\Uid\
 }
 ?>
 <section class="studio-work-card studio-disclosure-record" id="meldung" aria-labelledby="disclosure-record-title" tabindex="-1" data-disclosure-record>
-  <p class="studio-follow-up-step"><?= $escape($t('Schritte 3 und 4 · Dokumentieren und planen')) ?></p>
-  <h2 id="disclosure-record-title"><?= $escape($t('Meldung & Verlauf')) ?></h2>
+  <h2 id="disclosure-record-title"><?= $escape($t('Meldung & Wiedervorlage')) ?></h2>
   <p class="studio-detail-hint"><?= $escape($t('Nur dokumentieren, nicht versenden. Historische Kontakt- und Versandmarkierungen bleiben unverändert. Wiedervorlagen sind manuell und lösen keine Prüfungen oder Nachrichten aus.')) ?></p>
   <?php $showFormError($errorForForm('disclosure'), 'record-form'); ?>
   <?php if (!$disclosureRecord['available']): ?>
@@ -59,7 +58,7 @@ if (($activityError['field'] ?? null) === 'entry_id' || !\Symfony\Component\Uid\
         </form>
       </div>
       <div>
-        <h3><?= $escape($t('Wiedervorlage')) ?></h3>
+        <h3 id="wiedervorlage"><?= $escape($t('Wiedervorlage')) ?></h3>
         <p class="studio-detail-hint"><?= $escape($t('Termin und nächster Schritt sind nur eine manuelle Erinnerung.')) ?></p>
         <?php $showFormError($completeError, 'record-reminder-complete'); ?>
         <?php if ($recordReminder): ?>
