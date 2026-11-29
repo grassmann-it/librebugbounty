@@ -16,6 +16,7 @@ final class ShortcutSettings
         'review.fixed' => 'ArrowLeft',
         'review.confirmed' => 'ArrowRight',
         'review.skip' => 'Enter',
+        'review.quick_defer' => 'D',
         'review.back' => 'ArrowDown',
         'review.poc' => 'ArrowUp',
         'review.copy' => 'C',
@@ -44,6 +45,7 @@ final class ShortcutSettings
         'review.fixed' => 'Als behoben bewerten',
         'review.confirmed' => 'Als verwundbar bewerten',
         'review.skip' => 'Überspringen',
+        'review.quick_defer' => 'Zurückstellen: Offline/Wartung',
         'review.back' => 'Vorherigen Fall ansehen',
         'review.poc' => 'PoC öffnen',
         'review.copy' => 'PoC kopieren',
@@ -69,7 +71,7 @@ final class ShortcutSettings
     ];
 
     private const ADDED_DEFAULTS = [
-        'review.menu', 'review.details', 'review.controls', 'review.copy',
+        'review.menu', 'review.details', 'review.controls', 'review.copy', 'review.quick_defer',
         'nav.intake', 'nav.review', 'nav.status',
         'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.range', 'inventory.poc', 'inventory.copy',
         'inventory.menu', 'inventory.search',
@@ -93,16 +95,22 @@ final class ShortcutSettings
     }
 
     /** @return array<string, string> */
-    public static function validate(mixed $values): array
+    public static function validate(mixed $values, ?array &$invalidActions = null): array
     {
+        $invalidActions = [];
         if (!is_array($values) || array_diff_key($values, self::DEFAULTS) !== []) {
             throw new \InvalidArgumentException('Ungültige Tastenkürzel.');
         }
         $provided = [];
         $providedScopes = [];
         foreach ($values as $action => $value) {
-            if (!is_string($value)) throw new \InvalidArgumentException('Ungültige Tastenkürzel.');
-            $provided[$action] = self::normalize($value);
+            try {
+                if (!is_string($value)) throw new \InvalidArgumentException('Ungültige Tastenkürzel.');
+                $provided[$action] = self::normalize($value);
+            } catch (\InvalidArgumentException $error) {
+                $invalidActions = [$action];
+                throw $error;
+            }
             $providedScopes[$provided[$action]][strstr($action, '.', true)] = true;
         }
         $bindings = self::DEFAULTS;
@@ -116,12 +124,15 @@ final class ShortcutSettings
                 $value = '';
             }
             if ($value !== '' && str_starts_with($action, 'nav.') && !preg_match('/(?:Ctrl|Alt|Meta)\+/', $value)) {
+                $invalidActions = [$action];
                 throw new \InvalidArgumentException('Seitenwechsel benötigen eine Tastenkombination mit Ctrl, Alt oder Meta.');
             }
             if ($value !== '' && self::overlaps($scope, $used[$value] ?? [])) {
+                $conflicts = array_filter($used[$value], static fn (string $usedScope): bool => self::overlaps($scope, [$usedScope => true]), ARRAY_FILTER_USE_KEY);
+                $invalidActions = [$action, ...array_values($conflicts)];
                 throw new \InvalidArgumentException('Jedes Tastenkürzel darf nur einmal vergeben werden.');
             }
-            if ($value !== '') $used[$value][$scope] = true;
+            if ($value !== '') $used[$value][$scope] = $action;
             $bindings[$action] = $value;
         }
         return $bindings;

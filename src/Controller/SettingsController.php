@@ -59,9 +59,10 @@ final class SettingsController
         }
 
         $savedShortcuts = $shortcutBindings = $this->shortcuts->bindings();
+        $shortcutErrorActions = [];
         if (array_key_exists('shortcut_bindings', $parameters)) {
             try {
-                $shortcutBindings = ShortcutSettings::validate($parameters['shortcut_bindings']);
+                $shortcutBindings = ShortcutSettings::validate($parameters['shortcut_bindings'], $shortcutErrorActions);
                 $values['ui.shortcuts'] = json_encode($shortcutBindings, JSON_THROW_ON_ERROR);
             } catch (\InvalidArgumentException $error) {
                 $errors['shortcut_bindings'] = $this->i18n->trans($error->getMessage());
@@ -74,7 +75,7 @@ final class SettingsController
             }
         }
         if ($errors !== []) {
-            return $this->render($request, $fields, $submitted, $errors, shortcutBindings: $shortcutBindings, savedShortcuts: $savedShortcuts);
+            return $this->render($request, $fields, $submitted, $errors, shortcutBindings: $shortcutBindings, savedShortcuts: $savedShortcuts, shortcutErrorActions: $shortcutErrorActions);
         }
 
         $previousIntervalDays = $this->settings->getRecheckIntervalDays();
@@ -162,6 +163,7 @@ final class SettingsController
         ?string $message = null,
         ?array $shortcutBindings = null,
         ?array $savedShortcuts = null,
+        array $shortcutErrorActions = [],
     ): Response {
         $savedShortcuts ??= $this->shortcuts->bindings();
         $shortcutBindings ??= $savedShortcuts;

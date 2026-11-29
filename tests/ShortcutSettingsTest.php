@@ -20,6 +20,19 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         $this->session = new Session(new MockArraySessionStorage());
     }
 
+    public function testQuickDeferDefaultCanBeReboundAndPreservesAnExistingD(): void
+    {
+        self::assertSame('D', ShortcutSettings::validate([])['review.quick_defer']);
+        $legacy = ShortcutSettings::validate(['review.fixed' => 'D']);
+        self::assertSame('D', $legacy['review.fixed']);
+        self::assertSame('', $legacy['review.quick_defer']);
+
+        $settings = self::getContainer()->get(SettingsService::class);
+        $settings->save(['ui.shortcuts' => json_encode(['review.quick_defer' => 'Shift+D'], JSON_THROW_ON_ERROR)]);
+        self::assertSame('Shift+D', self::getContainer()->get(ShortcutSettings::class)->bindings()['review.quick_defer']);
+        self::assertStringContainsString('Zurückstellen: Offline/Wartung', $this->request('/review')->getContent());
+    }
+
     public function testDefaultsAndLegacySubmissionsPreserveBindingsAndPasteSetting(): void
     {
         $settings = self::getContainer()->get(SettingsService::class);

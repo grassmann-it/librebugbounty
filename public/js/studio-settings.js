@@ -51,5 +51,5 @@
     state.focus({ preventScroll: true });
   });
   update();
-  if (serverErrors) form.querySelector('[aria-invalid="true"]')?.focus();
+  if (serverErrors) (form.querySelector('[aria-invalid="true"]') || form.querySelector('#settings-shortcut-error'))?.focus();
 })();
