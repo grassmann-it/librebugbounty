@@ -55,6 +55,22 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame($before, $this->entityManager->getConnection()->fetchAssociative('SELECT * FROM finding_claim WHERE finding_id=? AND claim=?', [$finding->getId(), 'sql_injection']));
     }
 
+    public function testReviewRendersEvidenceAndDecisionsBesideOneCaseIdentity(): void
+    {
+        $finding = $this->finding('case-column');
+        $this->image($finding);
+        $response = $this->request('/review');
+        self::assertSame(200, $response->getStatusCode());
+        $xpath = $this->xpath($response->getContent());
+
+        self::assertSame(1, $xpath->query('//section[@class="review-evidence"]//*[@data-review-interactive-entry]')->length);
+        self::assertSame(1, $xpath->query('//section[@class="review-evidence"]//*[@data-review-viewer-tools]')->length);
+        self::assertSame($finding->getDomain()->getHostname(), $xpath->evaluate('string(//aside/header//h2)'));
+        self::assertSame(4, $xpath->query('//aside/dl[@class="lbb-status4"]//dt')->length);
+        self::assertSame($finding->getPocUrl(), $xpath->evaluate('string(//aside/section//code[@id="review-url"])'));
+        self::assertSame(1, $xpath->query('//aside/following-sibling::section[@data-review-dock]//*[@data-review-confirm]')->length);
+    }
+
     public function testPermanentInteractiveEntryUsesNewestAvailableJobOnlyForItsRecommendation(): void
     {
         $finding = $this->finding('interactive-trigger-selection');

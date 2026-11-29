@@ -49,6 +49,8 @@ final class ReviewController
         private readonly BrowserInteractiveClientInterface $browserInteractive,
         private readonly FindingDetailService $details,
         private readonly ReviewDispositionService $dispositions,
+        private readonly \App\Repository\FindingReadRepository $findingReads,
+        private readonly \App\Service\FindingStatusProjection $findingStatus,
         private readonly ?\App\Service\ReportProjectionService $reportProjections = null,
         private readonly ?\App\Service\CribrumClaimService $cribrumClaims = null,
     ) {
@@ -1044,6 +1046,13 @@ final class ReviewController
         $formatNumber = fn (int|float $value, int $decimals = 0): string => $this->i18n->formatNumber($value, $decimals);
         $i18nJson = $this->i18n->browserCatalogJson();
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($this->csrf->getToken($tokenId)->getValue()).'">';
+        $i18n = $this->i18n;
+        $readFinding = $view->detail === null ? null : $this->findingReads->findOneById($view->detail->finding->getId());
+        $status4 = $readFinding === null ? [] : $this->findingStatus->project(
+            $readFinding,
+            $view->detail->screenshotJobs[0] ?? null,
+            $view->detail->assessmentState->latestRun,
+        );
         $reportProjection = $view->detail === null ? null : $this->reportProjections?->current($view->detail->finding);
         $reportProjectionCurrent = $view->detail === null ? null : $this->reportProjections?->isCurrent($view->detail->finding);
         $cribrumClaims = $view->detail === null ? [] : ($this->cribrumClaims?->readClaims($view->detail->finding) ?? $view->claims);

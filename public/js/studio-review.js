@@ -57,123 +57,25 @@
     const chromeToggle = root.querySelector('[data-review-chrome-toggle]');
     const modeToggle = root.querySelector('[data-review-focus-toggle]');
     const queuePanel = root.querySelector('[data-review-queue]');
-    const navigation = root.querySelector('[data-review-navigation]');
     const menu = root.querySelector('[data-review-menu]');
-    const imageTools = root.querySelector('[data-review-image-tools]');
-    const imageMeta = root.querySelector('[data-review-image-meta]');
-    const pin = root.querySelector('[data-review-pin]');
-    const header = root.querySelector('[data-studio-header]');
-    const overview = queuePanel?.closest('[data-review-overview]');
-    const queueContent = queuePanel?.querySelector('[data-review-queue-content]');
-    const positionQueue = () => {
-      if (!preferences.active || !queuePanel) return;
-      const box = overview.getBoundingClientRect();
-      const dockBox = root.querySelector('[data-review-dock]')?.getBoundingClientRect() || box;
-      const above = box.top - 12;
-      const below = window.innerHeight - box.bottom - 12;
-      const right = window.innerWidth - dockBox.right - 24;
-      const toolsBox = imageTools && !preferences.hidden ? imageTools.getBoundingClientRect() : null;
-      const besideTools = toolsBox ? toolsBox.left - dockBox.right - 24 : right;
-      const side = right >= 300;
-      const upperWidth = toolsBox && toolsBox.bottom <= dockBox.top ? toolsBox.left - box.left - 12 : box.width;
-      const width = side ? Math.min(390, besideTools >= 300 ? besideTools : right)
-        : Math.min(box.width, upperWidth >= 300 ? upperWidth : box.width);
-      const bottom = toolsBox && dockBox.right + 12 + width > toolsBox.left - 12
-        ? Math.min(dockBox.bottom, toolsBox.top - 12) : dockBox.bottom;
-      queuePanel.dataset.expand = side ? 'right' : below > above ? 'down' : 'up';
-      queuePanel.style.setProperty('--review-queue-room', `${Math.max(0, side ? bottom - 12 : Math.max(above, below))}px`);
-      queuePanel.style.setProperty('--review-queue-width', `${width}px`);
-      const panelHeight = Math.min(queueContent?.getBoundingClientRect().height || 260, Math.max(0, bottom - 12));
-      queuePanel.style.setProperty('--review-queue-offset', `${Math.max(12, bottom - panelHeight) - box.top}px`);
-    };
-    on(queuePanel?.querySelector('summary'), 'click', positionQueue);
-    on(queuePanel, 'toggle', positionQueue);
-    on(window, 'resize', positionQueue);
-    const positionImageTools = () => {
-      if (!imageTools || !preferences.active) return;
-      imageTools.style.removeProperty('bottom');
-      const toolsBox = imageTools.getBoundingClientRect();
-      root.style.setProperty('--review-image-tools-height', `${toolsBox.height}px`);
-      const dockBox = root.querySelector('[data-review-dock]')?.getBoundingClientRect();
-      if (window.innerWidth > 760 && dockBox && dockBox.right + 12 > toolsBox.left) {
-        imageTools.style.bottom = `${window.innerHeight - dockBox.top + 12}px`;
-      }
-    };
-    const toolsObserver = new ResizeObserver(() => { positionImageTools(); positionQueue(); });
-    if (imageTools) toolsObserver.observe(imageTools);
-    if (queueContent) toolsObserver.observe(queueContent);
-    const actionDock = root.querySelector('[data-review-dock]');
-    if (actionDock) toolsObserver.observe(actionDock);
-    on(window, 'resize', positionImageTools);
-    signal.addEventListener('abort', () => toolsObserver.disconnect(), { once: true });
     const viewer = window.LibreReviewViewer.mount(root, signal);
-    // Keep one copy of the forms, evidence and navigation. The native markup is
-    // the classic layout; placeholders put each node back without losing state.
-    const relocate = (node, destination, first = false) => {
-      if (!node || !destination) return () => {};
-      const home = document.createComment('review-layout-home');
-      node.before(home);
-      return (active) => {
-        if (!active) home.after(node);
-        else if (first) destination.prepend(node);
-        else destination.append(node);
-      };
-    };
-    const placements = [
-      relocate(modeToggle, root.querySelector('[data-review-menu-actions]')),
-      relocate(chromeToggle, root.querySelector('[data-review-menu-actions]'), true),
-      relocate(header, navigation),
-      relocate(navigation, root.querySelector('[data-review-menu-panel]')),
-      relocate(root.querySelector('[data-review-case-heading]'), overview, true),
-      relocate(overview, root.querySelector('[data-review-dock-inner]'), true),
-      ...Array.from(root.querySelectorAll('[data-review-evidence-meta]'))
-        .reverse().map(node => relocate(node, root.querySelector('[data-review-poc]'), true))
-    ];
-    const captions = Array.from(root.querySelectorAll('[data-review-shot]')).map(shot => {
-      const caption = shot.querySelector('figcaption');
-      return { shot, caption, place: relocate(caption, imageMeta) };
-    });
-    const updateCaptions = () => captions.forEach(({ shot, caption }) => { if (caption) caption.hidden = preferences.active && shot.hidden; });
-    let classicInspectorOpen = layout.inspector || Boolean(root.querySelector('[data-review-error]'));
-    let focusInspectorOpen = Boolean(preferences.pinned) || Boolean(root.querySelector('[data-review-error]'));
+    viewer.setActive(true);
+
     const applyPreferences = () => {
       root.dataset.reviewChromeHidden = String(preferences.active && preferences.hidden);
-      root.dataset.reviewPinned = String(preferences.active && preferences.pinned);
       chromeToggle.hidden = !preferences.active;
-      chromeToggle.setAttribute('aria-pressed', String(Boolean(preferences.hidden)));
+      chromeToggle.setAttribute('aria-pressed', String(preferences.hidden));
       chromeToggle.querySelector('[data-review-chrome-label]').textContent = preferences.hidden ? t('Bedienelemente anzeigen') : t('Bedienelemente ausblenden');
-      if (pin) {
-        pin.hidden = !preferences.active;
-        pin.setAttribute('aria-pressed', String(Boolean(preferences.pinned)));
-        pin.textContent = preferences.pinned ? t('Seitenleiste lösen') : t('Seitenleiste anheften');
-      }
     };
     const applyMode = () => {
       root.dataset.reviewFocusMode = String(preferences.active);
-      placements.forEach(place => place(preferences.active));
-      captions.forEach(({ place }) => place(preferences.active));
-      updateCaptions();
-      if (menu) { menu.hidden = !preferences.active; menu.open = false; }
-      if (imageTools) imageTools.hidden = !preferences.active;
-      if (queuePanel) queuePanel.open = !preferences.active && (layout.queue || !root.querySelector('[data-review-card]'));
-      if (navigation) navigation.open = !preferences.active;
-      if (inspector) inspector.open = preferences.active ? focusInspectorOpen && !preferences.hidden : classicInspectorOpen;
+      if (menu) menu.hidden = !preferences.active;
       modeToggle.hidden = false;
       modeToggle.setAttribute('aria-pressed', String(preferences.active));
       modeToggle.querySelector('[data-review-focus-label]').textContent = preferences.active ? t('Fokusmodus verlassen') : t('Fokusmodus');
-      const focusKey = window.LibreBugBountyShortcuts?.label('review.focus') ?? 'F';
-      const focusTitle = modeToggle.querySelector('[data-review-focus-label]').textContent + (focusKey ? ` (${focusKey})` : '');
-      modeToggle.setAttribute('aria-label', focusTitle);
-      modeToggle.title = focusTitle;
       applyPreferences();
-      viewer.setActive(preferences.active);
-      positionImageTools();
     };
     const toggleMode = () => {
-      if (inspector) {
-        if (preferences.active) focusInspectorOpen = inspector.open;
-        else classicInspectorOpen = inspector.open;
-      }
       cancelTransition();
       preferences.active = !preferences.active;
       applyMode(); savePreferences(); focusCard();
@@ -181,7 +83,6 @@
     on(modeToggle, 'click', toggleMode);
     const toggleChrome = () => {
       preferences.hidden = !preferences.hidden;
-      if (preferences.hidden) [inspector, queuePanel, navigation].forEach(panel => { if (panel) panel.open = false; });
       if (menu) menu.open = false;
       applyPreferences(); savePreferences(); focusCard();
     };
@@ -189,75 +90,48 @@
     const toggleMenu = () => {
       if (!menu) return;
       menu.open = !menu.open;
-      if (menu.open) {
-        if (queuePanel) queuePanel.open = false;
-        if (inspector && !preferences.pinned) inspector.open = false;
-        menu.querySelector('summary').focus({ preventScroll: true });
-      } else focusCard();
+      if (menu.open) menu.querySelector('summary').focus({ preventScroll: true });
+      else focusCard();
     };
     const toggleInspector = () => {
       if (!inspector) return;
       if (menu) menu.open = false;
-      if (queuePanel) queuePanel.open = false;
       preferences.hidden = false; applyPreferences(); savePreferences();
       inspector.open = !inspector.open;
-      if (inspector.open) inspector.querySelector('summary').focus({ preventScroll: true }); else focusCard();
+      if (inspector.open) inspector.querySelector('summary').focus();
+      else focusCard();
     };
     on(document, 'pointerdown', event => { if (menu?.open && !menu.contains(event.target)) menu.open = false; });
-    on(menu?.querySelector('summary'), 'click', () => {
-      if (!menu.open) {
-        if (queuePanel) queuePanel.open = false;
-        if (inspector && !preferences.pinned) inspector.open = false;
-      }
-    });
-    on(queuePanel?.querySelector('summary'), 'click', () => {
-      if (preferences.active && !queuePanel.open) {
-        if (menu) menu.open = false;
-        if (inspector && !preferences.pinned) inspector.open = false;
-      }
-    });
-    on(pin, 'click', () => { preferences.pinned = !preferences.pinned; applyPreferences(); savePreferences(); });
-    // Close synchronously on summary activation (mouse OR Enter/Space), so the
-    // very next review key works. Async toggle events must never steal focus
-    // from a different field/control or from a newly installed card.
-    [navigation, queuePanel, inspector].filter(Boolean).forEach(panel => {
+    if (inspector) inspector.open ||= layout.inspector;
+    if (queuePanel && root.querySelector('[data-review-card]')) queuePanel.open = layout.queue;
+    [queuePanel, inspector].filter(Boolean).forEach(panel => {
       const summary = panel.querySelector('summary');
       on(summary, 'click', (event) => {
-        if (!panel.open || (!preferences.active && panel === navigation)) return;
+        if (!panel.open) return;
         event.preventDefault(); panel.open = false; focusCard();
       });
       on(panel, 'toggle', () => {
-        if (!preferences.active && panel === inspector) {
-          classicInspectorOpen = layout.inspector = panel.open; saveLayout();
-        }
-        if (!preferences.active && panel === queuePanel && root.querySelector('[data-review-card]')) {
-          layout.queue = panel.open; saveLayout();
-        }
-        if (panel === inspector && preferences.active && !panel.open && preferences.pinned) {
-          preferences.pinned = false; applyPreferences(); savePreferences();
-        }
-        // A queued close may arrive after the user has focused the still-visible
-        // summary again. Keep that focus: otherwise its next Enter becomes Skip.
+        if (panel === inspector) layout.inspector = panel.open;
+        if (panel === queuePanel && root.querySelector('[data-review-card]')) layout.queue = panel.open;
+        saveLayout();
         if (!panel.open && panel.contains(document.activeElement) && !summary?.contains(document.activeElement)) focusCard();
       });
     });
     root.querySelectorAll('[data-review-open-details]').forEach((button) => on(button, 'click', () => {
       if (menu) menu.open = false;
-      if (preferences.active && queuePanel) queuePanel.open = false;
       preferences.hidden = false; applyPreferences(); savePreferences();
-      if (inspector) { inspector.open = true; inspector.querySelector('summary').focus({ preventScroll: true }); }
+      if (inspector) { inspector.open = true; inspector.querySelector('summary').focus(); }
     }));
     root.querySelectorAll('[data-review-open-recovery]').forEach((link) => on(link, 'click', (event) => {
       event.preventDefault();
-      preferences.hidden = false; applyPreferences(); savePreferences();
       if (inspector) inspector.open = true;
       const recovery = root.querySelector('#review-recovery details');
-      if (recovery) { recovery.open = true; recovery.querySelector('summary')?.focus({ preventScroll: true }); recovery.scrollIntoView({ block: 'nearest' }); }
+      if (recovery) { recovery.open = true; recovery.querySelector('summary')?.focus(); }
     }));
     on(document, 'keydown', (event) => {
       if (document.querySelector('dialog[open]')) return;
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-      const panels = preferences.active ? [menu, navigation, inspector, queuePanel] : [inspector, queuePanel];
+      const panels = [menu, inspector, queuePanel];
       const panel = panels.find(panel => panel?.open && panel.contains(document.activeElement)) || panels.find(panel => panel?.open);
       if (panel) { event.preventDefault(); panel.open = false; focusCard(); }
       else if (preferences.active && preferences.hidden) {
@@ -539,7 +413,6 @@
       const selected = shots.find((shot) => shot.dataset.reviewShot === id);
       if (!selected || submitting || root.dataset.reviewArriving === 'true') return;
       shots.forEach((shot) => { shot.hidden = shot !== selected; });
-      updateCaptions();
       root.querySelectorAll('[data-review-shot-link]').forEach((link) => {
         if (link.dataset.reviewShotLink === id) link.setAttribute('aria-current', 'true');
         else link.removeAttribute('aria-current');

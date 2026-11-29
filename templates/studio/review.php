@@ -124,12 +124,8 @@ foreach ($detail?->screenshots ?? [] as $index => $shot) {
 
 $pageTitle = $t('Review').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
 $activeWorkspace = 'review';
-$shellClass = 'studio-review-shell'
-    .($finding !== null || $reviewBackAvailable ? ' review-has-card' : '')
-    .($canKeep ? ' review-has-notice' : '')
-    .($finding !== null && $view->claims !== [] ? ' review-has-claims' : '');
+$shellClass = 'studio-review-shell';
 $shellAttributes = ['data-review-shell' => true, 'data-review-preloads' => json_encode($view->preloadImages, JSON_THROW_ON_ERROR)];
-$collapsibleNavigation = true;
 $bodyAttributes = [
     'data-studio-review' => true,
     'data-review-trail' => $reviewTrailId,
@@ -155,10 +151,35 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<button type="button" class="review-focus-toggle review-button" data-review-focus-toggle data-shortcut-action="review.focus" aria-pressed="false" aria-controls="review-main" hidden><span data-review-focus-label><?= $escape($t('Fokusmodus')) ?></span><kbd data-shortcut-hint="review.focus" hidden>F</kbd></button>
-        <a class="studio-header-link" href="/findings"><?= $escape($t('Zum Bestand')) ?> <span aria-hidden="true">↗</span></a>
+<button type="button" class="review-focus-toggle review-button lbb-btn lbb-btn--small" data-review-focus-toggle data-shortcut-action="review.focus" aria-pressed="false" aria-controls="review-main" hidden><span data-review-focus-label><?= $escape($t('Fokusmodus')) ?></span><kbd data-shortcut-hint="review.focus" hidden>F</kbd></button>
 <?php
 $pageTools = ob_get_clean();
+ob_start();
+?>
+    <?php if ($finding !== null || $reviewBackAvailable): ?>
+      <section class="review-action-dock" aria-label="<?= $escape($t('Entscheidung für den angezeigten Fall')) ?>" data-review-dock>
+        <div class="review-dock-inner" data-review-dock-inner>
+          <div class="review-dock-decisions">
+            <div class="review-dock-notices">
+              <?php if (in_array('classification_changed', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button lbb-btn lbb-btn--small" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_change"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Klassifikationshinweis erledigen')) ?></button><?php endif; ?>
+              <?php if (($reportProjection['wafBlockReview']['pending'] ?? false) || in_array('waf_block', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button lbb-btn lbb-btn--small" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_waf_block"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($locale === 'de' ? 'Geprüft · WAF-Hinweis erledigen' : 'Reviewed · acknowledge WAF notice') ?></button><?php endif; ?>
+              <?php if ($canKeep): ?><button class="review-button lbb-btn lbb-btn--small review-button-keep" type="submit" form="review-assessment-form" name="assessment" value="keep" data-review-keep<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Bewertung behalten')) ?></button><?php endif; ?>
+              <p class="review-delay-status" role="status" aria-live="polite" data-review-delay-status></p><progress class="review-delay-progress" data-review-delay-progress max="1" value="0" hidden></progress>
+            </div>
+            <div class="review-keypad" role="group" aria-label="<?= $escape($t('Prüftasten')) ?>">
+              <?php if ($canOpenPoc): ?><a class="review-button lbb-btn lbb-btn--small review-key-poc" data-shortcut-action="review.poc" href="<?= $escape($pocUrl) ?>" target="_blank" rel="noopener noreferrer" data-review-poc-open><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></a><?php else: ?><button class="review-button lbb-btn lbb-btn--small review-key-poc" data-shortcut-action="review.poc" type="button" disabled><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></button><?php endif; ?>
+              <button class="review-button lbb-btn lbb-btn--small review-key-skip" data-shortcut-action="review.skip" type="submit" form="review-skip-form" data-review-skip<?= $finding === null ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.skip" hidden>Enter</kbd><span><?= $escape($t('Überspringen')) ?></span></button>
+              <button class="review-button lbb-btn lbb-btn--small review-button-fixed review-key-fixed" data-shortcut-action="review.fixed" type="submit" form="review-assessment-form" name="assessment" value="fixed" data-review-fixed<?= !$canAssess ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.fixed" aria-hidden="true" hidden>←</kbd><span><?= $escape($fixedLabel) ?></span></button>
+              <button class="review-button lbb-btn lbb-btn--small review-key-back" data-shortcut-action="review.back" type="submit" form="review-back-form" title="<?= $escape($t('Vorherigen Fall ansehen')) ?>" data-review-back<?= !$reviewBackAvailable ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.back" aria-hidden="true" hidden>↓</kbd><span><?= $escape($t('Zurück')) ?></span></button>
+              <button class="review-button lbb-btn lbb-btn--small review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
+            </div>
+          </div>
+          <p class="review-submit-status" role="status" aria-live="polite" data-review-submit-status></p>
+        </div>
+      </section>
+    <?php endif; ?>
+<?php
+$decisionDock = ob_get_clean();
 ob_start();
 ?>
     <main class="review-workspace" id="review-main" tabindex="-1">
@@ -182,7 +203,7 @@ ob_start();
           <input type="hidden" name="trail" value="<?= $escape($reviewTrailId) ?>">
           <label for="review-kind"><span><?= $escape($t('Review-Anlass')) ?></span><select id="review-kind" name="kind"><?php foreach ($kindLabels as $value => $label): ?><option value="<?= $escape($value) ?>"<?= $view->kind === $value ? ' selected' : '' ?>><?= $escape($t($label).' · '.$formatNumber($view->counts[$value] ?? 0)) ?></option><?php endforeach; ?></select></label>
           <label for="review-images"><span><?= $escape($t('Bildbelege')) ?></span><select id="review-images" name="images"><?php foreach ($imageLabels as $value => $label): ?><option value="<?= $escape($value) ?>"<?= $view->images === $value ? ' selected' : '' ?>><?= $escape($t($label).' · '.$formatNumber($view->counts[$value])) ?></option><?php endforeach; ?></select></label>
-          <button class="review-button review-filter-button" type="submit"><?= $escape($t('Auswahl anwenden')) ?></button>
+          <button class="review-button lbb-btn lbb-btn--small review-filter-button" type="submit"><?= $escape($t('Auswahl anwenden')) ?></button>
           <p class="review-filter-note"><?= $escape($t('Unbewertete Fälle und neue Widersprüche, Unklarheiten oder Fehler nach einem Urteil. Passende Ergebnisse bleiben ohne neuen Hinweis. Zähler für den gesamten Review-Vorrat.')) ?></p>
         </form>
         </details>
@@ -203,7 +224,7 @@ ob_start();
           <details class="review-feedback review-recovery-prompt" open data-review-recovery-prompt>
             <summary><?= $escape($t('Was hält dich bei diesem Fall auf?')) ?> <span><?= $escape($t('Schließen')) ?></span></summary>
             <p><?= $escape($t('Du hast denselben Stand mehrfach übersprungen. Ist der Server nicht erreichbar oder kannst du den PoC gerade nicht prüfen? Du kannst den Fall mit Grund zurückstellen. Enter bleibt Überspringen.')) ?></p>
-            <a class="review-button" href="/findings/<?= $escape($recoveryPrompt) ?>#review-recovery"><?= $escape($t('Übersprungenen Fall zurückstellen')) ?></a>
+            <a class="review-button lbb-btn lbb-btn--small" href="/findings/<?= $escape($recoveryPrompt) ?>#review-recovery"><?= $escape($t('Übersprungenen Fall zurückstellen')) ?></a>
           </details>
         <?php endif; ?>
 
@@ -224,37 +245,14 @@ ob_start();
             <p class="studio-eyebrow"><?= $escape($t($isFirstStart ? 'Manuelle Prüfung' : ($view->total > 0 ? 'Runde beendet' : ($waitingForImages ? 'Bildbelege fehlen' : 'Keine passenden Fälle')))) ?></p>
             <h2 id="review-empty-title" tabindex="-1" data-review-focus><?= $escape($t($isFirstStart ? 'Noch keine Fälle' : ($view->total > 0 ? 'Ende dieser Runde erreicht.' : ($waitingForImages ? 'Noch keine bildbereiten Fälle.' : 'Hier gibt es gerade nichts zu prüfen.')))) ?></h2>
             <p><?= $escape($t($isFirstStart ? 'Erfasse eine URL. Der Screenshot entsteht im Hintergrund; danach kannst du den Fall prüfen, bewerten und exportieren.' : ($view->total > 0 ? 'Übersprungene Fälle bleiben offen. Du kannst sie in einer neuen Runde wieder ansehen.' : ($waitingForImages ? 'In dieser Auswahl sind noch Fälle ohne lesbares Bild offen. Laufende Aufnahmen erscheinen nach dem Neuladen. Du kannst die Fälle auch ohne Bild ansehen.' : 'Ändere die Auswahl oder schau später noch einmal vorbei.')))) ?></p>
-            <div><?php if ($isFirstStart): ?><a class="review-button review-button-primary" data-first-start-cta href="/"><?= $escape($t('URL erfassen')) ?></a><?php elseif ($view->total > 0): ?><a class="review-button review-button-primary" href="<?= $escape($view->restartPath) ?>"><?= $escape($t('Neue Runde starten')) ?></a><?php elseif ($waitingForImages): ?><a class="review-button review-button-primary" href="<?= $escape($view->restartPath) ?>"><?= $escape($t('Vorrat neu laden')) ?></a><a class="review-text-link" href="<?= $escape($reviewUrl(['images' => 'all', 'after' => ''])) ?>"><?= $escape($t('Auch ohne Bild ansehen')) ?></a><?php elseif ($view->images !== 'all' && $view->counts['all'] > 0): ?><a class="review-button" href="<?= $escape($reviewUrl(['images' => 'all', 'after' => ''])) ?>"><?= $escape($t('Alle Bildzustände ansehen')) ?></a><?php endif; ?><a class="review-text-link" href="/findings"><?= $escape($t('Zum Bestand')) ?> <span aria-hidden="true">↗</span></a></div>
+            <div><?php if ($isFirstStart): ?><a class="review-button lbb-btn lbb-btn--small lbb-btn--primary" data-first-start-cta href="/"><?= $escape($t('URL erfassen')) ?></a><?php elseif ($view->total > 0): ?><a class="review-button lbb-btn lbb-btn--small lbb-btn--primary" href="<?= $escape($view->restartPath) ?>"><?= $escape($t('Neue Runde starten')) ?></a><?php elseif ($waitingForImages): ?><a class="review-button lbb-btn lbb-btn--small lbb-btn--primary" href="<?= $escape($view->restartPath) ?>"><?= $escape($t('Vorrat neu laden')) ?></a><a class="review-text-link" href="<?= $escape($reviewUrl(['images' => 'all', 'after' => ''])) ?>"><?= $escape($t('Auch ohne Bild ansehen')) ?></a><?php elseif ($view->images !== 'all' && $view->counts['all'] > 0): ?><a class="review-button lbb-btn lbb-btn--small" href="<?= $escape($reviewUrl(['images' => 'all', 'after' => ''])) ?>"><?= $escape($t('Alle Bildzustände ansehen')) ?></a><?php endif; ?><a class="review-text-link" href="/findings"><?= $escape($t('Zum Bestand')) ?> <span aria-hidden="true">↗</span></a></div>
           </section>
+          <?= $decisionDock ?>
         <?php else: ?>
           <article class="review-card" data-review-card data-current-id="<?= $escape($finding->getId()) ?>">
-            <header class="review-case-heading" data-review-case-heading>
-              <div class="review-case-title"><p class="studio-eyebrow"><?= $escape($t('Fall')) ?> <?= $escape(substr($finding->getId(), 0, 8)) ?> · <?= $escape($finding->getType()) ?></p><h2 tabindex="-1" data-review-focus><?= $escape($finding->getDomain()->getHostname()) ?></h2><p><?= $escape($finding->getTitle()) ?></p></div>
-              <?php if ($canInteractiveReview): ?><a class="review-button review-interactive-entry<?= $hasUnresolvedChallenge ? ' review-interactive-recommended' : '' ?>" href="<?= $escape('/review/'.$finding->getId().'/interactive?return_to='.rawurlencode($view->currentPath)) ?>" data-review-interactive-entry><?= $escape($t('Interaktiv prüfen')) ?></a><?php else: ?><button class="review-button review-interactive-entry" type="button" disabled title="<?= $escape($t(!$checksAllowed ? 'Prüfungen gesperrt' : 'Für diese URL ist keine interaktive Aufnahme möglich.')) ?>"><?= $escape($t('Interaktiv prüfen')) ?></button><?php endif; ?>
-              <a class="review-text-link" href="<?= $escape($findingLink) ?>" data-review-return-link><?= $escape($t('Fall öffnen')) ?> <span aria-hidden="true">↗</span></a>
-              <a class="review-text-link" href="#review-recovery" data-review-open-recovery><?= $escape($t('Zurückstellen')) ?></a>
-            </header>
             <div class="review-card-layout">
               <section class="review-evidence" aria-label="<?= $escape($t('Bildbeleg')) ?>">
-                <div class="review-section-heading" data-review-evidence-meta><h3 id="review-evidence-title"><?= $escape($t('Bildbeleg')) ?></h3><span><?= $escape($t('{count} gespeichert', ['count' => $formatNumber(count($detail->screenshots))])) ?></span></div>
-                <?php if ($latestJob !== null): ?>
-                  <div class="review-capture-state" data-review-evidence-meta data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>">
-                    <span class="studio-status" data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>"><?= $escape($jobLabel($latestJob->getStatus())) ?></span>
-                    <span><?= $escape($t('Beauftragt: {value}', ['value' => $formatTime($latestJob->getRequestedAt(), true)])) ?></span>
-                    <?php if ($latestJob->getStatus() === 'failed'): ?><p><?= $escape(FindingReadLabels::screenshotFailure($t, $latestJob)) ?></p><?php elseif (in_array($latestJob->getStatus(), ['queued', 'running'], true)): ?><p><?= $escape($t('Neue Aufnahme läuft im Hintergrund. Nach Abschluss die Seite neu laden.')) ?></p><?php endif; ?>
-                    <?php $metadata = $latestCaptureMetadata; ?>
-                    <?php if (($metadata['challengeDetected'] ?? false) === true): ?><p class="review-challenge"><?= $escape($t(($metadata['challengeCleared'] ?? false) === true ? 'Browser-Schutz wurde erkannt und beendet.' : 'Browser-Schutz blieb aktiv; die Aufnahme kann eine Schutzseite zeigen.')) ?></p><?php endif; ?>
-                    <?php if (($metadata['interactive'] ?? false) === true): ?><p class="review-challenge"><?= $escape($t('Interaktive Aufnahme')) ?></p><?php endif; ?>
-
-                  </div>
-                <?php endif; ?>
-                <?php if (count($detail->screenshots) > 1): ?>
-                  <nav class="review-shot-picker" data-review-evidence-meta aria-label="<?= $escape($t('Bildbeleg auswählen')) ?>">
-                    <?php foreach ($detail->screenshots as $index => $shot): ?>
-                      <a href="<?= $escape($reviewUrl(['evidence' => $shot['evidence']->getId()])) ?>" data-review-shot-link="<?= $escape($shot['evidence']->getId()) ?>"<?= $selectedEvidenceId === $shot['evidence']->getId() ? ' aria-current="true"' : '' ?>><span><?= $escape($t('Bild {number}', ['number' => $formatNumber($index + 1)])) ?><?php if (($shot['job']?->getCaptureMetadata()['interactive'] ?? false) === true): ?> · <?= $escape($t('Interaktiv')) ?><?php endif; ?></span><small><?= $escape($shot['available'] ? ($shot['capturedAt'] !== null ? $formatTime($shot['capturedAt'], true) : $t('Aufnahmezeit unbekannt')) : $t('Datei nicht verfügbar')) ?></small></a>
-                    <?php endforeach; ?>
-                  </nav>
-                <?php endif; ?>
+                <div class="review-stage">
                 <?php if (!$hasReadableImage): ?>
                   <div class="review-vnc-primary">
                     <?php $returnPath = $view->currentPath; require __DIR__.'/review-novnc-panel.php'; ?>
@@ -272,21 +270,90 @@ ob_start();
                     </figure>
                   <?php endforeach; ?>
                 <?php endif; ?>
+                  <div class="review-image-tools" data-review-image-tools>
+                    <div class="review-viewer-tools" role="group" aria-label="<?= $escape($t('Bildansicht')) ?>" data-review-viewer-tools hidden>
+                      <button type="button" class="review-button lbb-btn lbb-btn--small" data-review-zoom="out" aria-label="<?= $escape($t('Verkleinern')) ?>">−</button>
+                      <output data-review-zoom-value aria-live="off">100%</output>
+                      <button type="button" class="review-button lbb-btn lbb-btn--small" data-review-zoom="in" aria-label="<?= $escape($t('Vergrößern')) ?>">+</button>
+                      <button type="button" class="review-button lbb-btn lbb-btn--small" data-review-zoom="actual" aria-label="<?= $escape($t('Originalgröße 1:1')) ?>">1:1</button>
+                      <button type="button" class="review-button lbb-btn lbb-btn--small" data-review-zoom="fit"><?= $escape($t('Einpassen')) ?></button>
+                    </div>
+                  </div>
+                </div>
+                <div class="review-filmstrip">
+                <?php if (count($detail->screenshots) > 1): ?>
+                  <nav class="review-shot-picker" data-review-evidence-meta aria-label="<?= $escape($t('Bildbeleg auswählen')) ?>">
+                    <?php foreach ($detail->screenshots as $index => $shot): ?>
+                      <a href="<?= $escape($reviewUrl(['evidence' => $shot['evidence']->getId()])) ?>" data-review-shot-link="<?= $escape($shot['evidence']->getId()) ?>"<?= $selectedEvidenceId === $shot['evidence']->getId() ? ' aria-current="true"' : '' ?>><span><?= $escape($t('Bild {number}', ['number' => $formatNumber($index + 1)])) ?><?php if (($shot['job']?->getCaptureMetadata()['interactive'] ?? false) === true): ?> · <?= $escape($t('Interaktiv')) ?><?php endif; ?></span><small><?= $escape($shot['available'] ? ($shot['capturedAt'] !== null ? $formatTime($shot['capturedAt'], true) : $t('Aufnahmezeit unbekannt')) : $t('Datei nicht verfügbar')) ?></small></a>
+                    <?php endforeach; ?>
+                  </nav>
+                <?php endif; ?>
+              <?php if ($canInteractiveReview): ?><a class="review-button lbb-btn lbb-btn--small review-interactive-entry<?= $hasUnresolvedChallenge ? ' review-interactive-recommended' : '' ?>" href="<?= $escape('/review/'.$finding->getId().'/interactive?return_to='.rawurlencode($view->currentPath)) ?>" data-review-interactive-entry><?= $escape($t('Interaktiv prüfen')) ?></a><?php else: ?><button class="review-button lbb-btn lbb-btn--small review-interactive-entry" type="button" disabled title="<?= $escape($t(!$checksAllowed ? 'Prüfungen gesperrt' : 'Für diese URL ist keine interaktive Aufnahme möglich.')) ?>"><?= $escape($t('Interaktiv prüfen')) ?></button><?php endif; ?>
+                </div>
+                <?php if ($latestJob !== null): ?>
+                  <div class="review-capture-state" data-review-evidence-meta data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>">
+                    <span class="studio-status" data-tone="<?= $escape($jobTone($latestJob->getStatus())) ?>"><?= $escape($jobLabel($latestJob->getStatus())) ?></span>
+                    <span><?= $escape($t('Beauftragt: {value}', ['value' => $formatTime($latestJob->getRequestedAt(), true)])) ?></span>
+                    <?php if ($latestJob->getStatus() === 'failed'): ?><p><?= $escape(FindingReadLabels::screenshotFailure($t, $latestJob)) ?></p><?php elseif (in_array($latestJob->getStatus(), ['queued', 'running'], true)): ?><p><?= $escape($t('Neue Aufnahme läuft im Hintergrund. Nach Abschluss die Seite neu laden.')) ?></p><?php endif; ?>
+                    <?php $metadata = $latestCaptureMetadata; ?>
+                    <?php if (($metadata['challengeDetected'] ?? false) === true): ?><p class="review-challenge"><?= $escape($t(($metadata['challengeCleared'] ?? false) === true ? 'Browser-Schutz wurde erkannt und beendet.' : 'Browser-Schutz blieb aktiv; die Aufnahme kann eine Schutzseite zeigen.')) ?></p><?php endif; ?>
+                    <?php if (($metadata['interactive'] ?? false) === true): ?><p class="review-challenge"><?= $escape($t('Interaktive Aufnahme')) ?></p><?php endif; ?>
+
+                  </div>
+                <?php endif; ?>
               </section>
 
-              <details class="review-inspector" open data-review-inspector><summary><?= $escape($t('Angaben & Optionen')) ?></summary>
-              <aside class="review-source" aria-labelledby="review-source-title" data-review-poc>
-                <button type="button" class="review-button review-pin" data-review-pin aria-pressed="false" hidden><?= $escape($t('Seitenleiste anheften')) ?></button>
-                        <div class="review-state-rail" aria-label="<?= $escape($t('Bewertung und Beobachtung')) ?>">
-              <div><span><?= $escape($t('Manuelle Bewertung')) ?></span><strong><?= $escape($t(FindingReadLabels::assessment($finding->getManualAssessment(), $finding->getDiscardReason()))) ?></strong></div>
-              <div><span><?= $escape($t('Letzte technische Beobachtung')) ?></span><strong><?= $escape($t(FindingReadLabels::observation($latestRun?->getResult()))) ?></strong></div>
-            </div>
+              <aside class="review-case-column" aria-labelledby="review-case-host">
+            <header class="review-case-heading" data-review-case-heading>
+              <div class="review-case-title"><p class="studio-eyebrow"><?= $escape($t('Fall')) ?> <?= $escape(substr($finding->getId(), 0, 8)) ?> · <?= $escape($finding->getType()) ?></p><h2 id="review-case-host" tabindex="-1" data-review-focus><?= $escape($finding->getDomain()->getHostname()) ?></h2><?php if (strcasecmp($finding->getTitle(), $finding->getDomain()->getHostname()) !== 0): ?><p><?= $escape($finding->getTitle()) ?></p><?php endif; ?></div>
+              <a class="review-text-link" href="<?= $escape($findingLink) ?>" data-review-return-link><?= $escape($t('Fall öffnen')) ?> <span aria-hidden="true">↗</span></a>
+              <a class="review-text-link" href="#review-recovery" data-review-open-recovery><?= $escape($t('Zurückstellen')) ?></a>
+            </header>
+                <?php require __DIR__.'/partials/status4.php'; ?>
                 <?php if ($fixedReviewDueAt !== null): ?>
                   <p class="review-history"><strong><?= $escape($t('Nach uneindeutigem Retest automatisch als behoben eingestuft.')) ?></strong><br><?= $escape($t($state->needsConfirmation ? 'Manuelle Prüfung bis {date}' : 'Prüffrist am {date} abgelaufen. Der Fall bleibt behoben.', ['date' => $formatTime($fixedReviewDueAt, true)])) ?></p>
                 <?php endif; ?>
-                <?php $reportSummaryCompact = false; $reportSummaryDeferDetails = false; require __DIR__.'/report-summary.php'; ?>
-                <div class="review-cribrum-host" data-cribrum-panel-host></div>
-
+                <section class="review-source" aria-labelledby="review-source-title" data-review-poc>
+                <div class="review-section-heading"><h3 id="review-source-title"><?= $escape($t('PoC & Angaben')) ?></h3><span class="review-method"><?= $escape($finding->getMethod()) ?></span></div>
+                <?php if (!$checksAllowed): ?><p class="review-muted" data-review-checks-blocked><?= $escape($t('Prüfungen gesperrt')) ?> · <a href="/findings/<?= $escape($finding->getId()) ?>#nachverfolgung"><?= $escape($t('Nachverfolgung')) ?></a></p><?php endif; ?>
+                <section class="review-source-block"><div class="review-source-label"><h4><?= $escape($t('Aktive PoC-URL')) ?></h4><span class="review-url-actions"><?php if ($canOpenPoc): ?><a class="review-text-link" href="<?= $escape($pocUrl) ?>" target="_blank" rel="noopener noreferrer" data-review-poc-open><?= $escape($t('Öffnen')) ?> ↗</a><?php endif; ?><button class="review-copy lbb-btn lbb-btn--small" type="button" data-review-copy="review-url" hidden><?= $escape($t('Kopieren')) ?></button></span></div><code id="review-url" class="review-code"><?= $escape($finding->getPocUrl()) ?></code><?php if ($finding->getPocRevision() > 0): ?><p><?= $escape($t('Ursprünglich gemeldete URL')) ?>: <code><?= $escape($finding->getUrl()) ?></code></p><?php endif; ?></section>
+                <?php if ($canOpenPoc && strtoupper($finding->getMethod()) !== 'GET'): ?><p class="review-muted"><?= $escape($t('Öffnen ruft nur die URL auf; Methode und Request-Parameter werden nicht nachgebildet.')) ?></p><?php endif; ?>
+                <section class="review-source-block"><h4><?= $escape($t('Erwartetes Kennzeichen')) ?></h4><?php if ($finding->getExpectedEvidence() !== null && $finding->getExpectedEvidence() !== ''): ?><code class="review-code"><?= $escape($finding->getExpectedEvidence()) ?></code><?php else: ?><p class="review-absent"><?= $escape($t('Kein Kennzeichen gespeichert.')) ?></p><?php endif; ?></section>
+                  <p class="review-copy-status" role="status" aria-live="polite" data-review-copy-status></p>
+                </section>
+          <?php if ($finding !== null && $view->claims !== []): ?>
+            <fieldset class="review-claims" data-review-claims>
+              <legend><?= $escape($t('Befunde übernehmen')) ?> <span class="review-claim-counter"><output data-review-claim-count><?= $reviewSelectedCount ?>/<?= count($reviewClaimRows) ?></output> <?= $escape($t('ausgewählt')) ?></span> <span class="review-claim-more" data-review-claim-more hidden>↓ <?= $escape($t('Weitere Befunde')) ?></span></legend>
+              <div class="review-claim-list" data-review-claim-list>
+                <?php foreach ($reviewClaimRows as $claimRow): ?>
+                  <?php
+                    $claimName = (string) $claimRow['claim'];
+                    $claimProof = ($claimRow['kind'] ?? null) === 'proof';
+                    $claimCertainty = (string) ($claimRow['selectionState'] ?? $claimRow['state'] ?? $claimRow['suggestedState'] ?? '');
+                    $claimChecked = $claimProof ? (bool) ($claimRow['selectionSeeded'] ?? false) : ($submittedClaimSelection !== null
+                        ? (($submittedClaimSelection[$claimName]['selected'] ?? null) === '1')
+                        : (bool) ($claimRow['selectionSeeded'] ?? false));
+                    $claimSelectable = $canAssess && (bool) ($claimRow['selectionSelectable'] ?? !in_array($claimCertainty, ['rejected', 'resolved', 'stale'], true));
+                    $claimHistorical = !$claimSelectable && in_array($claimCertainty, ['rejected', 'resolved', 'stale'], true);
+                    $claimCatalog = CribrumBadgeCatalog::entry((string) ($claimRow['displayCode'] ?? $claimName), $locale);
+                    $claimTitle = $claimCatalog['known'] ? $claimCatalog['label'] : $t($claimLabels[$claimName] ?? $claimName);
+                    $claimCertaintyLabel = $claimCertainty === '' ? $t('Keine Aussage') : $t($claimStateLabels[$claimCertainty] ?? $claimCertainty);
+                    $claimReasons = is_array($claimRow['reasons'] ?? null) ? array_values(array_filter($claimRow['reasons'], 'is_string')) : [];
+                  ?>
+                  <input type="hidden" form="review-assessment-form" name="claim_selection[<?= $escape($claimName) ?>][revision]" value="<?= $escape((string) ($claimRow['revision'] ?? 0)) ?>">
+                  <label class="review-claim-badge" data-review-claim="<?= $escape($claimName) ?>" data-review-claim-state="<?= $escape($claimCertainty) ?>" data-review-claim-source="<?= $escape((string) ($claimRow['selectionSource'] ?? 'none')) ?>"<?= $claimHistorical ? ' data-review-claim-historical' : '' ?><?= $claimProof ? ' data-review-claim-proof title="'.$escape($t('Gespeicherter Beleg bleibt bestehen.')).'"' : ($claimReasons !== [] ? ' title="'.$escape(implode(' · ', $claimReasons)).'"' : '') ?>>
+                    <input type="checkbox" form="review-assessment-form" name="claim_selection[<?= $escape($claimName) ?>][selected]" value="1"<?= $claimChecked ? ' checked' : '' ?><?= !$claimSelectable ? ' disabled' : '' ?>>
+                    <span class="review-claim-name"><?= $escape($claimTitle) ?></span>
+                    <small><?= $escape($claimCertaintyLabel) ?><?= $claimProof ? ' · '.$escape($t('Mit Beleg')) : '' ?></small>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+              <p class="review-claims-summary"><span><?= $escape($t('Verdacht bleibt Verdacht. Abwahl verwirft den Befund; Vorschlagsregeln werden vorgemerkt.')) ?></span> <span class="review-claims-links"><button type="button" data-review-open-details><?= $escape($t('Belege')) ?></button> · <a href="/settings/cribrum/rule-review"><?= $escape($t('Regeln')) ?></a></span></p>
+            </fieldset>
+          <?php endif; ?>
+              <details class="review-inspector" data-review-inspector<?= $hasError ? ' open' : '' ?>>
+                <summary><?= $escape($t('Angaben & Optionen')) ?></summary>
+                <div class="review-source">
             <?php if ($isRecoveryReview): ?>
               <section class="review-notice" data-review-resumed><h3><?= $escape($t('Zurückgestellter Fall wieder zur Sichtung')) ?></h3><p><?= $escape($t('Die Wiederaufnahme ändert dein Urteil nicht. Prüfe den aktuellen Stand; du kannst die Bewertung beibehalten oder neu entscheiden.')) ?></p></section>
             <?php endif; ?>
@@ -304,18 +371,17 @@ ob_start();
                 <p class="review-notice-hint"><?= $escape($t('Alle offenen Hinweise stehen hier; die letzte technische Beobachtung wird separat gezeigt. Mit „Geprüft · Bewertung behalten“ erledigst du diese Sichtung und behältst Urteil und Bewertungsdatum.')) ?></p>
               </section>
             <?php endif; ?>
-                <div class="review-section-heading"><h3 id="review-source-title"><?= $escape($t('PoC & Angaben')) ?></h3><span class="review-method"><?= $escape($finding->getMethod()) ?></span></div>
-                <?php if (!$checksAllowed): ?><p class="review-muted" data-review-checks-blocked><?= $escape($t('Prüfungen gesperrt')) ?> · <a href="/findings/<?= $escape($finding->getId()) ?>#nachverfolgung"><?= $escape($t('Nachverfolgung')) ?></a></p><?php endif; ?>
-                <section class="review-source-block"><div class="review-source-label"><h4><?= $escape($t('Aktive PoC-URL')) ?></h4><span class="review-url-actions"><?php if ($canOpenPoc): ?><a class="review-text-link" href="<?= $escape($pocUrl) ?>" target="_blank" rel="noopener noreferrer" data-review-poc-open><?= $escape($t('Öffnen')) ?> ↗</a><?php endif; ?><button class="review-copy" type="button" data-review-copy="review-url" hidden><?= $escape($t('Kopieren')) ?></button></span></div><code id="review-url" class="review-code"><?= $escape($finding->getPocUrl()) ?></code><?php if ($finding->getPocRevision() > 0): ?><p><?= $escape($t('Ursprünglich gemeldete URL')) ?>: <code><?= $escape($finding->getUrl()) ?></code></p><?php endif; ?></section>
-                <?php if ($canOpenPoc && strtoupper($finding->getMethod()) !== 'GET'): ?><p class="review-muted"><?= $escape($t('Öffnen ruft nur die URL auf; Methode und Request-Parameter werden nicht nachgebildet.')) ?></p><?php endif; ?>
-                <section class="review-source-block"><h4><?= $escape($t('Erwartetes Kennzeichen')) ?></h4><?php if ($finding->getExpectedEvidence() !== null && $finding->getExpectedEvidence() !== ''): ?><code class="review-code"><?= $escape($finding->getExpectedEvidence()) ?></code><?php else: ?><p class="review-absent"><?= $escape($t('Kein Kennzeichen gespeichert.')) ?></p><?php endif; ?></section>
                 <details class="review-detail-group"><summary><?= $escape($t('Payload & Request-Parameter')) ?></summary>
                 <section class="review-source-block"><h4>Payload</h4><?php if ($finding->getPayload() !== null && $finding->getPayload() !== ''): ?><pre class="review-code"><?= $escape($finding->getPayload()) ?></pre><?php else: ?><p class="review-absent"><?= $escape($t('Keine Payload gespeichert.')) ?></p><?php endif; ?></section>
                 <section class="review-source-block"><h4><?= $escape($t('Request-Parameter')) ?></h4><?php if ($finding->getRequestParams() !== null && $finding->getRequestParams() !== []): ?><pre class="review-code"><?= $escape(json_encode($finding->getRequestParams(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre><?php else: ?><p class="review-absent"><?= $escape($t('Keine zusätzlichen Request-Parameter gespeichert.')) ?></p><?php endif; ?></section>
                 </details>
-                <p class="review-copy-status" role="status" aria-live="polite" data-review-copy-status></p>
+                <details class="review-detail-group">
+                  <summary><?= $escape($t('Technik & Cribrum-Diagnose')) ?></summary>
+                <?php $reportSummaryCompact = false; $reportSummaryDeferDetails = false; require __DIR__.'/report-summary.php'; ?>
+                <div class="review-cribrum-host" data-cribrum-panel-host></div>
 
-                <details class="review-detail-group"<?= $isNotice || $latestRun?->getResult() === 'error' || ($notes !== null && $notes !== '') ? ' open' : '' ?>><summary><?= $escape($t('Verlauf & Notiz')) ?></summary>
+                </details>
+                <details class="review-detail-group"><summary><?= $escape($t('Verlauf & Notiz')) ?></summary>
                 <section class="review-observation" aria-labelledby="review-observation-title">
                   <h4 id="review-observation-title"><?= $escape($t('Letzte technische Beobachtung')) ?></h4><p class="review-observation-value" data-result="<?= $escape($latestRun?->getResult() ?? 'unchecked') ?>"><?= $escape($t(FindingReadLabels::observation($latestRun?->getResult()))) ?></p>
                   <?php if ($latestRun !== null): ?><p class="review-muted"><?= $escape($formatTime($state->latestAt)) ?> · <?= $escape($latestRun->getMode()) ?></p><?php endif; ?>
@@ -349,7 +415,7 @@ ob_start();
                 <label for="review-observation-basis"><?= $escape($t('Beurteilte Beobachtung')) ?><select name="observation_id" id="review-observation-basis"<?= !$canAssess ? ' disabled' : '' ?>><option value=""><?= $escape($t('Unbekannt / keine konkrete Beobachtung')) ?></option><?php foreach ($detail->runs as $run): ?><option value="<?= $escape($run->getId()) ?>"<?= ($submitted['observation_id'] ?? '') === $run->getId() ? ' selected' : '' ?>><?= $escape($t(FindingReadLabels::observation($run->getResult())).' · '.$formatTime($run->getFinishedAt() ?? $run->getStartedAt(), true).' · '.substr($run->getId(), 0, 8)) ?></option><?php endforeach; ?></select></label>
               </div></details>
               <p class="review-decision-hint"><?= $escape($t('Auch ohne Bild kannst du anhand einer eigenen Prüfung entscheiden. Nach dem Speichern folgt der nächste Fall.')) ?></p>
-              <details class="review-discard" data-review-discard<?= ($submitted['assessment'] ?? '') === 'discarded' ? ' open' : '' ?>><summary><?= $escape($t('Fall verwerfen')) ?></summary><div><p><?= $escape($t('Der Fall bleibt gespeichert und wird im normalen Arbeiten ignoriert. Ein unzureichendes Bild kannst du stattdessen überspringen.')) ?></p><label for="review-discard-reason"><?= $escape($t('Grund')) ?><select id="review-discard-reason" name="discard_reason"<?= !$canAssess ? ' disabled' : '' ?>><option value=""><?= $escape($t('Ohne besonderen Grund')) ?></option><option value="duplicate"<?= ($submitted['discard_reason'] ?? '') === 'duplicate' ? ' selected' : '' ?>><?= $escape($t('Duplikat')) ?></option></select></label><button class="review-button review-button-discard" type="submit" name="assessment" value="discarded"<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Verwerfen speichern')) ?></button></div></details>
+              <details class="review-discard" data-review-discard<?= ($submitted['assessment'] ?? '') === 'discarded' ? ' open' : '' ?>><summary><?= $escape($t('Fall verwerfen')) ?></summary><div><p><?= $escape($t('Der Fall bleibt gespeichert und wird im normalen Arbeiten ignoriert. Ein unzureichendes Bild kannst du stattdessen überspringen.')) ?></p><label for="review-discard-reason"><?= $escape($t('Grund')) ?><select id="review-discard-reason" name="discard_reason"<?= !$canAssess ? ' disabled' : '' ?>><option value=""><?= $escape($t('Ohne besonderen Grund')) ?></option><option value="duplicate"<?= ($submitted['discard_reason'] ?? '') === 'duplicate' ? ' selected' : '' ?>><?= $escape($t('Duplikat')) ?></option></select></label><button class="review-button lbb-btn lbb-btn--small review-button-discard" type="submit" name="assessment" value="discarded"<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Verwerfen speichern')) ?></button></div></details>
             </form>
                 <p class="review-image-hint"><?= $escape($t('Bild und technische Beobachtung sind getrennte Belege. Eine zeitliche Nähe belegt keinen gemeinsamen Prüflauf.')) ?></p>
                 <div class="review-gesture" data-review-gesture role="group" hidden aria-label="<?= $escape($t('Nach links wischen für „{fixed}“, nach rechts für „{confirmed}“.', ['fixed' => $fixedLabel, 'confirmed' => $confirmedLabel])) ?>"><span><span aria-hidden="true">←</span> <?= $escape($fixedLabel) ?></span><span class="review-gesture-grip"><?= $escape($t('Wischen')) ?></span><span><?= $escape($confirmedLabel) ?> <span aria-hidden="true">→</span></span></div>
@@ -363,71 +429,20 @@ ob_start();
                       <input type="hidden" name="displayed_evidence_id" value="<?= $escape($selectedEvidenceId ?? '') ?>" data-review-displayed-evidence>
                       <p><?= $escape($t('Der angezeigte Fall wird auf unbewertet gesetzt. Frühere Bewertungen bleiben im Verlauf erhalten.')) ?></p>
                       <label><input type="checkbox" name="confirm_reset" value="1" required> <?= $escape($t('Die Bewertung dieses Falls zurücksetzen.')) ?></label>
-                      <button class="review-button review-button-discard" type="submit"><?= $escape($t('Bewertung zurücksetzen')) ?></button>
+                      <button class="review-button lbb-btn lbb-btn--small review-button-discard" type="submit"><?= $escape($t('Bewertung zurücksetzen')) ?></button>
                     </form>
                   </details>
                 <?php endif; ?>
-              </aside>
+                </div>
               </details>
+              </aside>
+              <?= $decisionDock ?>
             </div>
-
-
           </article>
         <?php endif; ?>
       </div>
     </main>
     <?php if ($finding !== null || $reviewBackAvailable): ?>
-      <section class="review-action-dock" aria-label="<?= $escape($t('Entscheidung für den angezeigten Fall')) ?>" data-review-dock>
-        <div class="review-dock-inner" data-review-dock-inner>
-          <div class="review-dock-case"><strong title="<?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?>"><?= $escape($finding?->getDomain()->getHostname() ?? $t('Runde beendet')) ?></strong></div>
-          <?php if ($finding !== null && $view->claims !== []): ?>
-            <fieldset class="review-claims" data-review-claims>
-              <legend><?= $escape($t('Befunde übernehmen')) ?> <span class="review-claim-counter"><output data-review-claim-count><?= $reviewSelectedCount ?>/<?= count($reviewClaimRows) ?></output> <?= $escape($t('ausgewählt')) ?></span> <span class="review-claim-more" data-review-claim-more hidden>↓ <?= $escape($t('Weitere Befunde')) ?></span></legend>
-              <div class="review-claim-list" data-review-claim-list>
-                <?php foreach ($reviewClaimRows as $claimRow): ?>
-                  <?php
-                    $claimName = (string) $claimRow['claim'];
-                    $claimProof = ($claimRow['kind'] ?? null) === 'proof';
-                    $claimCertainty = (string) ($claimRow['selectionState'] ?? $claimRow['state'] ?? $claimRow['suggestedState'] ?? '');
-                    $claimChecked = $claimProof ? (bool) ($claimRow['selectionSeeded'] ?? false) : ($submittedClaimSelection !== null
-                        ? (($submittedClaimSelection[$claimName]['selected'] ?? null) === '1')
-                        : (bool) ($claimRow['selectionSeeded'] ?? false));
-                    $claimSelectable = $canAssess && (bool) ($claimRow['selectionSelectable'] ?? !in_array($claimCertainty, ['rejected', 'resolved', 'stale'], true));
-                    $claimHistorical = !$claimSelectable && in_array($claimCertainty, ['rejected', 'resolved', 'stale'], true);
-                    $claimCatalog = CribrumBadgeCatalog::entry((string) ($claimRow['displayCode'] ?? $claimName), $locale);
-                    $claimTitle = $claimCatalog['known'] ? $claimCatalog['label'] : $t($claimLabels[$claimName] ?? $claimName);
-                    $claimCertaintyLabel = $claimCertainty === '' ? $t('Keine Aussage') : $t($claimStateLabels[$claimCertainty] ?? $claimCertainty);
-                    $claimReasons = is_array($claimRow['reasons'] ?? null) ? array_values(array_filter($claimRow['reasons'], 'is_string')) : [];
-                  ?>
-                  <input type="hidden" form="review-assessment-form" name="claim_selection[<?= $escape($claimName) ?>][revision]" value="<?= $escape((string) ($claimRow['revision'] ?? 0)) ?>">
-                  <label class="review-claim-badge" data-review-claim="<?= $escape($claimName) ?>" data-review-claim-state="<?= $escape($claimCertainty) ?>" data-review-claim-source="<?= $escape((string) ($claimRow['selectionSource'] ?? 'none')) ?>"<?= $claimHistorical ? ' data-review-claim-historical' : '' ?><?= $claimProof ? ' data-review-claim-proof title="'.$escape($t('Gespeicherter Beleg bleibt bestehen.')).'"' : ($claimReasons !== [] ? ' title="'.$escape(implode(' · ', $claimReasons)).'"' : '') ?>>
-                    <input type="checkbox" form="review-assessment-form" name="claim_selection[<?= $escape($claimName) ?>][selected]" value="1"<?= $claimChecked ? ' checked' : '' ?><?= !$claimSelectable ? ' disabled' : '' ?>>
-                    <span class="review-claim-name"><?= $escape($claimTitle) ?></span>
-                    <small><?= $escape($claimCertaintyLabel) ?><?= $claimProof ? ' · '.$escape($t('Mit Beleg')) : '' ?></small>
-                  </label>
-                <?php endforeach; ?>
-              </div>
-              <p class="review-claims-summary"><span><?= $escape($t('Verdacht bleibt Verdacht. Abwahl verwirft den Befund; Vorschlagsregeln werden vorgemerkt.')) ?></span> <span class="review-claims-links"><button type="button" data-review-open-details><?= $escape($t('Belege')) ?></button> · <a href="/settings/cribrum/rule-review"><?= $escape($t('Regeln')) ?></a></span></p>
-            </fieldset>
-          <?php endif; ?>
-          <div class="review-dock-decisions">
-            <div class="review-dock-notices">
-              <?php if (in_array('classification_changed', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_change"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Klassifikationshinweis erledigen')) ?></button><?php endif; ?>
-              <?php if (($reportProjection['wafBlockReview']['pending'] ?? false) || in_array('waf_block', array_column($view->triggeringObservations, 'reason'), true)): ?><button class="review-button" type="submit" form="review-assessment-form" name="assessment" value="acknowledge_waf_block"<?= !$canAcknowledge ? ' disabled' : '' ?>><?= $escape($locale === 'de' ? 'Geprüft · WAF-Hinweis erledigen' : 'Reviewed · acknowledge WAF notice') ?></button><?php endif; ?>
-              <?php if ($canKeep): ?><button class="review-button review-button-keep" type="submit" form="review-assessment-form" name="assessment" value="keep" data-review-keep<?= !$canAssess ? ' disabled' : '' ?>><?= $escape($t('Geprüft · Bewertung behalten')) ?></button><?php endif; ?>
-              <p class="review-delay-status" role="status" aria-live="polite" data-review-delay-status></p><progress class="review-delay-progress" data-review-delay-progress max="1" value="0" hidden></progress>
-            </div>
-            <div class="review-keypad" role="group" aria-label="<?= $escape($t('Prüftasten')) ?>">
-              <?php if ($canOpenPoc): ?><a class="review-button review-key-poc" data-shortcut-action="review.poc" href="<?= $escape($pocUrl) ?>" target="_blank" rel="noopener noreferrer" data-review-poc-open><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></a><?php else: ?><button class="review-button review-key-poc" data-shortcut-action="review.poc" type="button" disabled><kbd data-shortcut-hint="review.poc" hidden>↑</kbd><span><?= $escape($t('PoC öffnen')) ?></span></button><?php endif; ?>
-              <button class="review-button review-key-skip" data-shortcut-action="review.skip" type="submit" form="review-skip-form" data-review-skip<?= $finding === null ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.skip" hidden>Enter</kbd><span><?= $escape($t('Überspringen')) ?></span></button>
-              <button class="review-button review-button-fixed review-key-fixed" data-shortcut-action="review.fixed" type="submit" form="review-assessment-form" name="assessment" value="fixed" data-review-fixed<?= !$canAssess ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.fixed" aria-hidden="true" hidden>←</kbd><span><?= $escape($fixedLabel) ?></span></button>
-              <button class="review-button review-key-back" data-shortcut-action="review.back" type="submit" form="review-back-form" title="<?= $escape($t('Vorherigen Fall ansehen')) ?>" data-review-back<?= !$reviewBackAvailable ? ' disabled' : '' ?>><kbd data-shortcut-hint="review.back" aria-hidden="true" hidden>↓</kbd><span><?= $escape($t('Zurück')) ?></span></button>
-              <button class="review-button review-key-confirm" data-shortcut-action="review.confirmed" type="submit" form="review-assessment-form" name="assessment" value="confirmed" data-review-confirm<?= !$canAssess ? ' disabled' : '' ?>><span><?= $escape($confirmedLabel) ?></span><kbd data-shortcut-hint="review.confirmed" aria-hidden="true" hidden>→</kbd></button>
-            </div>
-          </div>
-          <p class="review-submit-status" role="status" aria-live="polite" data-review-submit-status></p>
-        </div>
-      </section>
       <form method="post" action="<?= $escape($reviewBackPath) ?>" id="review-back-form" data-review-back-form hidden>
         <input type="hidden" name="_token" value="<?= $escape($reviewBackToken) ?>"><input type="hidden" name="trail_id" value="<?= $escape($reviewTrailId) ?>"><input type="hidden" name="trail_version" value="<?= $reviewTrailVersion ?>">
       </form>
@@ -439,7 +454,7 @@ ob_start();
       <summary aria-label="<?= $escape($t('Fokus-Menü')) ?>" title="<?= $escape($t('Fokus-Menü')) ?>" data-shortcut-action="review.menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><kbd data-shortcut-hint="review.menu" hidden>M</kbd></summary>
       <div class="review-focus-menu-panel" data-review-menu-panel>
         <div class="review-focus-menu-actions" data-review-menu-actions>
-          <?php if ($finding !== null): ?><button type="button" class="review-button" data-review-open-details data-shortcut-action="review.details"><span><?= $escape($t('Angaben & Optionen')) ?></span><kbd data-shortcut-hint="review.details" hidden>I</kbd></button><?php endif; ?>
+          <?php if ($finding !== null): ?><button type="button" class="review-button lbb-btn lbb-btn--small" data-review-open-details data-shortcut-action="review.details"><span><?= $escape($t('Angaben & Optionen')) ?></span><kbd data-shortcut-hint="review.details" hidden>I</kbd></button><?php endif; ?>
         </div>
       </div>
     </details>
@@ -447,19 +462,7 @@ ob_start();
 $pageContent = ob_get_clean();
 ob_start();
 ?>
-    <button type="button" class="review-chrome-toggle review-button" data-review-chrome-toggle data-shortcut-action="review.controls" aria-pressed="false" hidden><span data-review-chrome-label><?= $escape($t('Bedienelemente ausblenden')) ?></span><kbd data-shortcut-hint="review.controls" hidden>H</kbd></button>
-    <?php if ($finding !== null): ?>
-    <div class="review-image-tools" data-review-image-tools hidden>
-    <div class="review-image-meta" data-review-image-meta></div>
-    <div class="review-viewer-tools" role="group" aria-label="<?= $escape($t('Bildansicht')) ?>" data-review-viewer-tools hidden>
-      <button type="button" class="review-button" data-review-zoom="out" aria-label="<?= $escape($t('Verkleinern')) ?>">−</button>
-      <output data-review-zoom-value aria-live="off">100%</output>
-      <button type="button" class="review-button" data-review-zoom="in" aria-label="<?= $escape($t('Vergrößern')) ?>">+</button>
-      <button type="button" class="review-button" data-review-zoom="actual" aria-label="<?= $escape($t('Originalgröße 1:1')) ?>">1:1</button>
-      <button type="button" class="review-button" data-review-zoom="fit"><?= $escape($t('Einpassen')) ?></button>
-    </div>
-    </div>
-    <?php endif; ?>
+    <button type="button" class="review-chrome-toggle review-button lbb-btn lbb-btn--small" data-review-chrome-toggle data-shortcut-action="review.controls" aria-pressed="false" hidden><span data-review-chrome-label><?= $escape($t('Bedienelemente ausblenden')) ?></span><kbd data-shortcut-hint="review.controls" hidden>H</kbd></button>
 <?php
 $afterNavigation = ob_get_clean();
 ob_start();

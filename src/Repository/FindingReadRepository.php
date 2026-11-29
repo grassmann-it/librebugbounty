@@ -33,10 +33,25 @@ final class FindingReadRepository
     /** @return list<FindingReadView> */
     public function findPage(FindingReadFilter $filter, int $limit = 50, int $offset = 0): array
     {
+        return $this->readPage($filter, $limit, $offset);
+    }
+
+    public function findOneById(string $id): ?FindingReadView
+    {
+        return $this->readPage(new FindingReadFilter(scope: 'all'), 1, 0, $id)[0] ?? null;
+    }
+
+    /** @return list<FindingReadView> */
+    private function readPage(FindingReadFilter $filter, int $limit, int $offset, ?string $id = null): array
+    {
         if ($limit < 1 || $offset < 0) {
             throw new \InvalidArgumentException('Page limit must be positive and offset must not be negative.');
         }
         [$where, $parameters] = $this->where($filter);
+        if ($id !== null) {
+            $where .= ($where === '' ? ' WHERE ' : ' AND ').'f.id = :id';
+            $parameters['id'] = $id;
+        }
         [$workColumns, $workJoins] = $this->workbasketProjection($filter);
         $hasReviewDisposition = ReviewDispositionService::available($this->connection);
         $deferredColumns = $hasReviewDisposition
