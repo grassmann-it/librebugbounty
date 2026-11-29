@@ -73,7 +73,7 @@ final class ReviewBackTest extends DatabaseTestCase
         self::assertSame($written, $this->snapshot(), 'Back and the returned page do not write to the case.');
         $xpath = $this->xpath($returnedB);
         self::assertSame(1, $xpath->query('//*[@data-shortcut-action="review.back" and @form="review-back-form"]')->length);
-        self::assertSame(1, $xpath->query('//form[@id="review-reset-form" and ancestor::details[@class="review-reset"] and not(ancestor::*[@data-review-dock])]//input[@name="confirm_reset" and @required and not(@checked)]')->length);
+        self::assertSame(1, $xpath->query('//form[@id="review-reset-form" and ancestor::details[@class="review-reset"] and ancestor::details[@data-review-menu and not(@open)]]//input[@name="confirm_reset" and @required and not(@checked)]')->length);
         self::assertSame(0, $xpath->query('//form[@id="review-reset-form"]//*[@data-shortcut-action]')->length);
         $resetB = $this->reset($returnedB);
         self::assertSame(303, $resetB->getStatusCode());

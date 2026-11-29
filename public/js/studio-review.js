@@ -69,7 +69,6 @@
     };
     const applyMode = () => {
       root.dataset.reviewFocusMode = String(preferences.active);
-      if (menu) menu.hidden = !preferences.active;
       modeToggle.hidden = false;
       modeToggle.setAttribute('aria-pressed', String(preferences.active));
       modeToggle.querySelector('[data-review-focus-label]').textContent = preferences.active ? t('Fokusmodus verlassen') : t('Fokusmodus');
@@ -83,25 +82,37 @@
     on(modeToggle, 'click', toggleMode);
     const toggleChrome = () => {
       preferences.hidden = !preferences.hidden;
-      if (menu) menu.open = false;
+      closeMenu();
       applyPreferences(); savePreferences(); focusCard();
     };
     on(chromeToggle, 'click', toggleChrome);
+    const menuSummary = menu?.querySelector('summary');
+    let menuReturnFocus;
+    const closeMenu = (returnFocus = false) => {
+      if (!menu?.open) return;
+      menu.open = false;
+      if (returnFocus) (menuReturnFocus || menuSummary).focus({ preventScroll: true });
+      menuReturnFocus = null;
+    };
     const toggleMenu = () => {
       if (!menu) return;
-      menu.open = !menu.open;
-      if (menu.open) menu.querySelector('summary').focus({ preventScroll: true });
-      else focusCard();
+      if (menu.open) closeMenu(true);
+      else {
+        menuReturnFocus = document.activeElement;
+        menu.open = true;
+        menuSummary.focus({ preventScroll: true });
+      }
     };
+    on(menuSummary, 'click', () => { menuReturnFocus = menu.open ? null : menuSummary; });
     const toggleInspector = () => {
       if (!inspector) return;
-      if (menu) menu.open = false;
+      closeMenu();
       preferences.hidden = false; applyPreferences(); savePreferences();
       inspector.open = !inspector.open;
       if (inspector.open) inspector.querySelector('summary').focus();
       else focusCard();
     };
-    on(document, 'pointerdown', event => { if (menu?.open && !menu.contains(event.target)) menu.open = false; });
+    on(document, 'pointerdown', event => { if (!menu?.contains(event.target)) closeMenu(); });
     if (inspector) inspector.open ||= layout.inspector;
     if (queuePanel && root.querySelector('[data-review-card]')) queuePanel.open = layout.queue;
     [queuePanel, inspector].filter(Boolean).forEach(panel => {
@@ -121,18 +132,22 @@
       event.preventDefault();
       if (menu) menu.open = false;
       preferences.hidden = false; applyPreferences(); savePreferences();
-      if (inspector) { inspector.open = true; inspector.querySelector('summary').focus(); }
-    }));
-    root.querySelectorAll('[data-review-open-recovery]').forEach((link) => on(link, 'click', (event) => {
-      event.preventDefault();
-      if (inspector) inspector.open = true;
-      const recovery = root.querySelector('#review-recovery details');
-      if (recovery) { recovery.open = true; recovery.querySelector('summary')?.focus(); }
+      if (inspector) {
+        inspector.open = true;
+        const target = button.hasAttribute('data-review-open-evidence')
+          ? inspector.querySelector('[data-review-diagnostics]') : inspector;
+        target.open = true;
+        target.querySelector('summary').focus();
+      }
     }));
     on(document, 'keydown', (event) => {
       if (document.querySelector('dialog[open]')) return;
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-      const panels = [menu, inspector, queuePanel];
+      if (menu?.open) {
+        event.preventDefault(); closeMenu(true);
+        return;
+      }
+      const panels = [inspector, queuePanel];
       const panel = panels.find(panel => panel?.open && panel.contains(document.activeElement)) || panels.find(panel => panel?.open);
       if (panel) { event.preventDefault(); panel.open = false; focusCard(); }
       else if (preferences.active && preferences.hidden) {
@@ -143,16 +158,12 @@
     const claimPanel = root.querySelector('[data-review-claims]');
     const claimList = claimPanel?.querySelector('[data-review-claim-list]');
     const claimCounter = claimPanel?.querySelector('[data-review-claim-count]');
-    const claimMore = claimPanel?.querySelector('[data-review-claim-more]');
     const updateClaimSummary = () => {
       if (!claimList) return;
       const boxes = Array.from(claimList.querySelectorAll('input[type="checkbox"]'));
       if (claimCounter) claimCounter.textContent = `${boxes.filter(box => box.checked).length}/${boxes.length}`;
-      if (claimMore) claimMore.hidden = claimList.scrollHeight <= claimList.clientHeight + 2
-        || claimList.scrollTop + claimList.clientHeight >= claimList.scrollHeight - 2;
     };
     on(claimPanel, 'change', updateClaimSummary);
-    on(claimList, 'scroll', updateClaimSummary);
     on(modeToggle, 'click', () => window.requestAnimationFrame(updateClaimSummary));
     on(window, 'resize', updateClaimSummary);
     updateClaimSummary();
@@ -377,7 +388,7 @@
           return;
         }
         if (actionForm === form && ['confirmed', 'fixed', 'keep'].includes(event.submitter.value)) {
-          const reason = form.querySelector('[name="discard_reason"]');
+          const reason = form.elements.namedItem('discard_reason');
           if (reason) reason.value = '';
         }
         if (window.LibreReviewQueue?.trySubmit(actionForm, event.submitter)) { event.preventDefault(); return; }
@@ -446,22 +457,39 @@
     });
 
     const copyStatus = root.querySelector('[data-review-copy-status]');
-    if (navigator.clipboard?.writeText) {
-      root.querySelectorAll('[data-review-copy]').forEach((button) => {
-        const text = document.getElementById(button.dataset.reviewCopy);
-        if (!text) return;
-        button.hidden = false;
-        on(button, 'click', async (event) => {
-          if (submitting) return;
+    const copyButton = root.querySelector('[data-review-copy="review-url"]');
+    const copyText = copyButton && document.getElementById(copyButton.dataset.reviewCopy);
+    const copyPoc = async (event) => {
+      if (!copyText || submitting || root.dataset.reviewArriving === 'true') return;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(copyText.textContent);
+        } else {
+          // Local HTTP demos may lack the secure-context clipboard API.
+          const field = document.createElement('textarea');
+          field.className = 'lbb-visually-hidden';
+          field.value = copyText.textContent;
+          field.readOnly = true;
+          field.tabIndex = -1;
+          const previous = document.activeElement;
+          root.append(field);
           try {
-            await navigator.clipboard.writeText(text.textContent);
-            if (copyStatus) copyStatus.textContent = t('URL kopiert.');
-            if (event.detail > 0 && !window.getSelection()?.toString()) focusCard();
-          } catch {
-            if (copyStatus) copyStatus.textContent = t('Markiere die URL und kopiere sie manuell.');
+            field.select();
+            if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+          } finally {
+            field.remove();
+            previous?.focus({ preventScroll: true });
           }
-        });
-      });
+        }
+        if (copyStatus) copyStatus.textContent = t('URL kopiert.');
+        if (event?.detail > 0 && !hasSelection()) focusCard();
+      } catch {
+        if (copyStatus) copyStatus.textContent = t('Markiere die URL und kopiere sie manuell.');
+      }
+    };
+    if (copyText) {
+      copyButton.hidden = false;
+      on(copyButton, 'click', copyPoc);
     }
 
     const hasSelection = () => Boolean(window.getSelection()?.toString());
@@ -478,31 +506,52 @@
         if (!submitting && event.detail > 0 && !hasSelection()) focusCard();
       });
     });
-    const defaultKeys = { fixed: 'ArrowLeft', confirmed: 'ArrowRight', skip: 'Enter', back: 'ArrowDown', poc: 'ArrowUp', focus: 'f', menu: 'm', details: 'i', controls: 'h' };
+    const defaultKeys = { fixed: 'ArrowLeft', confirmed: 'ArrowRight', skip: 'Enter', back: 'ArrowDown', poc: 'ArrowUp', focus: 'f', menu: 'm', details: 'i', controls: 'h', copy: 'c' };
     const matchesShortcut = (event, action) => window.LibreBugBountyShortcuts
       ? window.LibreBugBountyShortcuts.matches(event, `review.${action}`)
       : !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === defaultKeys[action];
     window.LibreBugBountyShortcuts?.refresh(root);
+    // At most one eligible claim per number key. Custom Review shortcuts
+    // retain priority, and additional findings remain selectable by Tab/click.
+    const claimShortcuts = new Map();
+    const occupiedKeys = Object.keys(defaultKeys).map(action => window.LibreBugBountyShortcuts?.label(`review.${action}`));
+    const availableDigits = [...'123456789'].filter(digit => !occupiedKeys.includes(digit));
+    claimList?.querySelectorAll('[data-review-claim]:has(input:enabled)').forEach((row, index) => {
+      const digit = availableDigits[index];
+      if (!digit) return;
+      const hint = row.querySelector('[data-review-claim-key]');
+      const checkbox = row.querySelector('input[type="checkbox"]');
+      hint.textContent = digit;
+      hint.hidden = false;
+      checkbox.setAttribute('aria-keyshortcuts', digit);
+      claimShortcuts.set(digit, checkbox);
+    });
     on(document, 'keydown', (event) => {
       if (document.querySelector('dialog[open]')) return;
       if (event.target instanceof Element && event.target.closest('[data-review-novnc]')) return;
       const nativeActivation = ['Enter', ' '].includes(event.key) && interactive(event.target);
-      const displayAction = ['focus', ...(preferences.active ? ['menu', 'details', 'controls'] : [])].find(action => matchesShortcut(event, action));
+      const displayAction = ['focus', 'menu', 'details', 'copy', ...(preferences.active ? ['controls'] : [])].find(action => matchesShortcut(event, action));
       if (displayAction && !event.defaultPrevented && !event.isComposing && !editable(event.target) && !nativeActivation && !hasSelection()) {
         event.preventDefault();
-        if (!event.repeat) ({ focus: toggleMode, menu: toggleMenu, details: toggleInspector, controls: toggleChrome })[displayAction]();
+        if (!event.repeat) ({ focus: toggleMode, menu: toggleMenu, details: toggleInspector, controls: toggleChrome, copy: copyPoc })[displayAction]();
         return;
       }
       // Native Enter still activates a focused action once, regardless of its
       // configured global shortcut. A held key must not submit a series.
       if (event.repeat && event.key === 'Enter' && event.target instanceof Element
-        && event.target.closest('[data-review-poc-open], [data-review-fixed], [data-review-confirm], [data-review-back], [data-review-skip], [data-review-keep], [data-review-form] button[type="submit"]')) {
+        && event.target.closest('[data-review-poc-open], [data-review-fixed], [data-review-confirm], [data-review-back], [data-review-skip], [data-review-keep], [data-review-discard] button[type="submit"], [data-review-form] button[type="submit"]')) {
         event.preventDefault();
         return;
       }
       if (event.defaultPrevented || event.isComposing || interactive(event.target) || hasSelection()) return;
       const action = ['fixed', 'confirmed', 'skip', 'back', 'poc'].find(action => matchesShortcut(event, action));
-      if (!action) return;
+      if (!action) {
+        const checkbox = claimShortcuts.get(event.key);
+        if (!checkbox || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || menu?.open) return;
+        event.preventDefault();
+        if (!event.repeat && !submitting && root.dataset.reviewArriving !== 'true') checkbox.click();
+        return;
+      }
       event.preventDefault();
       if (event.repeat || submitting || root.dataset.reviewArriving === 'true') return;
       if (action === 'confirmed') confirmFinding();

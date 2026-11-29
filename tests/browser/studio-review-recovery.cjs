@@ -31,8 +31,15 @@ async function main() {
     await page.locator('[data-review-focus-toggle]').waitFor({ state: 'visible' });
     const id = await page.locator('[data-studio-review]').getAttribute('data-current-id');
     assert.ok(id);
-    await page.locator('[data-review-open-recovery]').click();
-    assert.equal(await page.locator('[data-review-inspector]').evaluate(node => node.open), true);
+    const menu = page.locator('[data-review-menu]');
+    await page.locator('#review-main').focus();
+    await page.keyboard.press('m');
+    assert.equal(await menu.evaluate(node => node.open), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await menu.evaluate(node => node.open), false);
+    assert.equal(await page.locator('#review-main').evaluate(node => node === document.activeElement), true);
+    await menu.locator(':scope > summary').click();
+    await menu.locator('#review-recovery summary').click();
     assert.equal(await page.locator('#review-recovery details').evaluate(node => node.open), true);
     const form = page.locator('[data-review-defer-form]');
     await form.locator('[name="reason"]').selectOption('unreachable');

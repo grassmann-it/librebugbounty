@@ -34,7 +34,7 @@ final class StudioReviewRecoveryTest extends DatabaseTestCase
         $finding = $this->finding();
         $page = $this->request('/review?images=all');
         self::assertSame(200, $page->getStatusCode());
-        self::assertStringContainsString('data-review-open-recovery', $page->getContent());
+        self::assertMatchesRegularExpression('/<details class="review-more" data-review-menu>.*id="review-recovery"/s', $page->getContent());
         $form = $this->form($page, 'data-review-defer-form');
         $result = $this->request('/review/'.$finding->getId().'/defer', 'POST', $form + ['reason' => 'unreachable', 'note' => '504 gateway', 'schedule' => 'manual']);
         self::assertSame(303, $result->getStatusCode());

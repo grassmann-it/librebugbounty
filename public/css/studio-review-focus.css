@@ -1,13 +1,10 @@
-.review-focus-menu, .review-chrome-toggle { position: fixed; z-index: 8; }
-.review-focus-menu { inset: var(--s-2) var(--s-3) auto auto; }
+.review-chrome-toggle { position: fixed; z-index: 8; }
 .review-chrome-toggle { inset: auto var(--s-3) var(--s-3) auto; }
-.review-focus-menu > summary, .review-focus-menu-panel { background: var(--c-panel); border: var(--stroke) solid var(--c-control); padding: var(--s-2); }
-.review-focus-menu-panel { position: absolute; inset-inline-end: 0; width: max-content; }
 [data-studio-review][data-review-focus-mode="true"] .studio-review-shell[data-product-shell] { grid-template-rows: minmax(0, 1fr); height: 100dvh; }
 [data-review-focus-mode="true"] :is(.lbb-product-bar, .lbb-product-footer) { display: none; }
 [data-review-focus-mode="true"] .lbb-workspace-header { border: 0; padding: 0; height: 0; z-index: 8; }
 [data-review-focus-mode="true"] .lbb-workspace-header :is(.studio-brand, .lbb-utility-tools, .studio-language, .lbb-workspace-subnav) { display: none; }
-[data-review-focus-mode="true"] [data-review-focus-toggle] { position: fixed; top: var(--s-2); right: var(--s-8); }
+[data-review-focus-mode="true"] [data-review-focus-toggle] { position: fixed; top: var(--s-2); right: var(--s-3); }
 [data-review-focus-mode="true"] .review-workspace { grid-row: 1; }
 [data-review-chrome-hidden="true"] :is(.lbb-workspace-header, .review-overview, .review-case-column, .review-action-dock,
-  .review-filmstrip, .review-focus-menu, .review-image-tools, .review-shot figcaption) { visibility: hidden; }
+  .review-filmstrip, .review-image-tools, .review-shot figcaption) { visibility: hidden; }

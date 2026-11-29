@@ -140,6 +140,15 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame('H', $uncontested['review.controls']);
     }
 
+    public function testCopyShortcutDefaultsToCWithoutDisplacingAnExistingBinding(): void
+    {
+        self::assertSame('C', ShortcutSettings::validate([])['review.copy']);
+        $bindings = ShortcutSettings::validate(['review.fixed' => 'C']);
+        self::assertSame('C', $bindings['review.fixed']);
+        self::assertSame('', $bindings['review.copy']);
+        self::assertSame('Alt+Shift+Y', ShortcutSettings::validate(['review.copy' => 'Alt+Shift+Y'])['review.copy']);
+    }
+
     public function testProductDefaultsAndExistingShortcutSettingsRemainCompatible(): void
     {
         $groups = ['nav.intake' => 'Alt+Shift+1', 'nav.review' => 'Alt+Shift+2', 'nav.status' => 'Alt+Shift+4'];

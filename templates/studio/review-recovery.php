@@ -29,7 +29,7 @@ $recoveryPrefix = 'review-recovery-'.$recoveryFindingId;
     <form method="post" action="/review/<?= $escape($recoveryFindingId) ?>/resume" data-review-resume-form>
       <?= $csrfField('review_resume_'.$recoveryFindingId) ?>
       <input type="hidden" name="context_token" value="<?= $escape($recoveryContextToken) ?>">
-      <button class="review-button studio-detail-button" type="submit"><?= $escape($t('Wieder in die Sichtung aufnehmen')) ?></button>
+      <button class="review-button studio-detail-button<?= isset($recoveryButtonClass) ? ' '.$escape($recoveryButtonClass) : '' ?>" type="submit"><?= $escape($t('Wieder in die Sichtung aufnehmen')) ?></button>
     </form>
   <?php endif; ?>
   <details class="review-recovery-fold">
@@ -43,7 +43,7 @@ $recoveryPrefix = 'review-recovery-'.$recoveryFindingId;
       <label for="<?= $escape($recoveryPrefix) ?>-note"><?= $escape($t('Notiz (optional)')) ?><textarea id="<?= $escape($recoveryPrefix) ?>-note" name="note" maxlength="2000" rows="2"><?= $escape($recoveryDisposition['note'] ?? '') ?></textarea></label>
       <label for="<?= $escape($recoveryPrefix) ?>-schedule"><?= $escape($t('Wiederprüfung')) ?><select id="<?= $escape($recoveryPrefix) ?>-schedule" name="schedule"><option value="manual"><?= $escape($t('Unbefristet · nur von Hand wieder aufnehmen')) ?></option><option value="tomorrow"><?= $escape($t('Morgen um 09:00 (Berlin)')) ?></option><option value="date"><?= $escape($t('Am gewählten Datum um 09:00 (Berlin)')) ?></option></select></label>
       <label for="<?= $escape($recoveryPrefix) ?>-date"><?= $escape($t('Datum (bei gewähltem Termin)')) ?><input id="<?= $escape($recoveryPrefix) ?>-date" type="date" name="due_date" min="<?= (new \DateTimeImmutable('tomorrow', new \DateTimeZone('Europe/Berlin')))->format('Y-m-d') ?>"></label>
-      <button class="review-button studio-detail-button" type="submit"><?= $escape($t('Zurückstellen speichern')) ?></button>
+      <button class="review-button studio-detail-button<?= isset($recoveryButtonClass) ? ' '.$escape($recoveryButtonClass) : '' ?>" type="submit"><?= $escape($t('Zurückstellen speichern')) ?></button>
     </form>
   </details>
 </section>

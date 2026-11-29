@@ -250,7 +250,7 @@
         fail(job, true, ''); persist(); renderStatus();
         blocked = true;
         state.root.dataset.reviewSubmitting = 'true';
-        state.root.querySelectorAll('[data-review-confirm], [data-review-fixed], [data-review-keep], [data-review-skip], [data-review-back], [data-review-form] button[type="submit"], [data-review-defer-form] button[type="submit"]').forEach(button => { button.disabled = true; });
+        state.root.querySelectorAll('[data-review-confirm], [data-review-fixed], [data-review-keep], [data-review-skip], [data-review-back], [data-review-discard] button[type="submit"], [data-review-form] button[type="submit"], [data-review-defer-form] button[type="submit"]').forEach(button => { button.disabled = true; });
       }).finally(() => {
         advancing = false; advancingId = null; delete state.root.dataset.reviewArriving;
         schedule(true);

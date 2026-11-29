@@ -13,6 +13,7 @@ final class ShortcutSettings
         'review.skip' => 'Enter',
         'review.back' => 'ArrowDown',
         'review.poc' => 'ArrowUp',
+        'review.copy' => 'C',
         'review.focus' => 'F',
         'review.menu' => 'M',
         'review.details' => 'I',
@@ -32,8 +33,9 @@ final class ShortcutSettings
         'review.skip' => 'Überspringen',
         'review.back' => 'Vorherigen Fall ansehen',
         'review.poc' => 'PoC öffnen',
+        'review.copy' => 'PoC kopieren',
         'review.focus' => 'Fokusmodus',
-        'review.menu' => 'Fokus-Menü',
+        'review.menu' => 'Mehr',
         'review.details' => 'Angaben & Optionen ein-/ausblenden',
         'review.controls' => 'Bedienelemente ein-/ausblenden',
         'nav.intake' => 'Erfassen',
@@ -46,7 +48,7 @@ final class ShortcutSettings
     ];
 
     private const ADDED_DEFAULTS = [
-        'review.menu', 'review.details', 'review.controls',
+        'review.menu', 'review.details', 'review.controls', 'review.copy',
         'nav.intake', 'nav.review', 'nav.ai', 'nav.status',
     ];
 
