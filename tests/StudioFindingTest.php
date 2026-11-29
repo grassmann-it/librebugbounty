@@ -136,7 +136,8 @@ final class StudioFindingTest extends DatabaseTestCase
         self::assertSame(200, $image->getStatusCode());
         self::assertSame('image/png', $image->headers->get('Content-Type'));
         self::assertSame(base64_decode(self::PNG, true), $image->getContent());
-        self::assertStringContainsString('Fixture browser timed out.', $xpath->evaluate('string(//body)'));
+        self::assertStringContainsString('Die Aufnahme konnte nicht abgeschlossen werden.', $xpath->evaluate('string(//body)'));
+        self::assertStringNotContainsString('Fixture browser timed out.', $xpath->evaluate('string(//body)'));
         self::assertNotNull($evidence->getFilePath());
         self::assertSame($before, $this->snapshot());
         self::assertSame($paths, self::getContainer()->get(EvidenceStorageInterface::class)->listPaths());

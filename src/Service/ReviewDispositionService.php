@@ -8,6 +8,7 @@ use App\Value\RetestResult;
 use App\Value\ReviewState;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
@@ -23,6 +24,7 @@ final class ReviewDispositionService
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly BrowserRetestClientInterface $browser,
         private readonly RetestService $retests,
+        private readonly LoggerInterface $logger,
     ) {}
 
     public static function available(Connection $connection): bool
@@ -144,7 +146,9 @@ final class ReviewDispositionService
                 timeoutMs: min(120000, max(1000, $timeoutMs)), screenshot: true, headless: false,
             ));
         } catch (\Throwable $error) {
-            $result = new RetestResultData(RetestResult::ERROR, errorMessage: $error->getMessage());
+            $this->logger->error('Scheduled review check failed: {exception}', ['exception' => $error]);
+            $result = new RetestResultData(RetestResult::ERROR,
+                errorMessage: (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die technische Prüfung konnte nicht abgeschlossen werden.'));
         }
         return $this->complete($claim, $finding, $result);
     }
@@ -208,13 +212,19 @@ final class ReviewDispositionService
                 $finding->setNextDueAt(null);
                 $this->entityManager->flush();
             }
-            $connection->executeStatement("UPDATE finding_review_disposition SET state = ?, retry_state = 'completed', retry_finished_at = ?, retry_result = ?, retry_message = ?, retry_run_id = ?, retry_token = NULL WHERE finding_id = ? AND revision = ? AND retry_token = ?", [$usable ? 'active' : 'deferred', (new \DateTimeImmutable())->format('Y-m-d H:i:s'), $result->result, $usable ? 'Neuer Dialogbeleg liegt zur Sichtung bereit.' : ($result->errorMessage ?? 'Kein belastbarer Dialogbeleg; der Fall bleibt zurückgestellt.'), $run->getId(), $claim['finding_id'], $claim['revision'], $claim['claim_token']]);
+            $message = match (true) {
+                $usable => 'Neuer Dialogbeleg liegt zur Sichtung bereit.',
+                $result->result === RetestResult::ERROR => 'Die technische Prüfung konnte nicht abgeschlossen werden.',
+                default => 'Kein belastbarer Dialogbeleg; der Fall bleibt zurückgestellt.',
+            };
+            $connection->executeStatement("UPDATE finding_review_disposition SET state = ?, retry_state = 'completed', retry_finished_at = ?, retry_result = ?, retry_message = ?, retry_run_id = ?, retry_token = NULL WHERE finding_id = ? AND revision = ? AND retry_token = ?", [$usable ? 'active' : 'deferred', (new \DateTimeImmutable())->format('Y-m-d H:i:s'), $result->result, $message, $run->getId(), $claim['finding_id'], $claim['revision'], $claim['claim_token']]);
             $connection->commit();
             return $usable ? 'recovery-review' : 'recovery-deferred';
         } catch (\Throwable $error) {
             if ($connection->isTransactionActive()) $connection->rollBack();
             // A persistence/storage failure consumes this one attempt too.
-            $this->cancelClaim($claim, 'Der Versuch konnte nicht gespeichert werden: '.$error->getMessage());
+            $this->logger->error('Scheduled review result could not be saved: {exception}', ['exception' => $error]);
+            $this->cancelClaim($claim, 'Der Versuch konnte nicht gespeichert werden.');
             return 'recovery-error';
         }
     }

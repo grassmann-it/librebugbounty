@@ -110,8 +110,8 @@ $causeUrl = static fn (?string $cause): string => $errorUrl(array_replace($listQ
                 <?php endif; ?>
                 <?php if ($problem['message'] !== null && trim($problem['message']) !== ''): ?>
                 <details class="studio-error-log" data-error-log>
-                  <summary><?= $escape($t('Rohlog anzeigen')) ?></summary>
-                  <pre><?= $escape($problem['message']) ?></pre>
+                  <summary><?= $escape($t('Fehlerdetails anzeigen')) ?></summary>
+                  <pre><?= $escape($t($kind === 'screenshot' ? \App\Value\FindingReadLabels::captureError($problem['message']) : 'Die technische Prüfung konnte nicht abgeschlossen werden.')) ?></pre>
                 </details>
                 <?php else: ?><p><?= $escape($t('Keine Fehlermeldung aufgezeichnet.')) ?></p><?php endif; ?>
                 <a href="<?= $escape($detailPath.'#verlauf') ?>"><?= $escape($t('Verlauf öffnen')) ?></a>

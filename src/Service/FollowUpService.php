@@ -36,20 +36,20 @@ final class FollowUpService
     /** Explicitly replaces only the selected scope; never resets another scope. */
     public function save(Finding $finding, array $input): void
     {
-        if (!FindingWorkPolicy::available($this->connection)) throw new \LogicException('Bitte zuerst die Datenbankmigration für Nachverfolgung und Kontakte ausführen.');
+        if (!FindingWorkPolicy::available($this->connection)) throw new FindingFormException('Bitte zuerst die Datenbankmigration für Nachverfolgung und Kontakte ausführen.');
         foreach (['scope', 'pursuit', 'reason', 'contact_blocked', 'checks_blocked', 'revision'] as $field) {
-            if (isset($input[$field]) && !is_string($input[$field])) throw new \InvalidArgumentException('Ungültige Angaben zur Nachverfolgung.');
+            if (isset($input[$field]) && !is_string($input[$field])) throw new FindingFormException('Ungültige Angaben zur Nachverfolgung.');
         }
         $scope = $input['scope'] ?? 'case';
-        if (!in_array($scope, ['case', 'domain'], true)) throw new \InvalidArgumentException('Ungültige Angaben zur Nachverfolgung.');
+        if (!in_array($scope, ['case', 'domain'], true)) throw new FindingFormException('Ungültige Angaben zur Nachverfolgung.');
         foreach (['contact_blocked', 'checks_blocked'] as $flag) {
-            if (!in_array($input[$flag] ?? '0', ['0', '1'], true)) throw new \InvalidArgumentException('Ungültige Angaben zur Nachverfolgung.');
+            if (!in_array($input[$flag] ?? '0', ['0', '1'], true)) throw new FindingFormException('Ungültige Angaben zur Nachverfolgung.');
         }
         $data = ['contact_blocked' => ($input['contact_blocked'] ?? '0') === '1', 'checks_blocked' => ($input['checks_blocked'] ?? '0') === '1'];
         if ($scope === 'case') {
             $pursuit = $input['pursuit'] ?? 'active';
             $reason = trim($input['reason'] ?? '');
-            if (!in_array($pursuit, ['active', 'closed'], true) || ($reason !== '' && !isset(PursuitStatus::REASONS[$reason])) || ($pursuit === 'closed' && $reason === '')) throw new \InvalidArgumentException('Wähle einen gültigen Bearbeitungsstatus und beim Beenden einen Grund.');
+            if (!in_array($pursuit, ['active', 'closed'], true) || ($reason !== '' && !isset(PursuitStatus::REASONS[$reason])) || ($pursuit === 'closed' && $reason === '')) throw new FindingFormException('Wähle einen gültigen Bearbeitungsstatus und beim Beenden einen Grund.');
             $data = ['pursuit' => $pursuit, 'reason' => $pursuit === 'closed' ? $reason : null] + $data;
             if ($reason === 'contact_refused' && $pursuit === 'closed') $data['contact_blocked'] = true;
             if ($reason === 'checks_refused' && $pursuit === 'closed') $data['checks_blocked'] = true;
@@ -68,10 +68,10 @@ final class FollowUpService
 
     public function liftDomain(string $hostname, string $field, string $revision): void
     {
-        if (!FindingWorkPolicy::available($this->connection)) throw new \LogicException('Bitte zuerst die Datenbankmigration für Nachverfolgung und Kontakte ausführen.');
-        if (!in_array($field, ['contact_blocked', 'checks_blocked'], true)) throw new \InvalidArgumentException('Ungültige Angaben zur Nachverfolgung.');
+        if (!FindingWorkPolicy::available($this->connection)) throw new FindingFormException('Bitte zuerst die Datenbankmigration für Nachverfolgung und Kontakte ausführen.');
+        if (!in_array($field, ['contact_blocked', 'checks_blocked'], true)) throw new FindingFormException('Ungültige Angaben zur Nachverfolgung.');
         $old = $this->connection->fetchAssociative('SELECT contact_blocked, checks_blocked FROM domain_work_restriction WHERE hostname = ?', [$hostname]);
-        if (!$old) throw new \InvalidArgumentException('Domainsperre nicht gefunden.');
+        if (!$old) throw new FindingFormException('Domainsperre nicht gefunden.');
         $data = array_map(static fn ($v) => (bool) $v, $old);
         $data[$field] = false;
         $this->persist('domain', $hostname, $hostname, '', $data, $revision);
@@ -81,8 +81,8 @@ final class FollowUpService
     public function liftCase(Finding $finding, string $field, string $revision): void
     {
         $state = $this->state($finding);
-        if (!$state['available']) throw new \LogicException('Bitte zuerst die Datenbankmigration für Nachverfolgung und Kontakte ausführen.');
-        if (!in_array($field, ['contact_blocked', 'checks_blocked', 'pursuit'], true)) throw new \InvalidArgumentException('Ungültige Angaben zur Nachverfolgung.');
+        if (!$state['available']) throw new FindingFormException('Bitte zuerst die Datenbankmigration für Nachverfolgung und Kontakte ausführen.');
+        if (!in_array($field, ['contact_blocked', 'checks_blocked', 'pursuit'], true)) throw new FindingFormException('Ungültige Angaben zur Nachverfolgung.');
         $data = $state['case'];
         unset($data['changed_at']);
         if ($field === 'pursuit') { $data['pursuit'] = 'active'; $data['reason'] = null; }
@@ -97,8 +97,8 @@ final class FollowUpService
             $column = $scope === 'case' ? 'finding_id' : 'hostname';
             // SQLite write lock before checking revisions, including orphaned domains.
             $this->connection->executeStatement('UPDATE '.$table.' SET '.$column.' = '.$column.' WHERE '.$column.' = ?', [$keyValue]);
-            if ($scope === 'case' && !$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$findingId])) throw new \InvalidArgumentException('Fall nicht gefunden.');
-            if ($revision !== null && !hash_equals($this->revision($scope, $keyValue), $revision)) throw new \InvalidArgumentException('Die Sperren wurden inzwischen geändert. Bitte lade die Seite neu.');
+            if ($scope === 'case' && !$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$findingId])) throw new FindingFormException('Fall nicht gefunden.');
+            if ($revision !== null && !hash_equals($this->revision($scope, $keyValue), $revision)) throw new FindingFormException('Die Sperren wurden inzwischen geändert. Bitte lade die Seite neu.');
             $old = $this->connection->fetchAssociative('SELECT '.implode(', ', array_keys($data)).' FROM '.$table.' WHERE '.$column.' = ?', [$keyValue]);
             $old = $old ?: ($scope === 'case' ? self::DEFAULT_CASE : self::DEFAULT_DOMAIN);
             foreach (['contact_blocked', 'checks_blocked'] as $flag) $old[$flag] = (bool) $old[$flag];

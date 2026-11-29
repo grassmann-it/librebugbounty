@@ -103,8 +103,8 @@ final class CribrumProcessingService
             $result = $this->classifier->classify($input);
             $failed = false;
         } catch (\Throwable $error) {
-            $this->logger?->error('Cribrum classification failed.', ['exception' => $error, 'finding' => $finding->getId()]);
-            $result = new ClassificationResult([], [], [], ['classifier: '.$error->getMessage()], 'cribrum-error');
+            $this->logger?->error('Cribrum classification failed: {exception}', ['exception' => $error, 'finding' => $finding->getId()]);
+            $result = new ClassificationResult([], [], [], ['Die Klassifikation konnte nicht abgeschlossen werden.'], 'cribrum-error');
             $failed = true;
         }
 

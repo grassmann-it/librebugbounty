@@ -66,7 +66,7 @@ final class DisclosureRecordService
             }
             $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
             if ($action === 'complete') {
-                if (!$old || $old['completed_at'] !== null) throw new \InvalidArgumentException('Keine offene Wiedervorlage vorhanden.');
+                if (!$old || $old['completed_at'] !== null) throw new FindingFormException('Keine offene Wiedervorlage vorhanden.');
                 $this->connection->update('disclosure_reminder', ['completed_at' => $now, 'changed_at' => $now, 'revision' => Uuid::v7()->toRfc4122()], ['finding_id' => $finding->getId()]);
                 return;
             }
@@ -77,12 +77,12 @@ final class DisclosureRecordService
     }
     private function assertAvailable(): void
     {
-        if (!self::available($this->connection)) throw new \LogicException('Bitte zuerst die Datenbankmigration für die Meldeakte ausführen.');
+        if (!self::available($this->connection)) throw new FindingFormException('Bitte zuerst die Datenbankmigration für die Meldeakte ausführen.');
     }
     private function lock(Finding $finding): void
     {
         $this->connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
-        if (!$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$finding->getId()])) throw new \InvalidArgumentException('Fall nicht gefunden.');
+        if (!$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$finding->getId()])) throw new FindingFormException('Fall nicht gefunden.');
     }
     private function day(mixed $value, string $field): string
     {

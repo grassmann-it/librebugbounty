@@ -46,7 +46,7 @@ final class ObservationDiagnosticsTest extends DatabaseTestCase
         $observation->setArtifact(null, null);
         $view = self::getContainer()->get(ObservationDiagnostics::class)->inspect($observation);
         self::assertNull($view['current']);
-        self::assertStringContainsString('no stored artifact', implode(' ', $view['errors']));
+        self::assertSame(['Die Diagnose konnte nicht abgeschlossen werden.'], $view['errors']);
         self::assertArrayHasKey('core', $view['active']['packs']);
     }
 

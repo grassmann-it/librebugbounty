@@ -66,6 +66,20 @@ final class StudioSettingsTest extends DatabaseTestCase
         self::assertSame($before, $this->rows());
     }
 
+    public function testCoreSettingsRequireAValidToken(): void
+    {
+        $parameters = ['default_payload' => 'FIXTURE', 'review_timeout_ms' => '45000'];
+        $before = $this->rows();
+        foreach ([[], ['_token' => 'wrong'], ['_token' => ['wrong']]] as $token) {
+            $response = $this->request('/settings', 'POST', $parameters + $token);
+            self::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+            self::assertSame($before, $this->rows());
+        }
+
+        self::assertSame(Response::HTTP_FOUND, $this->saveSettings($parameters)->getStatusCode());
+        self::assertSame('FIXTURE', self::getContainer()->get(SettingsService::class)->getDefaultPayload());
+    }
+
     public function testFixedReviewWindowAcceptsBothLimitsAndRejectsInvalidValues(): void
     {
         $settings = self::getContainer()->get(SettingsService::class);
@@ -73,12 +87,12 @@ final class StudioSettingsTest extends DatabaseTestCase
         self::assertSame(14, $settings->getRecheckFixedReviewDays());
 
         foreach (['1', '90'] as $days) {
-            $response = $this->request('/settings', 'POST', $core + ['recheck_fixed_review_days' => $days]);
+            $response = $this->saveSettings($core + ['recheck_fixed_review_days' => $days]);
             self::assertSame(Response::HTTP_FOUND, $response->getStatusCode());
             self::assertSame((int) $days, $settings->getRecheckFixedReviewDays());
         }
         foreach (['0', '91', '3.5', '1e1', ''] as $invalid) {
-            $response = $this->request('/settings', 'POST', $core + ['recheck_fixed_review_days' => $invalid]);
+            $response = $this->saveSettings($core + ['recheck_fixed_review_days' => $invalid]);
             self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
             self::assertStringContainsString('The review window must be a whole number between 1 and 90 days.', $response->getContent());
             self::assertSame(90, $settings->getRecheckFixedReviewDays());
@@ -146,7 +160,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             ['NEW-PAYLOAD', '12.5'],
             ['', '60000'],
         ] as [$payload, $timeout]) {
-            $response = $this->request('/settings', 'POST', [
+            $response = $this->saveSettings([
                 'default_payload' => $payload,
                 'review_timeout_ms' => $timeout,
                 'review_decision_delay_seconds' => '5',
@@ -162,7 +176,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame($before, $this->rows());
         }
 
-        self::assertSame(Response::HTTP_BAD_REQUEST, $this->request('/settings', 'POST', [
+        self::assertSame(Response::HTTP_BAD_REQUEST, $this->saveSettings([
             'default_payload' => ['ARRAY'], 'review_timeout_ms' => '45000',
         ])->getStatusCode());
         self::assertSame($before, $this->rows());
@@ -194,7 +208,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         $finding->setNextDueAt(new \DateTimeImmutable('+13 days'));
         $this->entityManager->flush();
 
-        $response = $this->request('/settings', 'POST', [
+        $response = $this->saveSettings([
             'default_payload' => 'RELEASE-MARKER',
             'review_timeout_ms' => '45000',
             'recheck_interval_days' => '7',
@@ -222,7 +236,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         $before = $this->rows();
 
         foreach (['0', '91', '-7', '3.5', 'abc', ''] as $interval) {
-            $response = $this->request('/settings', 'POST', [
+            $response = $this->saveSettings([
                 'default_payload' => 'RELEASE-MARKER',
                 'review_timeout_ms' => '45000',
                 'recheck_interval_days' => $interval,
@@ -248,7 +262,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             'export.default_profile' => 'urls',
             'export.screenshot_mode' => 'none',
         ]);
-        $response = $this->request('/settings', 'POST', [
+        $response = $this->saveSettings([
             'default_payload' => '  RELEASE-MARKER  ',
             'review_timeout_ms' => '120000',
         ]);
@@ -273,7 +287,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         self::getContainer()->set(UiTranslator::class, new UiTranslator($locale));
         $settings = self::getContainer()->get(SettingsService::class);
         foreach (['30', '50', '0', ' 030 '] as $value) {
-            $response = $this->request('/settings', 'POST', [
+            $response = $this->saveSettings([
                 'default_payload' => 'RELEASE-MARKER',
                 'review_timeout_ms' => '45000',
                 'review_preload_count' => $value,
@@ -300,7 +314,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         $parameters = ['default_payload' => 'CHANGED', 'review_timeout_ms' => '60000'];
 
         foreach (['', '-1', '51', '30.5', '3e1', '+30', 'invalid', str_repeat('9', 100)] as $value) {
-            $response = $this->request('/settings', 'POST', $parameters + ['review_preload_count' => $value]);
+            $response = $this->saveSettings($parameters + ['review_preload_count' => $value]);
             self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
             $xpath = $this->xpath($response->getContent());
             self::assertSame('CHANGED', $xpath->evaluate('string(//input[@name="default_payload"]/@value)'));
@@ -313,7 +327,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame($before, $this->rows());
         }
         foreach ([null, ['30']] as $value) {
-            self::assertSame(Response::HTTP_BAD_REQUEST, $this->request('/settings', 'POST', $parameters + ['review_preload_count' => $value])->getStatusCode());
+            self::assertSame(Response::HTTP_BAD_REQUEST, $this->saveSettings($parameters + ['review_preload_count' => $value])->getStatusCode());
             self::assertSame($before, $this->rows());
         }
     }
@@ -331,7 +345,7 @@ final class StudioSettingsTest extends DatabaseTestCase
     {
         $settings = self::getContainer()->get(SettingsService::class);
         foreach (['3', '5', '0'] as $value) {
-            $response = $this->request('/settings', 'POST', [
+            $response = $this->saveSettings([
                 'default_payload' => 'RELEASE-MARKER',
                 'review_timeout_ms' => '45000',
                 'review_decision_delay_seconds' => $value,
@@ -354,7 +368,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         $before = $this->rows();
 
         foreach (['', '-1', '2', '3.5', '3e0', '03', 'invalid'] as $value) {
-            $response = $this->request('/settings', 'POST', [
+            $response = $this->saveSettings([
                 'default_payload' => 'CHANGED',
                 'review_timeout_ms' => '60000',
                 'review_decision_delay_seconds' => $value,
@@ -371,7 +385,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         }
 
         foreach ([['3'], null] as $value) {
-            $response = $this->request('/settings', 'POST', [
+            $response = $this->saveSettings([
                 'default_payload' => 'CHANGED',
                 'review_timeout_ms' => '60000',
                 'review_decision_delay_seconds' => $value,
@@ -386,7 +400,7 @@ final class StudioSettingsTest extends DatabaseTestCase
     {
         self::getContainer()->set(UiTranslator::class, new UiTranslator($locale));
         foreach ([['10', 'report', 'latest'], ['25', 'state', 'basis'], ['50', 'urls', 'all'], ['100', 'report', 'none']] as [$size, $profile, $screenshots]) {
-            $response = $this->request('/settings', 'POST', [
+            $response = $this->saveSettings([
                 'default_payload' => 'SAVED',
                 'review_timeout_ms' => '60000',
                 'review_decision_delay_seconds' => '5',
@@ -433,7 +447,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         ] as $field => $invalidValues) {
             foreach ($invalidValues as $invalid) {
                 $submitted = array_replace($valid, [$field => $invalid]);
-                $response = $this->request('/settings', 'POST', $submitted);
+                $response = $this->saveSettings($submitted);
                 self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
                 $xpath = $this->xpath($response->getContent());
                 foreach (['inventory_page_size', 'export_profile', 'export_screenshot_mode'] as $input) {
@@ -448,10 +462,18 @@ final class StudioSettingsTest extends DatabaseTestCase
                 self::assertSame($before, $this->rows());
             }
             foreach ([null, ['25']] as $invalid) {
-                self::assertSame(Response::HTTP_BAD_REQUEST, $this->request('/settings', 'POST', array_replace($valid, [$field => $invalid]))->getStatusCode());
+                self::assertSame(Response::HTTP_BAD_REQUEST, $this->saveSettings(array_replace($valid, [$field => $invalid]))->getStatusCode());
                 self::assertSame($before, $this->rows());
             }
         }
+    }
+
+    private function saveSettings(array $parameters): Response
+    {
+        $document = $this->xpath($this->request('/settings')->getContent());
+        $token = $document->evaluate('string(//form[@action="/settings"]/input[@name="_token"]/@value)');
+
+        return $this->request('/settings', 'POST', $parameters + ['_token' => $token]);
     }
 
     private function request(string $path, string $method = 'GET', array $parameters = []): Response

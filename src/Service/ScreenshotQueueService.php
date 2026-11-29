@@ -13,6 +13,7 @@ use App\Value\EvidenceKind;
 use App\Value\ScreenshotJobStatus;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use Psr\Log\LoggerInterface;
 
 final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
 {
@@ -24,6 +25,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         private readonly ScreenshotOperationLock $operationLock,
         private readonly ?CribrumProcessingService $cribrum = null,
         private readonly ?ReportProjectionService $reportProjection = null,
+        private readonly ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -191,7 +193,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
                 [$capturedFinding->getId()],
             );
             if ($source === false || !$this->matchesPoc($job, $source)) {
-                throw new \LogicException('The active PoC changed before screenshot dispatch.');
+                throw new FindingFormException('The active PoC changed; request a screenshot for the current URL.');
             }
             $proofContext = [
                 'findingId' => $capturedFinding->getId(), 'pocUrl' => $source['url'],
@@ -292,12 +294,18 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
                     // unusable observation is never attributed to the current PoC.
                 }
             }
-            $failureMessage = $error->getMessage();
+            if ($error instanceof FindingFormException) {
+                $failureMessage = $error->getMessage();
+            } else {
+                $this->logger?->error('Screenshot capture failed: {exception}', ['exception' => $error]);
+                $failureMessage = (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die Aufnahme konnte nicht abgeschlossen werden.');
+            }
             if ($storedPath !== null) {
                 try {
                     $this->storage->deleteFile($storedPath);
-                } catch (\Throwable) {
-                    $failureMessage = 'Screenshot metadata could not be saved; an unreferenced file may remain. Run app:artifacts:audit. Cause: '.$failureMessage;
+                } catch (\Throwable $cleanupError) {
+                    $this->logger?->error('Screenshot cleanup failed: {exception}', ['exception' => $cleanupError]);
+                    $failureMessage = 'Screenshot metadata could not be saved; an unreferenced file may remain. Run app:artifacts:audit.';
                 }
             }
             $job = $this->recordFailure($job->getId(), $failureMessage, $error);
@@ -361,7 +369,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
             ['id' => $job->getFinding()->getId()],
         );
         if ($currentPoc === false || !$this->matchesPoc($job, $currentPoc)) {
-            throw new \LogicException('The active PoC changed; request a screenshot for the current URL.');
+            throw new FindingFormException('The active PoC changed; request a screenshot for the current URL.');
         }
     }
 
@@ -374,7 +382,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         $revision = $disposition === false ? 0 : (int) $disposition['revision'];
         if (($disposition['state'] ?? null) === 'deferred'
             || $revision !== (int) ($job->getCaptureMetadata()['captureDispositionRevision'] ?? 0)) {
-            throw new \LogicException('The review disposition changed during capture; request a new screenshot after resuming the finding.');
+            throw new FindingFormException('The review disposition changed during capture; request a new screenshot after resuming the finding.');
         }
     }
 

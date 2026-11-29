@@ -47,7 +47,7 @@ final class RetestService
         }
         (new FindingWorkPolicy($this->entityManager->getConnection()))->assertChecksAllowed($finding);
         if (ReviewDispositionService::isDeferred($this->entityManager->getConnection(), $finding->getId())) {
-            throw new \LogicException('Zurückgestellte Fälle werden nur zum gewählten Termin erneut geprüft.');
+            throw new FindingFormException('Zurückgestellte Fälle werden nur zum gewählten Termin erneut geprüft.');
         }
 
         $this->validation->assertRetestMode(RetestMode::BROWSER);

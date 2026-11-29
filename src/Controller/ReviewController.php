@@ -15,6 +15,7 @@ use App\Service\ReviewDispositionService;
 use App\Service\ReviewTrail;
 use App\Service\SettingsService;
 use App\Service\StudioErrorPage;
+use App\Service\StudioRequestOrigin;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -682,8 +683,8 @@ final class ReviewController
     private function interactiveOperation(string $id, Request $request, callable $operation, bool $start = false, bool $transport = false): Response
     {
         try {
-            // GET show/frame are read-only, session-bound routes. Every POST,
-            // including cancel and a replacement start, requires a CSRF token.
+            // The legacy GETs read the session and may clean up an invalid binding.
+            // Every POST, including cancel and replacement start, needs a CSRF token.
             if ($request->isMethod('POST')) {
                 $parameters = $request->request->all();
                 if (!is_string($parameters['_token'] ?? null)
@@ -721,7 +722,7 @@ final class ReviewController
                     }
                 }
             } catch (HttpExceptionInterface $error) {
-                $this->closeExistingInteractiveSession($request, $id);
+                $this->invalidateInteractiveSession($request, $id);
                 throw $error;
             }
 
@@ -730,7 +731,7 @@ final class ReviewController
             return $this->interactiveError($request, $error->getMessage(), $error->getStatusCode(), $transport);
         } catch (\Throwable $error) {
             if ($error instanceof InteractiveCaptureInvalidatedException || $this->workerSessionGone($error)) {
-                $this->closeExistingInteractiveSession($request, $id);
+                $this->invalidateInteractiveSession($request, $id);
                 return $this->interactiveError($request, 'Die interaktive Browser-Session ist nicht mehr verfügbar. Bitte im Review neu starten.', Response::HTTP_GONE, $transport);
             }
             // Transport, worker 5xx, storage and DB failures are inconclusive.
@@ -786,6 +787,13 @@ final class ReviewController
             'trigger_hash' => hash('sha256', json_encode([$job->getId(), $job->getUrl(), $job->getStatus(),
                 $job->getScreenshotPath(), $metadata, $evidence->getId(), $evidence->getFilePath(), $evidence->getSha256()], JSON_THROW_ON_ERROR)),
         ];
+    }
+
+    private function invalidateInteractiveSession(Request $request, string $id): void
+    {
+        if ($request->isMethod('POST') || ($request->isMethod('GET') && StudioRequestOrigin::isSameOrigin($request))) {
+            $this->closeExistingInteractiveSession($request, $id);
+        }
     }
 
     private function closeExistingInteractiveSession(Request $request, string $id, bool $strict = false): void

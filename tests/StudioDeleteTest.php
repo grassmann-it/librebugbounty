@@ -48,6 +48,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         self::assertSame(0, $xpath->query('//*[@id="entscheidung"]//form[@data-studio-delete]')->length);
         self::assertSame('/findings/'.$finding->getId().'/delete', $xpath->evaluate('string('.$form.'/@action)'));
         self::assertSame('post', $xpath->evaluate('string('.$form.'/@method)'));
+        self::assertNotSame('', $xpath->evaluate('string('.$form.'//input[@name="_token"]/@value)'));
         self::assertSame(0, $xpath->query($form.'//input[@name="surface"]')->length);
         self::assertSame($returnTo, $xpath->evaluate('string('.$form.'//input[@name="return_to"]/@value)'));
         self::assertSame(1, $xpath->query($form.'//input[@type="checkbox" and @name="confirm_delete" and @value="1" and @required]')->length);
@@ -81,7 +82,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         $before = $this->snapshot();
         $returnTo = '/findings?scope=active&q=not-confirmed';
         foreach ([[], ['confirm_delete' => '0'], ['confirm_delete' => 'true']] as $parameters) {
-            $response = $this->request('/findings/'.$finding->getId().'/delete', 'POST', $parameters + [
+            $response = $this->delete($finding, $parameters + [
                 'return_to' => $returnTo,
             ]);
             self::assertSame(302, $response->getStatusCode());
@@ -92,14 +93,30 @@ final class StudioDeleteTest extends DatabaseTestCase
             self::assertSame($before, $this->snapshot());
             self::assertSame('retain this local fixture', $storage->read($file));
         }
-        $withoutSurface = $this->request('/findings/'.$finding->getId().'/delete', 'POST');
+        $withoutSurface = $this->delete($finding, []);
         self::assertSame(302, $withoutSurface->getStatusCode());
         parse_str((string) parse_url($withoutSurface->headers->get('Location'), PHP_URL_QUERY), $withoutSurfaceQuery);
         self::assertStringContainsString('bestätige', $withoutSurfaceQuery['error']);
-        self::assertSame(400, $this->request('/findings/'.$finding->getId().'/delete', 'POST', [
+        self::assertSame(400, $this->delete($finding, [
             'return_to' => $returnTo, 'confirm_delete' => ['1'],
         ])->getStatusCode());
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function testConfirmedDeletionRequiresTheTokenOfTheSelectedCase(): void
+    {
+        $finding = $this->finding('protected');
+        $sibling = $this->finding('other-token');
+        $storage = self::getContainer()->get(EvidenceStorageInterface::class);
+        $file = $storage->storeContents($finding, 'protected fixture', 'protected.txt')->relativePath;
+        $before = $this->snapshot();
+
+        foreach ([[], ['_token' => 'wrong'], ['_token' => $this->deleteToken($sibling)]] as $parameters) {
+            $response = $this->request('/findings/'.$finding->getId().'/delete', 'POST', $parameters + ['confirm_delete' => '1']);
+            self::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+            self::assertSame($before, $this->snapshot());
+            self::assertSame('protected fixture', $storage->read($file));
+        }
     }
 
     public function testConfirmedDeletionRemovesOnlyTheSelectedCaseAndAllOfItsDependents(): void
@@ -123,7 +140,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         $connection->executeStatement('PRAGMA foreign_keys = OFF');
         $domainId = $finding->getDomain()->getId();
         $returnTo = '/findings?scope=active&q=retain&page=2&pageSize=25';
-        $response = $this->request('/findings/'.$finding->getId().'/delete', 'POST', [
+        $response = $this->delete($finding, [
             'confirm_delete' => '1', 'return_to' => $returnTo,
         ]);
         self::assertSame(302, $response->getStatusCode());
@@ -148,7 +165,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         $finding = $this->finding('review-anchor');
         $returnTo = '/review?kind=unchecked&images=all&after='.$finding->getId();
 
-        $response = $this->request('/findings/'.$finding->getId().'/delete', 'POST', [
+        $response = $this->delete($finding, [
             'confirm_delete' => '1', 'return_to' => $returnTo,
         ]);
 
@@ -166,7 +183,7 @@ final class StudioDeleteTest extends DatabaseTestCase
     {
         $finding = $this->finding('cleanup-failure');
         $storage = $this->createMock(EvidenceStorageInterface::class);
-        $storage->expects(self::once())->method('deleteForFinding')->with($finding)
+        $storage->expects(self::once())->method('deleteForFinding')->with(self::callback(static fn (Finding $deleted): bool => $deleted->getId() === $finding->getId()))
             ->willThrowException(new \RuntimeException('Synthetic storage failure.'));
         self::getContainer()->set(FindingService::class, new FindingService(
             self::getContainer()->get(\App\Service\DomainService::class),
@@ -177,7 +194,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         ));
         $returnTo = '/review?kind=unchecked&images=all&after='.$finding->getId();
 
-        $response = $this->request('/findings/'.$finding->getId().'/delete', 'POST', [
+        $response = $this->delete($finding, [
             'confirm_delete' => '1', 'return_to' => $returnTo,
         ]);
 
@@ -189,6 +206,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         self::assertArrayNotHasKey('after', $query);
         self::assertStringContainsString('aus der Datenbank gelöscht', $query['error'] ?? '');
         self::assertStringContainsString('app:artifacts:audit', $query['error'] ?? '');
+        self::assertStringNotContainsString('Synthetic storage failure', rawurldecode($response->headers->get('Location')));
         self::assertSame(0, (int) $this->entityManager->getConnection()->fetchOne(
             'SELECT COUNT(*) FROM finding WHERE id = ?',
             [$finding->getId()],
@@ -198,7 +216,7 @@ final class StudioDeleteTest extends DatabaseTestCase
     public function testAnExternalReturnPathCannotRedirectDeletionAwayFromTheInventory(): void
     {
         $finding = $this->finding('return-path');
-        $response = $this->request('/findings/'.$finding->getId().'/delete', 'POST', [
+        $response = $this->delete($finding, [
             'confirm_delete' => '1', 'return_to' => 'https://outside.example.test/findings',
         ]);
         self::assertSame(302, $response->getStatusCode());
@@ -211,7 +229,7 @@ final class StudioDeleteTest extends DatabaseTestCase
         $finding = $this->finding('invalid-input');
         $before = $this->snapshot();
         foreach ([['surface' => ['studio']], ['return_to' => ['/findings']]] as $parameters) {
-            self::assertSame(400, $this->request('/findings/'.$finding->getId().'/delete', 'POST', $parameters + [
+            self::assertSame(400, $this->delete($finding, $parameters + [
                 'confirm_delete' => '1',
             ])->getStatusCode());
             self::assertSame($before, $this->snapshot());
@@ -231,6 +249,17 @@ final class StudioDeleteTest extends DatabaseTestCase
         $this->entityManager->flush();
 
         return $finding;
+    }
+
+    private function delete(Finding $finding, array $parameters): Response
+    {
+        return $this->request('/findings/'.$finding->getId().'/delete', 'POST', $parameters + ['_token' => $this->deleteToken($finding)]);
+    }
+
+    private function deleteToken(Finding $finding): string
+    {
+        return $this->xpath($this->request('/findings/'.$finding->getId())->getContent())
+            ->evaluate('string(//form[@data-studio-delete]/input[@name="_token"]/@value)');
     }
 
     private function request(string $path, string $method = 'GET', array $parameters = []): Response

@@ -674,9 +674,31 @@ final class StudioReviewInteractiveControllerTest extends DatabaseTestCase
         return $query;
     }
 
-    private function request(string $path, string $method = 'GET', array $parameters = []): Response
+    public function testCrossOriginReadsCannotCloseAnInvalidatedInteractiveSession(): void
     {
-        $request = Request::create($path, $method, $parameters);
+        [$finding] = $this->fixture();
+        $this->post($finding, 'start');
+        $id = $finding->getId();
+        $record = $this->record($finding);
+        $record['expires_at'] = time() - 1;
+        $this->session->set('review_interactive_'.$id, $record);
+        $this->browser->calls = [];
+
+        foreach (['show', 'frame'] as $action) {
+            $response = $this->request($this->path($finding, $action), server: ['HTTP_SEC_FETCH_SITE' => 'cross-site']);
+            self::assertSame(Response::HTTP_GONE, $response->getStatusCode());
+            self::assertSame($record, $this->record($finding));
+            self::assertSame([], $this->browser->calls);
+        }
+
+        self::assertSame(Response::HTTP_GONE, $this->request($this->path($finding, 'show'))->getStatusCode());
+        self::assertNull($this->record($finding));
+        self::assertSame(['close'], array_column($this->browser->calls, 0));
+    }
+
+    private function request(string $path, string $method = 'GET', array $parameters = [], array $server = ['HTTP_SEC_FETCH_SITE' => 'same-origin']): Response
+    {
+        $request = Request::create($path, $method, $parameters, server: $server);
         $request->setSession($this->session);
         $response = self::$kernel->handle($request);
         self::$kernel->terminate($request, $response);

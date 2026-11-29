@@ -4,10 +4,12 @@ namespace App\Controller;
 use App\Entity\Finding;
 use App\Repository\FindingRepository;
 use App\Service\ContactDiscoveryService;
+use App\Service\FindingFormException;
 use App\Service\FindingNavigation;
 use App\Service\FollowUpService;
 use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -20,7 +22,8 @@ final class FindingWorkController
 {
     public function __construct(private readonly FindingRepository $findings, private readonly FollowUpService $followUp,
         private readonly ContactDiscoveryService $contacts, private readonly CsrfTokenManagerInterface $csrf,
-        private readonly FindingNavigation $navigation, private readonly StudioErrorPage $errorPage, private readonly UiTranslator $i18n) {}
+        private readonly FindingNavigation $navigation, private readonly StudioErrorPage $errorPage, private readonly UiTranslator $i18n,
+        private readonly LoggerInterface $logger) {}
 
     #[Route('/findings/{id}/follow-up', name: 'finding_follow_up', methods: ['POST'])]
     public function followUp(string $id, Request $request): Response { return $this->change($id, $request, false); }
@@ -38,15 +41,22 @@ final class FindingWorkController
         $kind = 'message';
         try {
             if ($discovery) {
-                if (!is_string($input['provider'] ?? null)) throw new \InvalidArgumentException('Unbekannter Kontaktanbieter.');
+                if (!is_string($input['provider'] ?? null)) throw new FindingFormException('Unbekannter Kontaktanbieter.');
                 $this->contacts->discover($finding, $input['provider']);
                 $message = 'Kontaktvorschläge aktualisiert. Wiederholte Anfragen innerhalb einer Minute werden zusammengefasst.';
             } else {
-                if (!is_string($input['revision'] ?? null)) throw new \InvalidArgumentException('Ungültige Formularrevision. Bitte lade die Seite neu.');
+                if (!is_string($input['revision'] ?? null)) throw new FindingFormException('Ungültige Formularrevision. Bitte lade die Seite neu.');
                 $this->followUp->save($finding, $input);
                 $message = 'Nachverfolgung gespeichert. Die fachliche Bewertung bleibt unverändert.';
             }
-        } catch (\LogicException $exception) { $kind = 'error'; $message = $exception->getMessage(); }
+        } catch (FindingFormException $exception) {
+            $kind = 'error';
+            $message = $exception->getMessage();
+        } catch (\Throwable $exception) {
+            $kind = 'error';
+            $message = $discovery ? 'Die Diagnose konnte nicht abgeschlossen werden.' : 'Die Nachverfolgung konnte nicht gespeichert werden.';
+            $this->logger->error('Finding work action failed: {exception}', ['exception' => $exception]);
+        }
         return new RedirectResponse($return.(str_contains($return, '?') ? '&' : '?').http_build_query([$kind => $this->i18n->trans($message)], '', '&', PHP_QUERY_RFC3986).($discovery ? '#kontakte' : '#nachverfolgung'), 303, ['Cache-Control' => 'no-store']);
     }
 }

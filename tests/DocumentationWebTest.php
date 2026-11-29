@@ -76,7 +76,7 @@ final class DocumentationWebTest extends DatabaseTestCase
 
     private function request(string $path, string $locale = 'en'): Response
     {
-        $request = Request::create($path, cookies: [UiTranslator::COOKIE_NAME => $locale]);
+        $request = Request::create($path, cookies: [UiTranslator::COOKIE_NAME => $locale], server: ['HTTP_SEC_FETCH_SITE' => 'same-origin']);
         $request->setSession($this->session);
         $response = self::$kernel->handle($request);
         self::$kernel->terminate($request, $response);

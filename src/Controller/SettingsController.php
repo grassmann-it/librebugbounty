@@ -58,14 +58,12 @@ final class SettingsController
     public function save(Request $request): Response
     {
         $parameters = $request->request->all();
+        $token = $parameters['_token'] ?? null;
+        if (!is_string($token) || !$this->csrf->isTokenValid(new \Symfony\Component\Security\Csrf\CsrfToken('settings_preferences', $token))) {
+            return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.', '/settings', 'Zurück zu Einstellungen');
+        }
         $shortcutBindings = $this->shortcuts->bindings();
         $pasteSubmitEnabled = $this->settings->isPasteSubmitEnabled();
-        if (array_key_exists('shortcut_bindings', $parameters) || array_key_exists('paste_submit_present', $parameters)) {
-            $token = $parameters['_token'] ?? null;
-            if (!is_string($token) || !$this->csrf->isTokenValid(new \Symfony\Component\Security\Csrf\CsrfToken('settings_preferences', $token))) {
-                return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.', '/settings', 'Zurück zu Einstellungen');
-            }
-        }
         if (array_key_exists('paste_submit_present', $parameters)) {
             if ($parameters['paste_submit_present'] !== '1' || !in_array($parameters['paste_submit'] ?? '0', ['0', '1'], true)) {
                 return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');

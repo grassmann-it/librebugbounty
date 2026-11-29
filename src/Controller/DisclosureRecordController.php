@@ -5,6 +5,7 @@ use App\Entity\Finding;
 use App\Repository\FindingRepository;
 use App\Service\DisclosureRecordService;
 use App\Service\FindingNavigation;
+use App\Service\FindingFormException;
 use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -36,10 +37,10 @@ final class DisclosureRecordController
         try {
             if (($input['kind'] ?? null) === 'activity') $this->records->addActivity($finding, $input);
             elseif (($input['kind'] ?? null) === 'reminder') $this->records->reminder($finding, $input);
-            else throw new \InvalidArgumentException('Ungültige Angaben zur Meldeakte.');
+            else throw new FindingFormException('Ungültige Angaben zur Meldeakte.');
             $message = 'Meldeakte gespeichert. Historische Kontakt- und Versandmarkierungen bleiben unverändert.';
         }
-        catch (\LogicException $exception) {
+        catch (\Throwable $exception) {
             $form = match ($input['kind'] ?? null) {
                 'activity' => 'activity',
                 'reminder' => ($input['action'] ?? null) === 'complete' ? 'reminder-complete' : 'reminder',

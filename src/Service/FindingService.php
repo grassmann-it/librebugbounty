@@ -126,12 +126,12 @@ final class FindingService
             : (isset($parsedUrl['host']) ? $this->validation->normalizeHostname((string) $parsedUrl['host']) : null);
 
         if ($resolvedHostname === null) {
-            throw new \InvalidArgumentException('Der Domain-Hostname konnte nicht aus der URL ermittelt werden.');
+            throw new FindingFormException('Der Domain-Hostname konnte nicht aus der URL ermittelt werden.');
         }
 
         $scheme = isset($parsedUrl['scheme']) && is_string($parsedUrl['scheme']) ? strtolower($parsedUrl['scheme']) : 'https';
         if ($scheme !== '' && $scheme !== 'http' && $scheme !== 'https') {
-            throw new \InvalidArgumentException('Nicht unterstütztes URL-Schema.');
+            throw new FindingFormException('Nicht unterstütztes URL-Schema.');
         }
 
         $createOrFind = function () use (
@@ -162,7 +162,7 @@ final class FindingService
             // the report kind; no new row joins the fixed historical XSS cohort.
             $type ??= 'unclassified';
             if (!in_array($type, ['unclassified', 'xss', 'reflected_xss', 'sql_injection', 'information_disclosure', 'error_disclosure', 'stack_trace', 'local_file_inclusion', 'remote_file_inclusion', 'other'], true)) {
-                throw new \InvalidArgumentException('Unbekannte Fundart.');
+                throw new FindingFormException('Unbekannte Fundart.');
             }
             $title ??= $type;
             $submittedAt ??= new \DateTimeImmutable();
@@ -387,7 +387,7 @@ final class FindingService
         if ($observationId !== null) {
             $observation = $this->entityManager->find(RetestRun::class, $observationId);
             if (!$observation instanceof RetestRun || $observation->getFinding()->getId() !== $finding->getId()) {
-                throw new \InvalidArgumentException('The selected observation does not belong to this finding.');
+                throw new FindingFormException('Die gewählte Beobachtung gehört nicht zu diesem Fall.');
             }
             $snapshot['observation'] = [
                 'id' => $observation->getId(),
@@ -401,7 +401,7 @@ final class FindingService
         if ($evidenceId !== null) {
             $evidence = $this->entityManager->find(Evidence::class, $evidenceId);
             if (!$evidence instanceof Evidence || $evidence->getFinding()->getId() !== $finding->getId()) {
-                throw new \InvalidArgumentException('The selected evidence does not belong to this finding.');
+                throw new FindingFormException('Der gewählte Beleg gehört nicht zu diesem Fall.');
             }
             $snapshot['evidence'] = [
                 'id' => $evidence->getId(),

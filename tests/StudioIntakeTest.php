@@ -242,6 +242,21 @@ final class StudioIntakeTest extends DatabaseTestCase
         self::assertSame(Response::HTTP_OK, $this->request($stored['finding']['detailUrl'])->getStatusCode());
     }
 
+    public function testNativeIntakeUsesAnEnglishErrorWithoutEchoingTheRejectedInput(): void
+    {
+        $xpath = $this->xpath($this->request('/')->getContent());
+        $token = $xpath->query('.//input[@name="_token"]', $this->intakeForm($xpath))->item(0)->getAttribute('value');
+        $before = $this->snapshot();
+
+        $response = $this->request('/findings', 'POST', ['_token' => $token, 'url' => 'https://demo_secret.example.test/']);
+        self::assertSame(Response::HTTP_FOUND, $response->getStatusCode());
+        $location = $response->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        self::assertSame('The URL or its domain is invalid.', $query['error'] ?? null);
+        self::assertStringNotContainsString('demo_secret', rawurldecode($location));
+        self::assertSame($before, $this->snapshot());
+    }
+
     private function intakeForm(\DOMXPath $xpath): \DOMElement
     {
         $form = $xpath->query('//form[.//input[@name="url"]]')->item(0);

@@ -150,6 +150,24 @@ final class StudioLanguageWebTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public function testLanguageCookieCanOnlyBeChangedFromTheSameOrigin(): void
+    {
+        $path = '/language/de?return=%2Fsettings';
+        foreach ([[], ['HTTP_SEC_FETCH_SITE' => 'cross-site'], ['HTTP_SEC_FETCH_SITE' => 'same-site'],
+            ['HTTP_REFERER' => 'http://localhost.example.test/settings'], ['HTTP_SEC_FETCH_SITE' => 'none']] as $headers) {
+            $response = $this->request($path, server: $headers);
+            self::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+            self::assertSame([], $response->headers->getCookies());
+        }
+        $head = $this->request($path, method: 'HEAD');
+        self::assertSame(Response::HTTP_FORBIDDEN, $head->getStatusCode());
+        self::assertSame([], $head->headers->getCookies());
+
+        $legacy = $this->request($path, server: ['HTTP_REFERER' => 'http://localhost/settings']);
+        self::assertSame(Response::HTTP_SEE_OTHER, $legacy->getStatusCode());
+        self::assertSame('de', $legacy->headers->getCookies()[0]->getValue());
+    }
+
     public function testUnsupportedLanguagesReturn404WithoutChangingPreference(): void
     {
         $before = $this->snapshot();
@@ -161,9 +179,9 @@ final class StudioLanguageWebTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
-    private function request(string $path, array $cookies = [], string $method = 'GET', array $parameters = []): Response
+    private function request(string $path, array $cookies = [], string $method = 'GET', array $parameters = [], array $server = ['HTTP_SEC_FETCH_SITE' => 'same-origin']): Response
     {
-        $request = Request::create($path, $method, $parameters, cookies: $cookies);
+        $request = Request::create($path, $method, $parameters, cookies: $cookies, server: $server);
         $request->setSession($this->session);
         $response = self::$kernel->handle($request);
         self::$kernel->terminate($request, $response);

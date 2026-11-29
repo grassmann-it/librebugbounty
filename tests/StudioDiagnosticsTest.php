@@ -152,7 +152,8 @@ final class StudioDiagnosticsTest extends DatabaseTestCase
         self::assertSame(0, $xpath->query('//*[@data-error-cause or @data-error-case or @data-error-log][@open]')->length);
         self::assertSame(3, $xpath->query('//*[@data-error-log]//pre')->length);
         self::assertSame(0, $xpath->query('//pre[not(ancestor::details[@data-error-log])]')->length);
-        self::assertStringContainsString('failure 3 <b id="error-markup">literal</b>', $xpath->evaluate('string(//*[@data-error-log]//pre[contains(., "failure 3")])'));
+        self::assertStringContainsString('Die Aufnahme konnte nicht abgeschlossen werden.', $xpath->evaluate('string(//*[@data-problem-kind="screenshot"]//*[@data-error-log]//pre)'));
+        self::assertStringNotContainsString('failure 3', $response->getContent());
         self::assertSame(1, $xpath->query('//*[@data-error-cause="missing-image"]//form[@data-recovery-filtered]')->length);
         self::assertSame(0, $xpath->query('//*[@id="error-markup" or @id="untrusted"]')->length);
         self::assertSame(3, $xpath->query('//form[@method="post"]')->length);

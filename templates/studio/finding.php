@@ -149,7 +149,7 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
             <?php if ($latestJob !== null): ?>
               <span class="studio-detail-muted"><?= $escape($formatTime($latestJob->getRequestedAt())) ?></span>
               <?php if ($latestJob->getStatus() === 'failed'): ?>
-                <p><?= $escape($latestJob->getErrorMessage() ?? $t('Die Aufnahme konnte nicht abgeschlossen werden.')) ?></p>
+                <p><?= $escape($t(FindingReadLabels::captureError($latestJob->getErrorMessage()))) ?></p>
               <?php elseif (in_array($latestJob->getStatus(), ['queued', 'running'], true)): ?>
                 <p><?= $escape($t('Der Auftrag läuft separat. Vorhandene Bilder bleiben frühere Belege.')) ?></p>
               <?php endif; ?>
@@ -387,11 +387,13 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
               <h2 id="studio-technical-actions-title"><?= $escape($t('Technische Aktionen')) ?></h2>
               <div class="studio-technical-actions">
                 <form method="post" action="<?= $escape($findingPath) ?>/screenshots" data-studio-screenshot-action aria-describedby="studio-screenshot-action-hint">
+                  <?= $csrfField('finding_screenshot_'.$finding->getId()) ?>
                   <?= $returnField ?>
                   <button class="studio-detail-button" type="submit"><?= $escape($t('Screenshot einreihen')) ?></button>
                   <p class="studio-detail-hint" id="studio-screenshot-action-hint"><?= $escape($t('Reiht eine neue Aufnahme im Hintergrund ein. Die Bewertung bleibt unverändert.')) ?></p>
                 </form>
                 <form method="post" action="<?= $escape($findingPath) ?>/retest" data-studio-retest-action aria-describedby="studio-retest-action-hint">
+                  <?= $csrfField('finding_retest_'.$finding->getId()) ?>
                   <?= $returnField ?>
                   <button class="studio-detail-button studio-detail-button-primary" type="submit"><?= $escape($t('Ziel technisch erneut prüfen')) ?></button>
                   <p class="studio-detail-hint" id="studio-retest-action-hint"><?= $escape($t('Ruft die gemeldete URL jetzt aktiv im Browser auf und speichert das technische Ergebnis. Dabei entsteht kein Screenshot.')) ?></p>
@@ -414,6 +416,7 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
           <p class="studio-detail-hint"><?= $escape($t('Dieser Fall, seine Bewertungen, technischen Beobachtungen, Screenshot-Aufträge und Belege werden dauerhaft entfernt.')) ?></p>
           <p class="studio-detail-hint"><?= $escape($t('Domainsperren und das Sperrprotokoll bleiben auch nach dem Löschen erhalten.')) ?></p>
           <form method="post" action="<?= $escape($findingPath) ?>/delete" data-studio-delete autocomplete="off">
+            <?= $csrfField('finding_delete_'.$finding->getId()) ?>
             <?= $returnField ?>
             <label class="studio-delete-confirmation" for="studio-delete-confirmation">
               <input id="studio-delete-confirmation" type="checkbox" name="confirm_delete" value="1" required>

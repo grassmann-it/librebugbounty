@@ -8,6 +8,7 @@ use App\Value\FindingStatus;
 use App\Value\RetestResult;
 use App\Value\ReviewState;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 
 final class ReviewService
 {
@@ -16,6 +17,7 @@ final class ReviewService
         private readonly RetestService $retestService,
         private readonly BrowserRetestTransportInterface $browserRetestTransport,
         private readonly EntityManagerInterface $entityManager,
+        private readonly ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -191,9 +193,11 @@ final class ReviewService
 
             return $this->browserRetestTransport->decode($response);
         } catch (\Throwable $error) {
+            $this->logger?->error('Review browser check failed: {exception}', ['exception' => $error]);
+
             return new \App\Dto\RetestResultData(
                 result: RetestResult::ERROR,
-                errorMessage: $error->getMessage(),
+                errorMessage: (new FindingProblemCauseNormalizer())->safeMessage($error->getMessage(), 'Die technische Prüfung konnte nicht abgeschlossen werden.'),
                 raw: [
                     'browser' => $request->browser,
                     'exceptionClass' => $error::class,

@@ -86,7 +86,7 @@ use App\Value\FindingReadLabels;
                       <dt><?= $escape($t('Versuche')) ?></dt><dd><?= $escape($formatNumber($job->getAttempts())) ?></dd>
                       <?php if ($job->getScreenshotPath() !== null): ?><dt><?= $escape($t('Datei')) ?></dt><dd><code><?= $escape($job->getScreenshotPath()) ?></code></dd><?php endif; ?>
                     </dl>
-                    <?php if ($job->getErrorMessage() !== null): ?><p class="studio-record-error"><?= $escape($job->getErrorMessage()) ?></p><?php endif; ?>
+                    <?php if ($job->getErrorMessage() !== null): ?><p class="studio-record-error"><?= $escape($t(FindingReadLabels::captureError($job->getErrorMessage()))) ?></p><?php endif; ?>
                     <?php if ($provenance === null && ($metadata['challengeDetected'] ?? false) === true): ?><p class="studio-challenge-notice"><?= $escape($t('Browser-Schutz erkannt · {state} · {seconds} Sekunden gewartet.', ['state' => $t(($metadata['challengeCleared'] ?? false) === true ? 'beendet' : 'weiterhin aktiv'), 'seconds' => $formatNumber(max(0, (int) ($metadata['challengeWaitedMs'] ?? 0)) / 1000, 1)])) ?></p><?php endif; ?>
                     <?php if ($provenance !== null): ?><?php $renderProvenance($provenance, $job->getStatus() === 'available' && $job->getScreenshotPath() !== null); ?><?php endif; ?>
                     <?php if ($metadata !== []): ?><details class="studio-detail-fold"><summary><?= $escape($t('Aufnahmedetails')) ?></summary><pre><?= $escape(json_encode($metadata, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre></details><?php endif; ?>
@@ -127,7 +127,7 @@ use App\Value\FindingReadLabels;
                     <?php if ($run->getFinalUrl() !== null): ?><p class="studio-detail-hint"><?= $escape($t('Letzte URL')) ?>: <code><?= $escape($run->getFinalUrl()) ?></code></p><?php endif; ?>
                     <?php if ($run->getObservedEvidence() !== null): ?><pre><?= $escape($run->getObservedEvidence()) ?></pre><?php endif; ?>
                     <?php if ($run->getScreenshotPath() !== null): ?><p class="studio-detail-hint"><?= $escape($t('Aufnahmedatei')) ?>: <code><?= $escape($run->getScreenshotPath()) ?></code></p><?php endif; ?>
-                    <?php if ($run->getErrorMessage() !== null): ?><p class="studio-record-error"><?= $escape($run->getErrorMessage()) ?></p><?php endif; ?>
+                    <?php if ($run->getErrorMessage() !== null): ?><p class="studio-record-error"><?= $escape($t('Die technische Prüfung konnte nicht abgeschlossen werden.')) ?></p><?php endif; ?>
                     <?php if ($run->getRawResult() !== null): ?><details class="studio-detail-fold"><summary><?= $escape($t('Laufdetails')) ?></summary><pre><?= $escape(json_encode($run->getRawResult(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre></details><?php endif; ?>
                   </li>
                 <?php endforeach; ?>

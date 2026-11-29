@@ -41,12 +41,14 @@ final class StudioUtilityTest extends DatabaseTestCase
         foreach (['/settings', '/legacy/settings', '/about', '/about?fragment=1'] as $path) {
             self::assertSame(Response::HTTP_OK, $this->request($path)->getStatusCode(), $path);
         }
+        $token = $this->xpath($this->request('/settings')->getContent())
+            ->evaluate('string(//form[@action="/settings"]/input[@name="_token"]/@value)');
         foreach ([
             [[], Response::HTTP_BAD_REQUEST],
             [['default_payload' => '', 'review_timeout_ms' => '999'], Response::HTTP_UNPROCESSABLE_ENTITY],
             [['default_payload' => 'SAVED', 'review_timeout_ms' => '45000'], Response::HTTP_FOUND],
         ] as [$parameters, $status]) {
-            self::assertSame($status, $this->request('/settings', 'POST', $parameters)->getStatusCode());
+            self::assertSame($status, $this->request('/settings', 'POST', $parameters + ['_token' => $token])->getStatusCode());
         }
         self::assertSame(0, $client->getRequestsCount());
         $settings = $this->request('/settings')->getContent();

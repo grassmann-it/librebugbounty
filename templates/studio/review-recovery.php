@@ -24,7 +24,7 @@ $recoveryPrefix = 'review-recovery-'.$recoveryFindingId;
       }; ?>
       <p data-review-retry-state="<?= $escape($recoveryDisposition['retry_state']) ?>"><?= $escape($t($recoveryRetryLabel)) ?><?php if (($recoveryDisposition['retry_finished_at'] ?? null) !== null): ?> · <?= $escape($storedTime($recoveryDisposition['retry_finished_at'])) ?><?php endif; ?></p>
       <?php if (($recoveryDisposition['retry_result'] ?? null) !== null): ?><p><?= $escape($t(\App\Value\FindingReadLabels::observation($recoveryDisposition['retry_result']))) ?></p><?php endif; ?>
-      <?php if (($recoveryDisposition['retry_message'] ?? '') !== ''): ?><p><?= $escape($t($recoveryDisposition['retry_message'])) ?></p><?php endif; ?>
+      <?php if (($recoveryDisposition['retry_message'] ?? '') !== ''): ?><p><?= $escape($t(\App\Value\FindingReadLabels::retryMessage($recoveryDisposition['retry_message']))) ?></p><?php endif; ?>
     <?php endif; ?>
     <form method="post" action="/review/<?= $escape($recoveryFindingId) ?>/resume" data-review-resume-form>
       <?= $csrfField('review_resume_'.$recoveryFindingId) ?>

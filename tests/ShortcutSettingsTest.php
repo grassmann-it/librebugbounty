@@ -28,7 +28,7 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame(ShortcutSettings::DEFAULTS, $shortcuts->bindings());
         $bindings = ShortcutSettings::validate(['review.fixed' => 'A', 'nav.inventory' => 'Alt+Shift+B']);
         $settings->save(['ui.shortcuts' => json_encode($bindings), 'intake.paste_submit' => '1']);
-        self::assertSame(302, $this->request('/settings', 'POST', ['default_payload' => 'MARKER', 'review_timeout_ms' => '45000'])->getStatusCode());
+        self::assertSame(302, $this->request('/settings', 'POST', ['default_payload' => 'MARKER', 'review_timeout_ms' => '45000', '_token' => $this->token()])->getStatusCode());
         self::assertSame($bindings, $shortcuts->bindings());
         self::assertTrue($settings->isPasteSubmitEnabled());
         $html = $this->request('/')->getContent();

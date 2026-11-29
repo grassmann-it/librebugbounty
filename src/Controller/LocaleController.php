@@ -2,17 +2,25 @@
 
 namespace App\Controller;
 
+use App\Service\StudioRequestOrigin;
 use App\Service\UiTranslator;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
 final class LocaleController
 {
     #[Route(path: '/language/{locale}', name: 'ui_language', requirements: ['locale' => 'en|de'], methods: ['GET'])]
-    public function switch(Request $request, string $locale): RedirectResponse
+    public function switch(Request $request, string $locale, UiTranslator $i18n): Response
     {
+        if (!$request->isMethod('GET') || !StudioRequestOrigin::isSameOrigin($request)) {
+            return new Response($i18n->trans('Wechsle die Sprache über die Sprachauswahl in der Anwendung.'), Response::HTTP_FORBIDDEN, [
+                'Cache-Control' => 'no-store',
+                'Content-Type' => 'text/plain; charset=UTF-8',
+            ]);
+        }
         $return = $request->query->all()['return'] ?? '/';
         $response = new RedirectResponse($this->localReturnPath($return), RedirectResponse::HTTP_SEE_OTHER);
         $response->headers->set('Cache-Control', 'no-store');

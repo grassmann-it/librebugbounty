@@ -25,20 +25,20 @@ final class ContactRouteService
 
     public function save(Finding $finding, array $input): void
     {
-        if (!self::available($this->connection)) throw new \LogicException('Bitte zuerst die Datenbankmigration für die Kontaktwahl ausführen.');
+        if (!self::available($this->connection)) throw new FindingFormException('Bitte zuerst die Datenbankmigration für die Kontaktwahl ausführen.');
         foreach (['mode', 'revision', 'channel', 'destination', 'person', 'source', 'notes', 'attempt_id', 'contact_index'] as $field) {
             if (array_key_exists($field, $input) && !is_string($input[$field])) throw new FindingFormException('Ungültige Angaben zur Kontaktwahl.', $field);
         }
-        if (!is_string($input['revision'] ?? null)) throw new \InvalidArgumentException('Ungültige Formularrevision. Bitte lade die Seite neu.');
+        if (!is_string($input['revision'] ?? null)) throw new FindingFormException('Ungültige Formularrevision. Bitte lade die Seite neu.');
         $mode = $input['mode'] ?? '';
-        if (!in_array($mode, ['manual', 'suggestion'], true)) throw new \InvalidArgumentException('Ungültige Angaben zur Kontaktwahl.');
+        if (!in_array($mode, ['manual', 'suggestion'], true)) throw new FindingFormException('Ungültige Angaben zur Kontaktwahl.');
         $person = $this->text($input['person'] ?? '', 255, 'person');
         $source = $this->text($input['source'] ?? '', 2048, 'source');
         $notes = $this->text($input['notes'] ?? '', 4000, 'notes', true);
         $this->connection->transactional(function () use ($finding, $input, $mode, $person, $source, $notes): void {
             // Acquire the write lock even when no selected route exists yet.
             $this->connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
-            if (!$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$finding->getId()])) throw new \InvalidArgumentException('Fall nicht gefunden.');
+            if (!$this->connection->fetchOne('SELECT id FROM finding WHERE id = ?', [$finding->getId()])) throw new FindingFormException('Fall nicht gefunden.');
             $state = $this->state($finding);
             if (!hash_equals($state['revision'], $input['revision'])) {
                 throw new FindingFormException('Der Meldeweg wurde inzwischen geändert. Prüfe den angezeigten Meldeweg, bevor du erneut speicherst.', conflict: true);
@@ -46,13 +46,13 @@ final class ContactRouteService
             if ($mode === 'suggestion') {
                 $id = $input['attempt_id'] ?? '';
                 $index = $input['contact_index'] ?? '';
-                if (!Uuid::isValid($id) || !preg_match('/^(0|[1-9][0-9]{0,3})$/D', $index)) throw new \InvalidArgumentException('Kontaktvorschlag nicht verfügbar.');
+                if (!Uuid::isValid($id) || !preg_match('/^(0|[1-9][0-9]{0,3})$/D', $index)) throw new FindingFormException('Kontaktvorschlag nicht verfügbar.');
                 $attempt = $this->connection->fetchAssociative('SELECT id, provider, result, fetched_at FROM contact_discovery WHERE id = ? AND finding_id = ?', [$id, $finding->getId()]);
-                if (!$attempt) throw new \InvalidArgumentException('Kontaktvorschlag nicht verfügbar.');
+                if (!$attempt) throw new FindingFormException('Kontaktvorschlag nicht verfügbar.');
                 $result = json_decode($attempt['result'], true, 32, JSON_THROW_ON_ERROR);
                 $contact = $result['contacts'][(int) $index] ?? null;
                 $expires = $result['expires'] ?? null;
-                if (!self::suggestionCurrent($result) || !is_array($contact)) throw new \InvalidArgumentException('Kontaktvorschlag nicht verfügbar.');
+                if (!self::suggestionCurrent($result) || !is_array($contact)) throw new FindingFormException('Kontaktvorschlag nicht verfügbar.');
                 [$channel, $destination] = $this->destination($contact['channel'] ?? '', $contact['value'] ?? '');
                 $source = $this->text($result['source'] ?? '', 2048);
                 $provenance = ['origin' => 'suggestion', 'attempt_id' => $id, 'provider' => $attempt['provider'], 'fetched_at' => $attempt['fetched_at'], 'expires' => $expires];

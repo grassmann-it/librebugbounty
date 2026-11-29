@@ -9,6 +9,7 @@ use App\Repository\EvidenceRepository;
 use App\Repository\RetestRunRepository;
 use App\Service\EvidenceStorageInterface;
 use App\Service\FindingArtifactCleanupException;
+use App\Service\FindingFormException;
 use App\Service\FindingNavigation;
 use App\Service\FindingService;
 use App\Service\RetestService;
@@ -18,6 +19,7 @@ use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
 use App\Value\FindingReadLabels;
 use App\Value\ScreenshotJobStatus;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -41,6 +43,7 @@ final class WebController
         private readonly FindingNavigation $navigation,
         private readonly UiTranslator $i18n,
         private readonly StudioErrorPage $errorPage,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -99,15 +102,18 @@ final class WebController
                 ['id' => $this->shortId($finding), 'host' => $finding->getDomain()->getHostname()],
             ), $this->navigation->findingReturnPath($finding->getId(), []));
         } catch (\InvalidArgumentException $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), '/');
-        } catch (\Throwable) {
-            return $this->redirectError($this->i18n->trans('Die Speicherung konnte nicht bestätigt werden. Bitte prüfe den Bestand, bevor du die Eingabe erneut sendest.'), '/');
+            return $this->redirectFailure($exception, 'Die URL oder ihre Domain ist ungültig.', '/');
+        } catch (\Throwable $exception) {
+            return $this->redirectFailure($exception, 'Die Speicherung konnte nicht bestätigt werden. Bitte prüfe den Bestand, bevor du die Eingabe erneut sendest.', '/');
         }
     }
 
     #[Route(path: 'findings/{id}/retest', name: 'finding_retest', methods: ['POST'])]
     public function retestFinding(string $id, Request $request): Response
     {
+        if (!$this->validCsrf($request, 'finding_retest_'.$id)) {
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.');
+        }
         $parameters = $request->request->all();
         if (!$this->validNavigationParameters($parameters)) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für die technische Prüfung.');
@@ -133,13 +139,16 @@ final class WebController
                 ['id' => $this->shortId($finding), 'result' => $this->i18n->trans(FindingReadLabels::observation($run->getResult()))],
             ), $returnPath);
         } catch (\Throwable $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), $returnPath);
+            return $this->redirectFailure($exception, 'Die technische Prüfung konnte nicht abgeschlossen werden.', $returnPath);
         }
     }
 
     #[Route(path: 'findings/{id}/screenshots', name: 'finding_screenshot_queue', methods: ['POST'])]
     public function queueScreenshot(string $id, Request $request): Response
     {
+        if (!$this->validCsrf($request, 'finding_screenshot_'.$id)) {
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.');
+        }
         $parameters = $request->request->all();
         if (!$this->validNavigationParameters($parameters)) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Angaben für den Screenshot-Auftrag.');
@@ -169,7 +178,7 @@ final class WebController
                 ],
             ), $returnPath);
         } catch (\Throwable $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), $returnPath);
+            return $this->redirectFailure($exception, 'Der Screenshot-Auftrag konnte nicht bestätigt werden.', $returnPath);
         }
     }
 
@@ -223,10 +232,10 @@ final class WebController
             );
 
             return $this->redirectMessage($this->i18n->trans('Bewertung gespeichert: {assessment}.', ['assessment' => $this->i18n->trans(FindingReadLabels::assessment($assessment, $assessment === 'discarded' ? $reason : null))]), $returnPath);
-        } catch (\InvalidArgumentException $exception) {
+        } catch (FindingFormException $exception) {
             return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, $exception->getMessage());
         } catch (\Throwable $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), $returnPath);
+            return $this->redirectFailure($exception, 'Die Bewertung konnte nicht gespeichert werden.', $returnPath);
         }
     }
 
@@ -247,7 +256,7 @@ final class WebController
 
             return $this->redirectMessage($this->i18n->trans('Notiz gespeichert.'), $returnPath);
         } catch (\Throwable $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), $returnPath);
+            return $this->redirectFailure($exception, 'Die Notiz konnte nicht gespeichert werden.', $returnPath);
         }
     }
 
@@ -268,7 +277,7 @@ final class WebController
 
             return $this->redirectMessage($this->i18n->trans('Kontaktzeitpunkt für {id} gespeichert.', ['id' => $this->shortId($finding)]), $returnPath);
         } catch (\Throwable $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), $returnPath);
+            return $this->redirectFailure($exception, 'Der Kontaktzeitpunkt konnte nicht gespeichert werden.', $returnPath);
         }
     }
 
@@ -289,13 +298,16 @@ final class WebController
 
             return $this->redirectMessage($this->i18n->trans('Versandzeitpunkt für {id} gespeichert.', ['id' => $this->shortId($finding)]), $returnPath);
         } catch (\Throwable $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), $returnPath);
+            return $this->redirectFailure($exception, 'Der Versandzeitpunkt konnte nicht gespeichert werden.', $returnPath);
         }
     }
 
     #[Route(path: 'findings/{id}/delete', name: 'finding_delete', methods: ['POST'])]
     public function deleteFinding(string $id, Request $request): Response
     {
+        if (!$this->validCsrf($request, 'finding_delete_'.$id)) {
+            return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Ungültiges Formular. Bitte neu laden.');
+        }
         $parameters = $request->request->all();
         foreach (['surface', 'return_to', 'confirm_delete'] as $field) {
             if (array_key_exists($field, $parameters) && !is_string($parameters[$field])) {
@@ -315,9 +327,10 @@ final class WebController
 
             return $this->redirectMessage($this->i18n->trans('Fall {id} von {host} endgültig gelöscht.', ['id' => $shortId, 'host' => $hostname]), $successPath);
         } catch (FindingArtifactCleanupException $exception) {
+            $this->logger->error('Finding deleted with incomplete artifact cleanup: {exception}', ['exception' => $exception]);
             return $this->redirectError($this->i18n->trans($exception->getMessage()), $successPath);
         } catch (\Throwable $exception) {
-            return $this->redirectError($this->i18n->trans($exception->getMessage()), $failurePath);
+            return $this->redirectFailure($exception, 'Das Löschen des Falls konnte nicht bestätigt werden.', $failurePath);
         }
     }
 
@@ -392,6 +405,17 @@ final class WebController
     private function redirectError(string $error, string $path): RedirectResponse
     {
         return new RedirectResponse($path.(str_contains($path, '?') ? '&' : '?').'error='.rawurlencode($error));
+    }
+
+    private function redirectFailure(\Throwable $exception, string $message, string $path): RedirectResponse
+    {
+        if ($exception instanceof FindingFormException) {
+            $message = $exception->getMessage();
+        } else {
+            $this->logger->error($message.' {exception}', ['exception' => $exception]);
+        }
+
+        return $this->redirectError($this->i18n->trans($message), $path);
     }
 
     private function redirectWithQuery(string $path, Request $request): RedirectResponse

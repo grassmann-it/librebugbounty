@@ -15,6 +15,7 @@ use App\Service\FindingProblemService;
 use App\Service\InventoryViewService;
 use App\Repository\FindingRepository;
 use App\Entity\Finding;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,6 +27,7 @@ final class StudioController
 {
     public function __construct(
         private readonly SettingsService $settings,
+        private readonly LoggerInterface $logger,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly FindingDetailService $findingDetail,
         private readonly FindingRepository $findings,
@@ -194,19 +196,23 @@ final class StudioController
         return $this->renderFinding($id, $request, $request->query->all());
     }
 
-    public function renderFindingFormError(string $id, Request $request, string $form, \LogicException $exception): Response
+    public function renderFindingFormError(string $id, Request $request, string $form, \Throwable $exception): Response
     {
         $input = $request->request->all();
-        $field = $exception instanceof FindingFormException ? $exception->field : null;
-        $conflict = $exception instanceof FindingFormException && $exception->conflict;
+        if (!$exception instanceof FindingFormException) {
+            $this->logger->error('Finding form failed: {exception}', ['exception' => $exception]);
+
+            return $this->errorPage->render($request, Response::HTTP_INTERNAL_SERVER_ERROR, 'Die Änderung am Fall konnte nicht gespeichert werden.',
+                $this->navigation->findingReturnPath($id, $input), 'Zurück zum Fall');
+        }
 
         return $this->renderFinding($id, $request, ['return_to' => $input['return_to'] ?? null], [
             'form' => $form,
             'message' => $this->i18n->trans($exception->getMessage()),
-            'field' => $field,
-            'conflict' => $conflict,
+            'field' => $exception->field,
+            'conflict' => $exception->conflict,
             'draft' => array_filter($input, is_string(...)),
-        ], $conflict ? Response::HTTP_CONFLICT : Response::HTTP_UNPROCESSABLE_ENTITY);
+        ], $exception->conflict ? Response::HTTP_CONFLICT : Response::HTTP_UNPROCESSABLE_ENTITY);
     }
 
     /** @param array{form: string, message: string, field: ?string, conflict: bool, draft: array<string, string>}|null $formError */

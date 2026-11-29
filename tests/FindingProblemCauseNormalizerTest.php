@@ -15,6 +15,15 @@ final class FindingProblemCauseNormalizerTest extends TestCase
         self::assertSame($expected, (new FindingProblemCauseNormalizer())->normalize($message, $status));
     }
 
+    public function testSafeMessageKeepsTheCauseWithoutRetainingTheOriginalText(): void
+    {
+        $normalizer = new FindingProblemCauseNormalizer();
+        $message = $normalizer->safeMessage('net::ERR_SSL_PROTOCOL_ERROR at https://target.invalid/?token=demo', 'fallback');
+        self::assertSame('tls', $message);
+        self::assertSame(Cause::TLS, $normalizer->normalize($message));
+        self::assertSame('fallback', $normalizer->safeMessage('SQL error in /fixture/internal.db', 'fallback'));
+    }
+
     public static function causes(): iterable
     {
         yield 'Playwright timeout' => ["page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to https://target.invalid", null, Cause::TIMEOUT];

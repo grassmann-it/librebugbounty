@@ -33,4 +33,31 @@ final class FindingReadLabels
     {
         return $contactedAt === null ? 'Nicht kontaktiert' : 'Kontaktiert';
     }
+
+    public static function captureError(?string $message): string
+    {
+        // Older records can contain raw worker, transport, or database errors.
+        return match ($message) {
+            'The active PoC changed before screenshot dispatch.',
+            'The active PoC changed; request a screenshot for the current URL.' => 'Der aktive PoC hat sich geändert. Fordere einen Screenshot für die aktuelle URL an.',
+            'The review disposition changed during capture; request a new screenshot after resuming the finding.' => 'Der Prüfstatus hat sich während der Aufnahme geändert. Fordere nach der Wiederaufnahme einen neuen Screenshot an.',
+            'Previous screenshot worker stopped before completing this job; queued again.' => 'Die Aufnahme wurde unterbrochen und erneut eingereiht.',
+            'Screenshot metadata could not be saved; an unreferenced file may remain. Run app:artifacts:audit.' => 'Die Aufnahmedaten konnten nicht gespeichert werden. Prüfe die Artefakte mit app:artifacts:audit.',
+            'Weitere Prüfungen sind für diesen Fall gesperrt oder die Nachverfolgung ist beendet.' => $message,
+            default => 'Die Aufnahme konnte nicht abgeschlossen werden.',
+        };
+    }
+
+    public static function retryMessage(string $message): string
+    {
+        return match ($message) {
+            'Der Fall wurde vor dem Versuch geändert.',
+            'Der einmalige Versuch wurde unterbrochen; bitte bei Bedarf einen neuen Termin wählen.',
+            'Das verspätete Ergebnis wurde wegen einer zwischenzeitlichen Änderung nicht übernommen.',
+            'Neuer Dialogbeleg liegt zur Sichtung bereit.',
+            'Kein belastbarer Dialogbeleg; der Fall bleibt zurückgestellt.',
+            'Der Versuch konnte nicht gespeichert werden.' => $message,
+            default => 'Die technische Prüfung konnte nicht abgeschlossen werden.',
+        };
+    }
 }

@@ -72,7 +72,31 @@ assert any(r['finding_id']==ids['dense'] for r in after['snapshot']['screenshot_
 assert any(r['finding_id']==ids['waf'] for r in after['snapshot']['finding_assessment'])
 print('Passive calls by category:', {key:sum(c['category']==key for c in after['calls']) for key in ['status-read','read','mutation']})
 PY
-curl -fsS -X POST "$base/findings/$finding_id/retest" -o /dev/null
+curl -fsS -c "$STUDIO_BROWSER_ROOT/cookies.txt" "$base/findings/$finding_id" -o "$STUDIO_BROWSER_ROOT/retest-form.html"
+retest_token=$(python3 - "$STUDIO_BROWSER_ROOT/retest-form.html" <<'PYTHON'
+from html.parser import HTMLParser
+import sys
+
+class RetestForm(HTMLParser):
+    in_form = False
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if tag == 'form':
+            self.in_form = 'data-studio-retest-action' in attrs
+        if self.in_form and tag == 'input' and attrs.get('name') == '_token':
+            print(attrs['value'])
+
+    def handle_endtag(self, tag):
+        if tag == 'form':
+            self.in_form = False
+
+with open(sys.argv[1], encoding='utf-8') as page:
+    RetestForm().feed(page.read())
+PYTHON
+)
+test -n "$retest_token"
+curl -fsS -b "$STUDIO_BROWSER_ROOT/cookies.txt" --data-urlencode "_token=$retest_token" "$base/findings/$finding_id/retest" -o /dev/null
 curl -fsS "$base/__cribrum_badges_fixture" -o "$STUDIO_BROWSER_ROOT/after-action.json"
 python3 - "$STUDIO_BROWSER_ROOT" <<'PY'
 import json,pathlib,sys

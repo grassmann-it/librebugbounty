@@ -91,6 +91,9 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
         $evidence = (new Evidence())->setFinding($finding)->setKind('note')->setValue('retained fixture evidence');
         $this->entityManager->persist($evidence);
         $this->entityManager->flush();
+        $forms = $this->request('/findings/'.$finding->getId())->getContent();
+        $retestToken = $this->token($forms, 'retest');
+        $screenshotToken = $this->token($forms, 'screenshots');
         self::assertSame(302, $this->assess($finding, 'discarded', ['discard_reason' => 'duplicate'])->getStatusCode());
         $finding = $this->reload($finding);
         self::assertSame('discarded', $finding->getManualAssessment());
@@ -102,8 +105,8 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
         self::assertStringNotContainsString('/'.$finding->getId().'/retest', $html);
         self::assertStringNotContainsString('/'.$finding->getId().'/screenshots', $html);
         $before = $this->snapshot();
-        self::assertSame(409, $this->request('/findings/'.$finding->getId().'/retest', 'POST')->getStatusCode());
-        self::assertSame(409, $this->request('/findings/'.$finding->getId().'/screenshots', 'POST')->getStatusCode());
+        self::assertSame(409, $this->request('/findings/'.$finding->getId().'/retest', 'POST', ['_token' => $retestToken])->getStatusCode());
+        self::assertSame(409, $this->request('/findings/'.$finding->getId().'/screenshots', 'POST', ['_token' => $screenshotToken])->getStatusCode());
         self::assertSame($before, $this->snapshot());
         self::assertSame([], $this->browser->browserCalls);
     }

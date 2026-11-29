@@ -374,7 +374,13 @@ async function main() {
     await snapshot('delete-unconfirmed-375.png');
     mark('Six-link detail navigation fits at 375px and native required confirmation blocks accidental deletion');
 
-    const rejected = await context.request.post(base + '/findings/' + f['delete-js'].id + '/delete', { form: { return_to: deleteReturn } });
+    const deletePath = base + '/findings/' + f['delete-js'].id + '/delete';
+    const token = await form.locator('[name="_token"]').inputValue();
+    for (const invalid of [{}, { _token: 'wrong' }]) {
+      const forbidden = await context.request.post(deletePath, { form: { ...invalid, confirm_delete: '1', return_to: deleteReturn } });
+      assert.equal(forbidden.status(), 403);
+    }
+    const rejected = await context.request.post(deletePath, { form: { _token: token, return_to: deleteReturn } });
     assert.equal(rejected.status(), 200);
     assert.equal(new URL(rejected.url()).pathname, '/findings/' + f['delete-js'].id);
     assert.ok(new URL(rejected.url()).searchParams.get('error'));

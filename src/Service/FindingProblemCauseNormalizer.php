@@ -8,6 +8,11 @@ final class FindingProblemCauseNormalizer
 {
     public function normalize(?string $message, ?int $httpStatus = null): FindingProblemCause
     {
+        $storedCause = $message === null ? null : FindingProblemCause::tryFrom($message);
+        if ($storedCause !== null) {
+            return $storedCause;
+        }
+
         // Playwright appends request URLs and action history after the actual error.
         $summary = preg_split('/^\h*(?:Call log|Browser logs?):/mi', $message ?? '', 2)[0];
         $summary = preg_replace('~https?://\S+~i', '', $summary);
@@ -37,5 +42,12 @@ final class FindingProblemCauseNormalizer
             $httpStatus >= 400 && $httpStatus <= 599 => FindingProblemCause::HTTP_STATUS,
             default => FindingProblemCause::OTHER,
         };
+    }
+
+    public function safeMessage(string $message, string $fallback): string
+    {
+        $cause = $this->normalize($message);
+
+        return $cause === FindingProblemCause::OTHER ? $fallback : $cause->value;
     }
 }

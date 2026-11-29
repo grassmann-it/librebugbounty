@@ -43,7 +43,7 @@ final class FindingWorkPolicy
 
     public function assertChecksAllowed(Finding $finding): void
     {
-        if (!$this->checksAllowed($finding)) throw new \LogicException('Weitere Prüfungen sind für diesen Fall gesperrt oder die Nachverfolgung ist beendet.');
+        if (!$this->checksAllowed($finding)) throw new FindingFormException('Weitere Prüfungen sind für diesen Fall gesperrt oder die Nachverfolgung ist beendet.');
     }
 
     public function assertDiscoveryAllowed(Finding $finding): void

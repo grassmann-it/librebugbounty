@@ -161,7 +161,7 @@ final class ScreenshotQueueTest extends DatabaseTestCase
         $processed = $queue->processNext();
         self::assertSame($first->getId(), $processed?->getId());
         self::assertSame(ScreenshotJobStatus::FAILED, $processed?->getStatus());
-        self::assertSame('Fixture capture failed', $processed?->getErrorMessage());
+        self::assertSame('Die Aufnahme konnte nicht abgeschlossen werden.', $processed?->getErrorMessage());
         self::assertNull($processed?->getActiveKey());
         self::assertCount(0, $this->entityManager->getRepository(Evidence::class)->findBy(['finding' => $finding]));
 
@@ -202,7 +202,7 @@ final class ScreenshotQueueTest extends DatabaseTestCase
 
         self::assertSame($job->getId(), $processed?->getId());
         self::assertSame(ScreenshotJobStatus::FAILED, $processed?->getStatus());
-        self::assertSame('ffmpeg fixture failed', $processed?->getErrorMessage());
+        self::assertSame('Die Aufnahme konnte nicht abgeschlossen werden.', $processed?->getErrorMessage());
         $stored = $this->entityManager->getRepository(HttpObservation::class)->findOneBy(['screenshotJobId' => $job->getId()]);
         self::assertNotNull($stored);
         $classification = $stored->getClassification();
@@ -331,7 +331,7 @@ final class ScreenshotQueueTest extends DatabaseTestCase
         $failed = $queue->processNext();
         self::assertSame($first->getId(), $failed?->getId());
         self::assertSame(ScreenshotJobStatus::FAILED, $failed?->getStatus());
-        self::assertStringContainsString('forced evidence failure', $failed?->getErrorMessage());
+        self::assertSame('Die Aufnahme konnte nicht abgeschlossen werden.', $failed?->getErrorMessage());
         self::assertSame([], self::getContainer()->get(EvidenceStorageInterface::class)->listPaths());
 
         $manager = self::getContainer()->get(ManagerRegistry::class)->getManagerForClass(ScreenshotJob::class);

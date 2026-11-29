@@ -34,7 +34,7 @@ final class ContactRouteController
         if (!$finding instanceof Finding) return $this->errorPage->render($request, 404, 'Fall nicht gefunden.');
         $return = $this->navigation->findingReturnPath($id, $input);
         try { $this->routes->save($finding, $input); $message = 'Meldeweg gespeichert. Es wurde keine Nachricht versendet.'; }
-        catch (\LogicException $exception) {
+        catch (\Throwable $exception) {
             $form = ($input['mode'] ?? null) === 'manual' ? 'contact-manual' : 'contact-suggestion';
             return $this->studio->renderFindingFormError($id, $request, $form, $exception);
         }
