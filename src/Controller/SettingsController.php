@@ -106,6 +106,24 @@ final class SettingsController
         $recheckErrorBackoffDays = $optional['recheck_error_backoff_days'];
         $recheckFixedReviewDays = $optional['recheck_fixed_review_days'];
         $errors = [];
+        $paletteLimits = $this->settings->paletteSearchLimits();
+        $paletteInput = $parameters['palette_search'] ?? [];
+        if (!is_array($paletteInput)) {
+            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
+        }
+        foreach (SettingsService::PALETTE_SEARCH_LIMITS as $name => $limit) {
+            if (!array_key_exists($name, $paletteInput)) {
+                continue;
+            }
+            $value = $paletteInput[$name];
+            if (!is_string($value)) {
+                return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
+            }
+            $paletteLimits[$name] = trim($value);
+            if (!ctype_digit($paletteLimits[$name]) || (int) $paletteLimits[$name] < $limit['min'] || (int) $paletteLimits[$name] > $limit['max']) {
+                $errors['palette_search_'.$name] = $this->i18n->trans('Gib eine ganze Zahl zwischen {min} und {max} ein.', $limit);
+            }
+        }
         if (array_key_exists('shortcut_bindings', $parameters)) {
             try {
                 $shortcutBindings = ShortcutSettings::validate($parameters['shortcut_bindings']);
@@ -156,7 +174,7 @@ final class SettingsController
         }
 
         if ($errors !== []) {
-            return $this->render($request, $defaultPayload, $reviewTimeout, $reviewDecisionDelay, $reviewPreloadCount, $inventoryPageSize, $exportProfile, $exportScreenshotMode, $recheckIntervalDays, $recheckErrorBackoffDays, $recheckFixedReviewDays, $errors, null, Response::HTTP_UNPROCESSABLE_ENTITY, $shortcutBindings, $pasteSubmitEnabled);
+            return $this->render($request, $defaultPayload, $reviewTimeout, $reviewDecisionDelay, $reviewPreloadCount, $inventoryPageSize, $exportProfile, $exportScreenshotMode, $recheckIntervalDays, $recheckErrorBackoffDays, $recheckFixedReviewDays, $errors, null, Response::HTTP_UNPROCESSABLE_ENTITY, $shortcutBindings, $pasteSubmitEnabled, $paletteLimits);
         }
 
         $previousIntervalDays = $this->settings->getRecheckIntervalDays();
@@ -183,6 +201,9 @@ final class SettingsController
             if (array_key_exists($field, $parameters)) {
                 $values[$key] = $optional[$field];
             }
+        }
+        foreach (array_intersect_key($paletteLimits, $paletteInput) as $name => $value) {
+            $values['palette.search_'.$name] = (string) (int) $value;
         }
         $this->settings->save($values);
         $newIntervalDays = $this->settings->getRecheckIntervalDays();
@@ -278,9 +299,11 @@ final class SettingsController
         int $status = Response::HTTP_OK,
         ?array $shortcutBindings = null,
         ?bool $pasteSubmitEnabled = null,
+        ?array $paletteLimits = null,
     ): Response {
         $shortcutBindings ??= $this->shortcuts->bindings();
         $pasteSubmitEnabled ??= $this->settings->isPasteSubmitEnabled();
+        $paletteLimits ??= $this->settings->paletteSearchLimits();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $locale = $this->i18n->locale();
         $languageReturnPath = $request->getRequestUri();

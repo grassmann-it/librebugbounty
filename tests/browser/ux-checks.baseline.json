@@ -22,16 +22,21 @@
       "bottomBarHeightPx": 47
     },
     "detail": {
-      "smallTextPercent": 44.26,
-      "bottomBarHeightPx": 64
+      "smallTextPercent": 43.16,
+      "bottomBarHeightPx": 47
     },
     "status": {
-      "smallTextPercent": 57.89,
-      "bottomBarHeightPx": 64
+      "smallTextPercent": 55,
+      "bottomBarHeightPx": 47
     },
     "settings": {
-      "smallTextPercent": 40,
-      "bottomBarHeightPx": 64
+      "smallTextPercent": 38.1,
+      "bottomBarHeightPx": 47
+    },
+    "palette": {
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47,
+      "paletteOptionsFullyVisible": 8
     }
   },
   "390x844": {
@@ -57,16 +62,21 @@
       "bottomBarHeightPx": 47
     },
     "detail": {
-      "smallTextPercent": 49.73,
-      "bottomBarHeightPx": 104
+      "smallTextPercent": 45.36,
+      "bottomBarHeightPx": 47
     },
     "status": {
-      "smallTextPercent": 65.41,
-      "bottomBarHeightPx": 104
+      "smallTextPercent": 59.4,
+      "bottomBarHeightPx": 47
     },
     "settings": {
-      "smallTextPercent": 46.67,
-      "bottomBarHeightPx": 104
+      "smallTextPercent": 38.78,
+      "bottomBarHeightPx": 47
+    },
+    "palette": {
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47,
+      "paletteOptionsFullyVisible": 5
     }
   }
 }

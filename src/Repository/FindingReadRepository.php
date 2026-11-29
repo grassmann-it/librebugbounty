@@ -7,6 +7,7 @@ use App\Dto\FindingReadView;
 use App\Value\HostnameTld;
 use App\Service\ReviewNoticeService;
 use App\Service\FindingAssessmentEvents;
+use App\Service\FindingWorkPolicy;
 use App\Service\ReviewDispositionService;
 use App\Service\PocObservation;
 use App\Service\CribrumFindingQuery;
@@ -29,6 +30,24 @@ final class FindingReadRepository
 
     public function __construct(private readonly Connection $connection, private readonly ?ReviewNoticeService $reviewNotices = null)
     {
+    }
+
+    /** @return list<array{id: string, host: string, title: string}> */
+    public function searchPalette(string $query, int $limit, int $offset): array
+    {
+        $sql = 'SELECT f.id, d.hostname AS host, f.title'.self::BASE_FROM
+            .' WHERE '.self::ACTIVE
+            .' AND '.FindingWorkPolicy::checksAllowedSql($this->connection)
+            .' AND '.FindingWorkPolicy::contactAllowedSql($this->connection)
+            .' AND (INSTR(LOWER(f.id), :query) > 0 OR INSTR(LOWER(d.hostname), :query) > 0 OR INSTR(LOWER(f.title), :query) > 0)'
+            .' ORDER BY (LOWER(f.id) = :query) DESC, (LOWER(d.hostname) = :query) DESC,'
+            .' f.submitted_at DESC, f.created_at DESC, f.id ASC LIMIT :limit OFFSET :offset';
+
+        return $this->connection->fetchAllAssociative(
+            $sql,
+            ['query' => strtolower($query), 'limit' => $limit, 'offset' => $offset],
+            ['limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER],
+        );
     }
 
     /** @return list<FindingReadView> */

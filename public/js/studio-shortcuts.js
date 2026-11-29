@@ -6,7 +6,13 @@
   try { bindings = JSON.parse(config.textContent); } catch (_) { return; }
   const t = (key) => window.LibreBugBountyI18n?.t(key) || key;
   const symbols = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Meta: '⌘', Ctrl: 'Ctrl', Space: 'Space' };
-  const label = (action) => (bindings[action] || '').split('+').map(key => symbols[key] || key).join('+');
+  const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+  const bindingFor = action => bindings[action === 'palette.open' && mac ? 'palette.open.mac' : action] || '';
+  const label = (action) => {
+    const binding = bindingFor(action);
+    const keys = binding.split('+').map(key => key === 'Ctrl' && action === 'palette.open' ? config.dataset.controlLabel : symbols[key] || key);
+    return keys.join(action === 'palette.open' && mac ? '' : '+');
+  };
   const fromEvent = (event) => {
     if (event.isComposing || event.getModifierState?.('AltGraph') || (event.ctrlKey && event.altKey)) return '';
     let key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
@@ -23,15 +29,18 @@
       node.hidden = !value;
     });
     scope.querySelectorAll('[data-shortcut-action]').forEach(node => {
-      const binding = bindings[node.dataset.shortcutAction];
+      const binding = bindingFor(node.dataset.shortcutAction);
       if (binding) node.setAttribute('aria-keyshortcuts', binding.length === 1 ? binding.toLowerCase() : binding.replace('Ctrl+', 'Control+'));
       else node.removeAttribute('aria-keyshortcuts');
     });
     scope.querySelectorAll('[data-shortcut-help]').forEach(button => { button.hidden = false; });
+    if (typeof HTMLDialogElement !== 'undefined' && HTMLDialogElement.prototype.showModal) {
+      scope.querySelectorAll('[data-palette-open]').forEach(button => { button.hidden = false; });
+    }
   };
   window.LibreBugBountyShortcuts = {
     label, refresh,
-    matches: (event, action) => Boolean(bindings[action]) && bindings[action] === fromEvent(event),
+    matches: (event, action) => Boolean(bindingFor(action)) && bindingFor(action) === fromEvent(event),
     // Review responses carry the latest persisted configuration, including
     // changes saved in another tab since this document was first rendered.
     update: (source) => {

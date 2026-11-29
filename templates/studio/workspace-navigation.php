@@ -31,7 +31,7 @@ $workspaceGroups = [
     'review' => [$reviewPath, $t('Prüfen')],
     'status' => ['/status', $t('Status')],
 ];
-$workspaceTabs = match ($workspaceGroup) {
+$workspaceTabsByGroup = [
     'intake' => [
         'intake' => ['/', $t('Eingang')],
         'help' => ['/intake/help', $t('Hilfe zur Erfassung')],
@@ -45,5 +45,5 @@ $workspaceTabs = match ($workspaceGroup) {
         'system' => ['/status', $t('Systemstatus')],
         'statistics' => ['/statistics', $t('Statistik'), 'nav.statistics'],
     ],
-    default => [],
-};
+];
+$workspaceTabs = $workspaceTabsByGroup[$workspaceGroup] ?? [];

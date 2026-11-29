@@ -147,6 +147,27 @@ ob_start();
               <?php if (isset($errors['export_screenshot_mode'])): ?><p class="studio-settings-field-error" id="settings-export-screenshots-error"><?= $escape($errors['export_screenshot_mode']) ?></p><?php endif; ?>
               </fieldset>
 
+              <fieldset class="studio-settings-group">
+                <legend><?= $escape($t('Befehlspalette')) ?></legend>
+                <?php
+                $paletteLimitLabels = [
+                    'page_size' => $t('Falltreffer pro Seite'),
+                    'max_pages' => $t('Maximale Zahl der Trefferseiten'),
+                    'query_length' => $t('Maximale Länge des Suchbegriffs'),
+                ];
+                foreach (\App\Service\SettingsService::PALETTE_SEARCH_LIMITS as $name => $limit):
+                    $field = 'palette_search_'.$name;
+                    $hint = $field.'_hint';
+                ?>
+                  <label for="<?= $escape($field) ?>"><?= $escape($paletteLimitLabels[$name]) ?></label>
+                  <input id="<?= $escape($field) ?>" name="palette_search[<?= $escape($name) ?>]" type="number"
+                         min="<?= $escape($limit['min']) ?>" max="<?= $escape($limit['max']) ?>" required value="<?= $escape($paletteLimits[$name]) ?>"
+                         aria-describedby="<?= $escape($hint.(isset($errors[$field]) ? ' '.$field.'_error' : '')) ?>"<?= isset($errors[$field]) ? ' aria-invalid="true"' : '' ?>>
+                  <p class="studio-settings-field-hint" id="<?= $escape($hint) ?>"><?= $escape($t('Standard {default}. Zulässig sind {min} bis {max}.', $limit)) ?></p>
+                  <?php if (isset($errors[$field])): ?><p class="studio-settings-field-error" id="<?= $escape($field.'_error') ?>"><?= $escape($errors[$field]) ?></p><?php endif; ?>
+                <?php endforeach; ?>
+              </fieldset>
+
               <details class="studio-shortcut-editor"<?= isset($errors['shortcut_bindings']) ? ' open' : '' ?>>
                 <summary><?= $escape($t('Tastenkürzel konfigurieren')) ?></summary>
                 <p class="studio-settings-field-hint"><?= $escape($t('Bildbewertung und Seitenwechsel. Leer lassen deaktiviert ein Kürzel. Seitenwechsel brauchen Ctrl, Alt oder Meta; bekannte Browserkombinationen und AltGr bleiben reserviert.')) ?></p>

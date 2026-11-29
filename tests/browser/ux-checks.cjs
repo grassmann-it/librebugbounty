@@ -2,6 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const assert = require('node:assert/strict');
 
 const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'var/ux-checks');
@@ -10,7 +11,7 @@ const viewports = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 const intakeSampleSize = 25;
 const intakePageHeight = { min: 1, max: Number.MAX_SAFE_INTEGER, default: 1100 };
 const metricNames = ['reviewImageHeightPx', 'smallTextPercent', 'inventoryRowsAboveFold', 'inventoryRowsFullyAboveFold', 'bottomBarHeightPx', 'reviewDockHeightPx',
-  'reviewPocAboveFold', 'reviewKeysAboveFold', 'reviewHostnameOccurrences', 'intakeRowsRendered', 'intakePageHeightPx'];
+  'reviewPocAboveFold', 'reviewKeysAboveFold', 'reviewHostnameOccurrences', 'intakeRowsRendered', 'intakePageHeightPx', 'paletteOptionsFullyVisible'];
 const defaults = {
   '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 12, bottomBarMaxPx: 64, reviewDockMaxPx: 150, reviewPocMin: 1, reviewKeysMin: 5, reviewHostnameMax: 1, intakePageMaxPx: intakePageHeight.default },
   '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 200, reviewPocMin: 0, reviewKeysMin: 5, reviewHostnameMax: 1 },
@@ -52,12 +53,13 @@ async function readThresholds() {
 
 function measure(route) {
   const round = (number) => Math.round(number * 100) / 100;
+  const scope = route === 'palette' ? document.querySelector('[data-palette][open]') : document.body;
   const visible = (element) => element.getAttribute('type') !== 'hidden'
     && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   // Count each element that owns painted text once, including controls. Rects
   // are required, but text below the fold in a scrollable pane still counts.
   const textOwners = new Set();
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const owner = node.parentElement;
     if (!node.nodeValue.trim() || !owner || owner.closest('script, style, noscript, template, select') || !visible(owner)) continue;
@@ -65,7 +67,7 @@ function measure(route) {
     range.selectNodeContents(node);
     if (Array.from(range.getClientRects()).some(({ width, height }) => width > 0 && height > 0)) textOwners.add(owner);
   }
-  for (const input of document.querySelectorAll('input, textarea, select')) {
+  for (const input of scope.querySelectorAll('input, textarea, select')) {
     if (['checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden'].includes(input.type)) continue;
     if (visible(input) && (input.value || input.placeholder || input.selectedOptions?.[0]?.text)) textOwners.add(input);
   }
@@ -84,6 +86,14 @@ function measure(route) {
   if (route === 'intake') {
     metrics.intakeRowsRendered = document.querySelectorAll('#intake-history-list [data-intake-entry]').length;
     metrics.intakePageHeightPx = document.documentElement.scrollHeight;
+  }
+  if (route === 'palette') {
+    const list = scope.querySelector('[role="listbox"]');
+    const { top, bottom } = list.getBoundingClientRect();
+    metrics.paletteOptionsFullyVisible = [...list.children].filter(option => {
+      const rect = option.getBoundingClientRect();
+      return rect.top >= top && rect.bottom <= Math.min(bottom, window.innerHeight);
+    }).length;
   }
   if (route === 'review') {
     const selector = '[data-review-shot]:not([hidden]) [data-review-image]';
@@ -165,7 +175,99 @@ function assessments(metrics, limits) {
   }));
 }
 
-async function probe(context, base, viewport, name, route, limits, baseline) {
+function waitForSearch(page, query, resultPage = 1) {
+  return page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/findings/search' && url.searchParams.get('q') === query
+      && url.searchParams.get('page') === String(resultPage);
+  });
+}
+
+async function openPalette(page, mac) {
+  const invoker = page.locator('[data-workspace-tabs] a[aria-current="page"]');
+  const trigger = page.getByRole('button', { name: 'Command palette' });
+  const dialog = page.getByRole('dialog', { name: 'Command palette' });
+  const input = dialog.getByRole('combobox');
+  await invoker.focus();
+  assert.equal(await trigger.getAttribute('aria-keyshortcuts'), mac ? 'Meta+K' : 'Control+K');
+  await page.keyboard.press(mac ? 'Meta+k' : 'Control+k');
+  await dialog.waitFor({ state: 'visible' });
+  assert.equal(await input.evaluate(element => document.activeElement === element), true);
+  assert.equal(await input.getAttribute('aria-expanded'), 'true');
+  const active = dialog.getByRole('option', { selected: true });
+  assert.match(await active.textContent(), /Start review/);
+  await input.press('ArrowDown');
+  assert.match(await active.textContent(), /Open filtered inventory/);
+  assert.equal(await active.getAttribute('data-href'), '/findings?review=open');
+  await input.press('ArrowUp');
+  assert.equal(await input.getAttribute('aria-activedescendant'), await active.getAttribute('id'));
+  assert.match(await active.textContent(), /Start review/);
+
+  await Promise.all([waitForSearch(page, 'example'), input.fill('example')]);
+  await dialog.locator('[data-palette-case]').first().waitFor();
+  assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+
+  return { invoker, trigger, dialog, input };
+}
+
+async function verifyPalette(page, { invoker, trigger, dialog, input }, detailId) {
+  const cases = dialog.locator('[data-palette-case]');
+  const firstPage = await cases.evaluateAll(options => options.map(option => option.dataset.paletteCase));
+  const next = dialog.getByRole('button', { name: 'More results' });
+  await next.focus();
+  await Promise.all([waitForSearch(page, 'example', 2), next.press('Enter')]);
+  await page.waitForFunction(id => document.querySelector('[data-palette-case]')?.dataset.paletteCase !== id, firstPage[0]);
+  const secondPage = await cases.evaluateAll(options => options.map(option => option.dataset.paletteCase));
+  assert.ok(secondPage.length && secondPage.every(id => !firstPage.includes(id)));
+  const previous = dialog.getByRole('button', { name: 'Previous page' });
+  await Promise.all([waitForSearch(page, 'example'), previous.click()]);
+  await dialog.locator(`[data-palette-case="${firstPage[0]}"]`).waitFor();
+
+  await input.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement.matches('[data-workspace-tabs] a[aria-current="page"]'));
+  assert.equal(await invoker.evaluate(element => document.activeElement === element), true);
+  await trigger.click();
+  await dialog.waitFor({ state: 'visible' });
+  await input.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement.matches('[data-palette-open]'));
+  await trigger.click();
+
+  await Promise.all([waitForSearch(page, detailId), input.fill(detailId)]);
+  await dialog.locator(`[data-palette-case="${detailId}"][aria-selected="true"]`).waitFor();
+  await Promise.all([
+    page.waitForURL(url => url.pathname === '/findings/' + detailId),
+    input.press('Enter'),
+  ]);
+  assert.match(new URL(page.url()).searchParams.get('return_to'), /^\/review(?:\?|$)/);
+
+  const diagnostics = await page.goto(new URL('/findings/' + detailId + '/diagnostics', page.url()).href);
+  assert.equal(diagnostics.status(), 200);
+  await trigger.click();
+  await dialog.waitFor({ state: 'visible' });
+  await Promise.all([waitForSearch(page, 'models routes'), input.fill('models routes')]);
+  assert.match(await dialog.getByRole('option', { selected: true }).textContent(), /Models & routes/);
+  await Promise.all([page.waitForURL(url => url.pathname === '/ai/models'), input.press('Enter')]);
+}
+
+async function verifyPaletteWithoutJavascript(browser, base) {
+  const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    await page.route('**/*', interception => new URL(interception.request().url()).origin === base
+      ? interception.continue() : interception.abort());
+    const response = await page.goto(base + '/review');
+    assert.equal(response.headers()['x-librebugbounty-demo'], 'synthetic');
+    assert.equal(await page.locator('[data-palette-open]').isVisible(), false);
+    const inventory = page.locator('[data-workspace-tabs]').getByRole('link', { name: 'Inventory' });
+    await Promise.all([page.waitForURL(url => url.pathname === '/findings'), inventory.click()]);
+  } finally {
+    await context.close();
+  }
+}
+
+async function probe(context, base, viewport, name, route, limits, baseline, detailId) {
   const result = { viewport, name, route, httpStatus: null, errors: [], blockedExternal: [], metrics: {} };
   // Each route has its own page so late console messages cannot be carried into
   // the next measurement. Only the verified local demo origin can be reached.
@@ -200,6 +302,10 @@ async function probe(context, base, viewport, name, route, limits, baseline) {
     if (name === 'intake') {
       await page.addInitScript(() => localStorage.setItem('librebugbounty.intake.preferences.v1', JSON.stringify({ sessionOnly: false })));
     }
+    const mac = viewport === '390x844';
+    if (name === 'palette') {
+      await page.addInitScript(platform => Object.defineProperty(navigator, 'platform', { get: () => platform }), mac ? 'MacIntel' : 'Linux x86_64');
+    }
     const response = await page.goto(base + route, { waitUntil: 'networkidle', timeout: 20000 });
     result.httpStatus = response?.status() ?? null;
     if (result.httpStatus !== 200 || response?.headers()['x-librebugbounty-demo'] !== 'synthetic') {
@@ -209,6 +315,7 @@ async function probe(context, base, viewport, name, route, limits, baseline) {
       await page.waitForFunction((size) => document.querySelectorAll('#intake-history-list [data-intake-entry]').length === size, intakeSampleSize);
     }
     await page.evaluate(async () => { await document.fonts.ready; });
+    const palette = name === 'palette' ? await openPalette(page, mac) : null;
     result.metrics = await page.evaluate(measure, name);
     result.thresholds = assessments(result.metrics, limits);
     if (name === 'intake') {
@@ -237,6 +344,10 @@ async function probe(context, base, viewport, name, route, limits, baseline) {
     }
     result.screenshot = `${viewport}-${name}.png`;
     await page.screenshot({ path: path.join(output, result.screenshot), animations: 'disabled' });
+    if (palette) {
+      await verifyPalette(page, palette, detailId);
+      if (!mac) await verifyPaletteWithoutJavascript(context.browser(), base);
+    }
   } catch (error) {
     result.errors.push({ kind: 'smoke', message: error.message });
   } finally {
@@ -265,7 +376,7 @@ async function main() {
     if (!/^[a-f0-9-]{36}$/.test(detailId) || !Number.isInteger(findingCount)) throw new Error('Invalid demo fixture metadata.');
     run.findingCount = findingCount;
     const routes = { intake: '/', review: '/review', inventory: '/findings', detail: `/findings/${detailId}`,
-      status: '/status', settings: '/settings' };
+      status: '/status', settings: '/settings', palette: '/review' };
     const thresholds = await readThresholds();
     const baseline = await readBaseline();
     const modules = process.env.PLAYWRIGHT_WORKER_NODE_MODULES || path.join(root, 'playwright-worker/node_modules');
@@ -277,7 +388,7 @@ async function main() {
         const context = await browser.newContext({ viewport, locale: 'en-US', serviceWorkers: 'block' });
         try {
           for (const [name, route] of Object.entries(routes)) {
-            run.results.push(await probe(context, base.origin, id, name, route, thresholds[id], baseline[id]?.[name]));
+            run.results.push(await probe(context, base.origin, id, name, route, thresholds[id], baseline[id]?.[name], detailId));
           }
         } finally {
           await context.close();

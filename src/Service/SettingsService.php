@@ -8,6 +8,11 @@ use Doctrine\ORM\EntityManagerInterface;
 final class SettingsService
 {
     public const INVENTORY_PAGE_SIZES = ['10', '25', '50', '100'];
+    public const PALETTE_SEARCH_LIMITS = [
+        'page_size' => ['default' => 8, 'min' => 1, 'max' => 30],
+        'max_pages' => ['default' => 10, 'min' => 1, 'max' => 50],
+        'query_length' => ['default' => 120, 'min' => 36, 'max' => 256],
+    ];
 
     public const DEFAULTS = [
         'intake.default_payload' => 'OPENBUGBOUNTY',
@@ -122,6 +127,19 @@ final class SettingsService
     public function getInventoryPageSize(): string
     {
         return $this->getChoice('inventory.page_size', self::INVENTORY_PAGE_SIZES);
+    }
+
+    /** @return array{page_size: int, max_pages: int, query_length: int} */
+    public function paletteSearchLimits(): array
+    {
+        $values = [];
+        foreach (self::PALETTE_SEARCH_LIMITS as $name => $limit) {
+            $value = $this->getString('palette.search_'.$name, (string) $limit['default']);
+            $values[$name] = ctype_digit($value) && (int) $value >= $limit['min'] && (int) $value <= $limit['max']
+                ? (int) $value : $limit['default'];
+        }
+
+        return $values;
     }
 
     public function getExportProfile(): string

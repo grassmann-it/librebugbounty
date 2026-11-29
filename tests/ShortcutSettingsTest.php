@@ -74,6 +74,7 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         yield 'context collision' => [['review.fixed' => 'Alt+Shift+B', 'nav.inventory' => 'Alt+Shift+B']];
         yield 'browser paste' => [['review.fixed' => 'Ctrl+V']];
         yield 'reserved palette' => [['nav.status' => ShortcutSettings::PALETTE_SHORTCUT]];
+        yield 'reserved Mac palette' => [['review.menu' => ShortcutSettings::PALETTE_SHORTCUT_MAC]];
         yield 'explicit product collision' => [['nav.status' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
         yield 'browser tab' => [['nav.inventory' => 'Ctrl+Shift+T']];
         yield 'browser responsive design' => [['nav.inventory' => 'Ctrl+Shift+M']];
@@ -106,6 +107,25 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         foreach (['{"review.fixed":null}', '{broken', '42', '{"nav.inventory":"B"}'] as $corrupt) {
             self::getContainer()->get(SettingsService::class)->save(['ui.shortcuts' => $corrupt]);
             self::assertSame(ShortcutSettings::DEFAULTS, self::getContainer()->get(ShortcutSettings::class)->bindings());
+        }
+    }
+
+    public function testBothPaletteBindingsArePublishedAndReserved(): void
+    {
+        $html = $this->request('/')->getContent();
+        $document = new \DOMDocument();
+        @$document->loadHTML($html);
+        $xpath = new \DOMXPath($document);
+        $config = json_decode($xpath->evaluate('string(//*[@id="studio-shortcuts-config"])'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(ShortcutSettings::DEFAULTS + ShortcutSettings::FIXED_BINDINGS, $config);
+        self::assertSame(1, $xpath->query('//button[@data-palette-open and @hidden and @data-shortcut-action="palette.open"]')->length);
+        foreach (ShortcutSettings::FIXED_BINDINGS as $binding) {
+            try {
+                ShortcutSettings::normalize($binding);
+                self::fail($binding.' must be reserved for the palette.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame('Diese Tastenkombination ist für die Befehlspalette reserviert.', $exception->getMessage());
+            }
         }
     }
 

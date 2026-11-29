@@ -52,7 +52,7 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame('report', $xpath->evaluate('string(//select[@name="export_profile"]/option[@selected]/@value)'));
             self::assertSame('latest', $xpath->evaluate('string(//select[@name="export_screenshot_mode"]/option[@selected]/@value)'));
             self::assertSame(0, $xpath->query('//select[@name="inventory_page_size"]/option[@value="all"]')->length);
-            self::assertSame(5, $xpath->query('//fieldset/legend')->length);
+            self::assertSame(6, $xpath->query('//fieldset/legend')->length);
             self::assertSame(SettingsService::DEFAULTS['recheck.interval_days'], $xpath->evaluate('string(//input[@name="recheck_interval_days"]/@value)'));
             self::assertSame(SettingsService::DEFAULTS['recheck.error_backoff_days'], $xpath->evaluate('string(//input[@name="recheck_error_backoff_days"]/@value)'));
             self::assertSame('14', $xpath->evaluate('string(//input[@name="recheck_fixed_review_days"]/@value)'));
@@ -78,6 +78,28 @@ final class StudioSettingsTest extends DatabaseTestCase
 
         self::assertSame(Response::HTTP_FOUND, $this->saveSettings($parameters)->getStatusCode());
         self::assertSame('FIXTURE', self::getContainer()->get(SettingsService::class)->getDefaultPayload());
+    }
+
+    public function testPaletteLimitsExposeBoundsAndSaveAtomically(): void
+    {
+        $page = $this->xpath($this->request('/settings')->getContent());
+        foreach (SettingsService::PALETTE_SEARCH_LIMITS as $name => $limit) {
+            $field = 'palette_search_'.$name;
+            foreach (['default' => 'value', 'min' => 'min', 'max' => 'max'] as $key => $attribute) {
+                self::assertSame((string) $limit[$key], $page->evaluate('string(//input[@id="'.$field.'"]/@'.$attribute.')'));
+            }
+        }
+        $settings = self::getContainer()->get(SettingsService::class);
+        $core = ['default_payload' => 'FIXTURE', 'review_timeout_ms' => '45000'];
+        self::assertSame(302, $this->saveSettings($core + ['palette_search' => ['page_size' => '1', 'max_pages' => '50', 'query_length' => '36']])->getStatusCode());
+        $expected = ['page_size' => 1, 'max_pages' => 50, 'query_length' => 36];
+        self::assertSame($expected, $settings->paletteSearchLimits());
+        $invalid = $this->saveSettings($core + ['palette_search' => ['page_size' => '30', 'max_pages' => '51']]);
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertSame(1, $this->xpath($invalid->getContent())->query('//input[@id="palette_search_max_pages" and @aria-invalid="true" and @value="51"]')->length);
+        self::assertSame($expected, $settings->paletteSearchLimits());
+        self::assertSame(302, $this->saveSettings($core)->getStatusCode());
+        self::assertSame($expected, $settings->paletteSearchLimits());
     }
 
     public function testFixedReviewWindowAcceptsBothLimitsAndRejectsInvalidValues(): void

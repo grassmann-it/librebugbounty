@@ -32,9 +32,11 @@ $reviewReadyCount = ($view ?? null) instanceof \App\Dto\ReviewQueueView
 </template>
 <template data-shortcut-dialog-template><dialog class="studio-shortcut-dialog" data-shortcut-dialog aria-labelledby="studio-shortcut-title">
   <header><h2 id="studio-shortcut-title"><?= $escape($t('Tastenkürzel')) ?></h2><button type="button" data-shortcut-close><?= $escape($t('Schließen')) ?></button></header>
-  <p><?= $escape($t('Kürzel gelten außerhalb von Texteingaben, Dialogen und dem Remote-Browser.')) ?></p>
+  <p><?= $escape($t('Review- und Navigationskürzel gelten außerhalb von Texteingaben, Dialogen und dem Remote-Browser.')) ?></p>
   <dl><?php foreach (\App\Service\ShortcutSettings::LABELS as $shortcutAction => $shortcutLabel): ?>
     <div><dt><?= $escape($t($shortcutLabel)) ?></dt><dd><kbd data-shortcut-hint="<?= $escape($shortcutAction) ?>"></kbd></dd></div>
-  <?php endforeach; ?></dl>
+  <?php endforeach; ?>
+    <div><dt><?= $escape($t('Befehlspalette')) ?></dt><dd><kbd data-shortcut-hint="palette.open"></kbd></dd></div>
+  </dl>
   <a href="/settings"><?= $escape($t('Tastenkürzel konfigurieren')) ?></a>
 </dialog></template>

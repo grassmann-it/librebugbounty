@@ -130,6 +130,72 @@
 .lbb-dialog header { padding: var(--s-5) var(--s-5) 0; }
 .lbb-dialog-body { padding: var(--s-4) var(--s-5); }
 .lbb-dialog-body p { margin: 0 0 var(--s-3); }
+.lbb-palette-trigger[hidden] { display: none; }
+.lbb-palette {
+  inline-size: min(calc(var(--w-dialog) + var(--s-8)), calc(100% - var(--s-5)));
+  max-block-size: calc(100dvh - var(--s-7));
+  margin-block: min(10dvh, calc(var(--s-8) + var(--s-7))) auto;
+}
+.lbb-palette header,
+.lbb-palette-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.lbb-palette input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--h-control);
+  padding: var(--s-2) var(--s-3);
+  border: var(--stroke) solid var(--c-control);
+  border-radius: var(--r-control);
+  background: var(--c-bg);
+  color: var(--c-text);
+  font: inherit;
+  font-size: var(--fs-section);
+}
+.lbb-palette input::placeholder { color: var(--c-muted); }
+.lbb-palette [role="listbox"] {
+  max-block-size: min(60dvh, calc(var(--s-8) * 10));
+  overflow: auto;
+  scrollbar-width: thin;
+  margin: var(--s-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lbb-palette [role="option"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-inline-start: var(--s-1) solid transparent;
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.lbb-palette [role="option"][aria-selected="true"] {
+  border-inline-start-color: var(--c-accent);
+  background: var(--c-hover);
+}
+.lbb-palette [role="option"] small,
+.lbb-palette .lbb-palette-status { color: var(--c-muted); font-size: var(--fs-meta); }
+.lbb-palette [data-palette-case] small { font-family: var(--font-mono); }
+.lbb-palette .lbb-palette-status { margin: var(--s-3) 0 0; }
+.lbb-palette .lbb-palette-status:empty { margin: 0; }
+.lbb-palette-pages { margin-block-start: var(--s-3); }
+.lbb-palette-pages[hidden] { display: none; }
+@media (pointer: coarse) {
+  [data-studio] :is(.lbb-palette-trigger, .lbb-palette .lbb-btn),
+  .lbb-palette [role="option"] { min-block-size: var(--h-control); }
+  .lbb-palette-trigger { min-inline-size: var(--h-control); }
+}
+@media (max-width: 600px) {
+  .lbb-palette-trigger kbd { display: none; }
+}
+
 .lbb-dialog-check { display: flex; align-items: baseline; gap: var(--s-3); }
 .lbb-dialog-check input { accent-color: var(--c-accent); }
 

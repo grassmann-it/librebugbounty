@@ -6,6 +6,11 @@ namespace App\Service;
 final class ShortcutSettings
 {
     public const PALETTE_SHORTCUT = 'Ctrl+K';
+    public const PALETTE_SHORTCUT_MAC = 'Meta+K';
+    public const FIXED_BINDINGS = [
+        'palette.open' => self::PALETTE_SHORTCUT,
+        'palette.open.mac' => self::PALETTE_SHORTCUT_MAC,
+    ];
 
     public const DEFAULTS = [
         'review.fixed' => 'ArrowLeft',
@@ -139,7 +144,7 @@ final class ShortcutSettings
         if (in_array('Ctrl', $modifiers, true) && in_array('Alt', $modifiers, true)) {
             throw new \InvalidArgumentException('Ctrl+Alt ist für AltGr-Texteingaben reserviert.');
         }
-        if ($binding === self::PALETTE_SHORTCUT) {
+        if (in_array($binding, self::FIXED_BINDINGS, true)) {
             throw new \InvalidArgumentException('Diese Tastenkombination ist für die Befehlspalette reserviert.');
         }
         if (in_array('Ctrl', $modifiers, true) || in_array('Meta', $modifiers, true)) {

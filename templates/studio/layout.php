@@ -24,6 +24,7 @@ if (!($standalone ?? false)) {
   <?php if (!($standalone ?? false)): ?>
     <link rel="stylesheet" href="/css/studio-utilities.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-utilities.css'), 0, 16) ?>">
     <script src="/js/studio-utilities.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-utilities.js'), 0, 16) ?>" defer></script>
+    <script src="/js/studio-palette.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-palette.js'), 0, 16) ?>" defer></script>
   <?php endif; ?>
   <?= $pageHead ?? '' ?>
 </head>
@@ -37,6 +38,7 @@ if (!($standalone ?? false)) {
           <?php require __DIR__.'/brand.php'; ?>
           <div class="studio-header-tools" data-command-palette-slot>
             <?= $pageTools ?? '' ?>
+            <?php require __DIR__.'/partials/command-palette.php'; ?>
             <?php require __DIR__.'/utility-navigation.php'; ?>
             <?php require __DIR__.'/language.php'; ?>
           </div>
