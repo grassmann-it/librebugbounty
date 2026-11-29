@@ -82,6 +82,12 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
 
 $pageTitle = $finding->getDomain()->getHostname().' · '.$t('Fall').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
 $activeWorkspace = 'finding';
+parse_str(parse_url($returnPath ?? '', PHP_URL_QUERY) ?? '', $returnQuery);
+$backLabel = match (parse_url($returnPath ?? '', PHP_URL_PATH)) {
+    '/errors' => 'Zur Fehlerübersicht',
+    '/review' => 'Zur Review',
+    default => ($returnQuery['view'] ?? null) === 'workbasket' ? 'Zum Arbeitskorb' : 'Zum Bestand',
+};
 $shellClass = 'studio-detail-shell';
 $bodyAttributes = ['data-studio-detail' => true];
 ob_start();
@@ -104,7 +110,7 @@ ob_start();
             <p class="studio-case-subtitle"><?= $escape($finding->getTitle()) ?></p>
           <?php endif; ?>
         </div>
-        <a class="studio-detail-back" href="<?= $escape($returnPath ?? '/findings') ?>"><span aria-hidden="true">←</span> <?= $escape($t(str_starts_with($returnPath ?? '', '/errors') ? 'Zur Fehlerübersicht' : (str_starts_with($returnPath ?? '', '/review') ? 'Zur Review' : 'Zum Bestand'))) ?></a>
+        <a class="studio-detail-back" href="<?= $escape($returnPath ?? '/findings') ?>"><span aria-hidden="true">←</span> <?= $escape($t($backLabel)) ?></a>
       </div>
 
       <?php if ($message !== null && $message !== ''): ?>

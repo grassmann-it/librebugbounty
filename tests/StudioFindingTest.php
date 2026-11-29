@@ -89,6 +89,7 @@ final class StudioFindingTest extends DatabaseTestCase
             self::assertStringContainsString(str_starts_with($returnTo, '/review') ? 'kind=changed' : 'view=workbasket', $back);
             self::assertSame(1, $xpath->query('//nav[@data-workspace-tabs]/a[@href="'.$back.'"]')->length);
             if (str_starts_with($returnTo, '/findings')) {
+                self::assertStringContainsString('Zum Arbeitskorb', $xpath->evaluate('string(//a[@class="studio-detail-back"])'));
                 self::assertSame($back, $xpath->evaluate('string(//nav[@data-workspace-tabs]/a[@aria-current]/@href)'));
                 self::assertSame($back, $xpath->evaluate('string(//nav[@data-workspace-tabs]/a[@data-shortcut-action="nav.inventory"]/@href)'));
                 self::assertStringContainsString('page=2', $back);

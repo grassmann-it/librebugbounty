@@ -151,7 +151,11 @@ $healthTones = ['ok' => 'ok', 'degraded' => 'warn', 'stale' => 'err', 'unknown' 
     <article class="studio-settings-health-card" data-cribrum-status data-health-state="<?= $cribrumHealthy ? 'ok' : 'degraded' ?>">
       <header>
         <h3>Cribrum</h3>
-        <span class="lbb-badge lbb-badge--<?= $cribrumHealthy ? 'ok' : 'warn' ?> studio-health-group-state"><?= $escape($t($cribrum['available'] ? 'Klassifikation aktiv' : 'Noch nicht eingerichtet')) ?></span>
+        <span class="lbb-badge lbb-badge--<?= $cribrumHealthy ? 'ok' : 'warn' ?> studio-health-group-state"><?= $escape($t(match (true) {
+            !$cribrum['available'] => 'Noch nicht eingerichtet',
+            $cribrumHealthy => 'Klassifikation aktiv',
+            default => 'Aktiv · Prüfung nötig',
+        })) ?></span>
       </header>
       <section class="studio-health-context" aria-labelledby="health-cribrum-packs">
         <h4 id="health-cribrum-packs"><?= $escape($t('Aktive Regelpakete')) ?></h4>
@@ -164,7 +168,7 @@ $healthTones = ['ok' => 'ok', 'degraded' => 'warn', 'stale' => 'err', 'unknown' 
       </section>
       <?php if ($cribrum['observations'] !== null): ?>
       <dl class="studio-health-metrics">
-        <div><dt><?= $escape($t('Gespeicherte Observations')) ?></dt><dd data-cribrum-observations="<?= $escape($cribrum['observations']['total']) ?>"><?= $escape($formatNumber($cribrum['observations']['total'])) ?></dd></div>
+        <div><dt><?= $escape($t('Gespeicherte Beobachtungen')) ?></dt><dd data-cribrum-observations="<?= $escape($cribrum['observations']['total']) ?>"><?= $escape($formatNumber($cribrum['observations']['total'])) ?></dd></div>
         <div><dt><?= $escape($t('Davon mit Artefakt')) ?></dt><dd><?= $escape($formatNumber($cribrum['observations']['withArtifact'])) ?></dd></div>
         <div data-tone="<?= $cribrum['observations']['attention'] > 0 ? 'work' : 'neutral' ?>"><dt><?= $escape($t('Klassifikation mit Fehler oder veralteter PoC')) ?></dt><dd data-cribrum-attention="<?= $escape($cribrum['observations']['attention']) ?>"><?= $escape($formatNumber($cribrum['observations']['attention'])) ?></dd></div>
         <?php if ($cribrum['observations']['lastClassifiedAt'] !== null): ?><div><dt><?= $escape($t('Letzte Klassifikation')) ?></dt><dd><?= $escape($formatTime($cribrum['observations']['lastClassifiedAt'], true)) ?></dd></div><?php endif; ?>

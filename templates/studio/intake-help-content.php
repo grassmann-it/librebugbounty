@@ -24,6 +24,6 @@
   <section class="studio-intake-help-section">
     <h3><?= $escape($t('Automatische Rechecks')) ?></h3>
     <p><?= $escape($t('Aktuell werden Rechecks nach {interval} Tagen fällig, nach technischen Fehlern nach {backoff} Tagen. Der tatsächliche Start hängt von der Warteschlange ab.', ['interval' => $recheckIntervalDays, 'backoff' => $recheckErrorBackoffDays])) ?></p>
-    <p><?= $escape($t('Während manueller Prüfung oder einer Prüfsperre pausieren Rechecks. Behobene und verworfene Fälle sind ausgeschlossen.')) ?> <a href="/settings"><?= $escape($t('Intervalle in den Einstellungen ändern')) ?></a></p>
+    <p><?= $escape($t('Während manueller Prüfung oder einer Prüfsperre pausieren Rechecks. Behobene und verworfene Fälle sind ausgeschlossen.')) ?> <a href="/settings#settings-recheck-interval"><?= $escape($t('Intervalle in den Einstellungen ändern')) ?></a></p>
   </section>
 </div>

@@ -187,7 +187,7 @@ return [
     'Noch nicht eingerichtet' => 'Not set up yet',
     'Aktive Regelpakete' => 'Active rule packs',
     'Version {version} · {rules} Regeln' => 'Version {version} · {rules} rules',
-    'Gespeicherte Observations' => 'Stored observations',
+    'Gespeicherte Beobachtungen' => 'Stored observations',
     'Davon mit Artefakt' => 'With artifact',
     'Klassifikation mit Fehler oder veralteter PoC' => 'Classification with error or stale PoC',
     'Letzte Klassifikation' => 'Last classification',
@@ -2037,5 +2037,7 @@ return [
     'Alle Fälle kannst du im Bestand direkt wählen.' => 'You can select all cases directly in Inventory.',
     'Versand dokumentieren' => 'Record a sent report',
     'Update-Worker' => 'Update worker',
+    'Aktiv · Prüfung nötig' => 'Active · needs attention',
+    'Zum Arbeitskorb' => 'Back to work basket',
     'nav.review_ready' => 'Cases with evidence ready: {count}',
 ];

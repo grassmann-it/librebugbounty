@@ -33,5 +33,7 @@ return array_replace(array_combine(array_keys($english), array_keys($english)), 
     'inventory.batch.operation_failed' => 'Die Aktion konnte für diesen Fall nicht abgeschlossen werden.',
     'inventory.batch.action_unavailable' => 'Diese Aktion steht für die Sammelverarbeitung nicht zur Verfügung.',
     'inventory.batch.exported' => 'Im Export enthalten.',
+    'Only XSS' => 'Nur XSS',
+    'Only Information Disclosure' => 'Nur Informationsoffenlegung',
     'nav.review_ready' => 'Bildbereite Fälle: {count}',
 ]);
