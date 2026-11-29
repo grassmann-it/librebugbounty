@@ -7,6 +7,14 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final class SettingsService
 {
+    public const REVIEW_SCAN_TIMEOUT = [1000, 120000];
+    public const REVIEW_PRELOAD_COUNT = [0, 50];
+    public const REVIEW_DECISION_DELAYS = ['0', '3', '5'];
+    public const RECHECK_INTERVAL = [1, 90];
+    public const RECHECK_ERROR_BACKOFF = [1, 30];
+    public const RECHECK_FIXED_REVIEW = [1, 90];
+    public const EXPORT_PROFILES = ['report', 'state', 'urls'];
+    public const EXPORT_SCREENSHOT_MODES = ['latest', 'basis', 'all', 'none'];
     public const INVENTORY_PAGE_SIZES = ['10', '25', '50', '100'];
     public const INVENTORY_BATCH_MIN = 1;
     public const INVENTORY_BATCH_MAX = 1000;
@@ -109,21 +117,21 @@ final class SettingsService
 
     public function getReviewScanTimeoutMs(): int
     {
-        return min(120000, max(1000, $this->getInt('review.scan_timeout_ms', (int) self::DEFAULTS['review.scan_timeout_ms'])));
+        return min(self::REVIEW_SCAN_TIMEOUT[1], max(self::REVIEW_SCAN_TIMEOUT[0], $this->getInt('review.scan_timeout_ms', (int) self::DEFAULTS['review.scan_timeout_ms'])));
     }
 
     public function getReviewDecisionDelaySeconds(): int
     {
         $value = trim($this->getString('review.decision_delay_seconds', self::DEFAULTS['review.decision_delay_seconds']));
 
-        return in_array($value, ['0', '3', '5'], true) ? (int) $value : 0;
+        return in_array($value, self::REVIEW_DECISION_DELAYS, true) ? (int) $value : 0;
     }
 
     public function getReviewPreloadCount(): int
     {
         $value = trim($this->getString('review.preload_count', self::DEFAULTS['review.preload_count']));
 
-        return ctype_digit($value) && (int) $value <= 50
+        return ctype_digit($value) && (int) $value <= self::REVIEW_PRELOAD_COUNT[1]
             ? (int) $value
             : (int) self::DEFAULTS['review.preload_count'];
     }
@@ -160,29 +168,29 @@ final class SettingsService
 
     public function getExportProfile(): string
     {
-        return $this->getChoice('export.default_profile', ['urls', 'state', 'report']);
+        return $this->getChoice('export.default_profile', self::EXPORT_PROFILES);
     }
 
     public function getExportScreenshotMode(): string
     {
-        return $this->getChoice('export.screenshot_mode', ['basis', 'latest', 'all', 'none']);
+        return $this->getChoice('export.screenshot_mode', self::EXPORT_SCREENSHOT_MODES);
     }
 
     public function getRecheckIntervalDays(): int
     {
-        return min(90, max(1, $this->getInt('recheck.interval_days', (int) self::DEFAULTS['recheck.interval_days'])));
+        return min(self::RECHECK_INTERVAL[1], max(self::RECHECK_INTERVAL[0], $this->getInt('recheck.interval_days', (int) self::DEFAULTS['recheck.interval_days'])));
     }
 
     public function getRecheckErrorBackoffDays(): int
     {
-        return min(30, max(1, $this->getInt('recheck.error_backoff_days', (int) self::DEFAULTS['recheck.error_backoff_days'])));
+        return min(self::RECHECK_ERROR_BACKOFF[1], max(self::RECHECK_ERROR_BACKOFF[0], $this->getInt('recheck.error_backoff_days', (int) self::DEFAULTS['recheck.error_backoff_days'])));
     }
 
     public function getRecheckFixedReviewDays(): int
     {
         $value = trim($this->getString('recheck.fixed_review_days'));
 
-        return ctype_digit($value) && (int) $value >= 1 && (int) $value <= 90
+        return ctype_digit($value) && (int) $value >= self::RECHECK_FIXED_REVIEW[0] && (int) $value <= self::RECHECK_FIXED_REVIEW[1]
             ? (int) $value
             : (int) self::DEFAULTS['recheck.fixed_review_days'];
     }

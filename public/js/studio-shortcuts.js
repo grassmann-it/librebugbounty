@@ -107,7 +107,10 @@
         const value = fromEvent(event);
         if (!value) return;
         event.preventDefault(); event.stopPropagation();
-        if (!event.repeat) input.value = value;
+        if (!event.repeat) {
+          input.value = value;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         delete input.dataset.recording;
         button.textContent = t('Taste aufnehmen');
       });
@@ -116,7 +119,11 @@
     const reset = document.querySelector('[data-shortcut-reset]');
     if (reset) reset.hidden = false;
     reset?.addEventListener('click', () => {
-      document.querySelectorAll('[data-shortcut-default]').forEach(input => { input.value = input.dataset.shortcutDefault; });
+      document.querySelectorAll('[data-shortcut-default]').forEach(input => {
+        if (input.value === input.dataset.shortcutDefault) return;
+        input.value = input.dataset.shortcutDefault;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
     });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup, { once: true });

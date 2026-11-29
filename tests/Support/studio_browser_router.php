@@ -81,14 +81,17 @@ if (PHP_SAPI === 'cli') {
     }
     mkdir($root, 0700, true);
     $kernel->boot();
-    $manager = $kernel->getContainer()->get('doctrine')->getManager();
-    (new Doctrine\ORM\Tools\SchemaTool($manager))->createSchema($manager->getMetadataFactory()->getAllMetadata());
-    require_once dirname(__DIR__, 2).'/migrations/Version20261017000000.php';
-    $migration = new DoctrineMigrations\Version20261017000000($manager->getConnection(), new Psr\Log\NullLogger());
-    $migration->up(new Doctrine\DBAL\Schema\Schema());
-    foreach ($migration->getSql() as $sql) {
-        $manager->getConnection()->executeStatement($sql->getStatement(), $sql->getParameters(), $sql->getTypes());
-    }
+    $db = $kernel->getContainer()->get('doctrine')->getConnection();
+    $migrations = Doctrine\Migrations\DependencyFactory::fromConnection(
+        new Doctrine\Migrations\Configuration\Migration\ConfigurationArray([
+            'migrations_paths' => ['DoctrineMigrations' => $kernel->getProjectDir().'/migrations'],
+        ]),
+        new Doctrine\Migrations\Configuration\Connection\ExistingConnection($db),
+    );
+    $migrations->getMetadataStorage()->ensureInitialized();
+    $latest = $migrations->getVersionAliasResolver()->resolveVersionAlias('latest');
+    $plan = $migrations->getMigrationPlanCalculator()->getPlanUntilVersion($latest);
+    $migrations->getMigrator()->migrate($plan, (new Doctrine\Migrations\MigratorConfiguration())->setAllOrNothing(true));
     echo 'Initialized '.$root."\n";
     exit;
 }

@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\AppInfo;
 use App\Service\RecheckScheduleService;
+use App\Service\SettingsForm;
 use App\Service\SettingsService;
 use App\Service\ShortcutSettings;
 use App\Service\StudioView;
@@ -20,6 +21,8 @@ final class SettingsController
 {
     public function __construct(
         private readonly SettingsService $settings,
+        private readonly SettingsForm $form,
+        private readonly \App\Service\SetupChecklist $checklist,
         private readonly UiTranslator $i18n,
         private readonly StudioErrorPage $errorPage,
         private readonly RecheckScheduleService $recheckSchedule,
@@ -36,24 +39,7 @@ final class SettingsController
     #[Route(path: '/legacy/settings', name: 'legacy_settings', methods: ['GET'])]
     public function show(Request $request): Response
     {
-        $settings = $this->settings->all();
-
-        return $this->render(
-            request: $request,
-            defaultPayload: (string) ($settings['intake.default_payload'] ?? SettingsService::DEFAULTS['intake.default_payload']),
-            reviewTimeout: (string) $this->settings->getReviewScanTimeoutMs(),
-            reviewDecisionDelay: (string) $this->settings->getReviewDecisionDelaySeconds(),
-            reviewPreloadCount: (string) $this->settings->getReviewPreloadCount(),
-            inventoryPageSize: $this->settings->getInventoryPageSize(),
-            inventoryBatchLimit: (string) $this->settings->getInventoryBatchLimit(),
-            exportProfile: $this->settings->getExportProfile(),
-            exportScreenshotMode: $this->settings->getExportScreenshotMode(),
-            recheckIntervalDays: (string) $this->settings->getRecheckIntervalDays(),
-            recheckErrorBackoffDays: (string) $this->settings->getRecheckErrorBackoffDays(),
-            recheckFixedReviewDays: (string) $this->settings->getRecheckFixedReviewDays(),
-            errors: [],
-            message: $request->query->getString('message') ?: null,
-        );
+        return $this->render($request, $this->form->fields(), message: $request->query->getString('message') ?: null);
     }
 
     #[Route(path: '/settings', name: 'studio_settings_save', methods: ['POST'])]
@@ -64,72 +50,19 @@ final class SettingsController
         if (!is_string($token) || !$this->csrf->isTokenValid(new \Symfony\Component\Security\Csrf\CsrfToken('settings_preferences', $token))) {
             return $this->errorPage->render($request, Response::HTTP_FORBIDDEN, 'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.', '/settings', 'Zurück zu Einstellungen');
         }
-        $shortcutBindings = $this->shortcuts->bindings();
-        $pasteSubmitEnabled = $this->settings->isPasteSubmitEnabled();
-        if (array_key_exists('paste_submit_present', $parameters)) {
-            if ($parameters['paste_submit_present'] !== '1' || !in_array($parameters['paste_submit'] ?? '0', ['0', '1'], true)) {
-                return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
-            }
-            $pasteSubmitEnabled = ($parameters['paste_submit'] ?? '0') === '1';
-        }
-        $optional = [
-            'review_decision_delay_seconds' => (string) $this->settings->getReviewDecisionDelaySeconds(),
-            'review_preload_count' => (string) $this->settings->getReviewPreloadCount(),
-            'inventory_page_size' => $this->settings->getInventoryPageSize(),
-            'inventory_batch_limit' => (string) $this->settings->getInventoryBatchLimit(),
-            'export_profile' => $this->settings->getExportProfile(),
-            'export_screenshot_mode' => $this->settings->getExportScreenshotMode(),
-            'recheck_interval_days' => (string) $this->settings->getRecheckIntervalDays(),
-            'recheck_error_backoff_days' => (string) $this->settings->getRecheckErrorBackoffDays(),
-            'recheck_fixed_review_days' => (string) $this->settings->getRecheckFixedReviewDays(),
-        ];
-        if (!is_string($parameters['default_payload'] ?? null)
-            || !is_string($parameters['review_timeout_ms'] ?? null)
-        ) {
+
+        $fields = $this->form->fields();
+        try {
+            [$submitted, $values, $errors] = $this->form->validate($fields, $parameters, $this->i18n);
+        } catch (\InvalidArgumentException) {
             return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
-        }
-        foreach (array_keys($optional) as $field) {
-            if (array_key_exists($field, $parameters)) {
-                if (!is_string($parameters[$field])) {
-                    return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
-                }
-                $optional[$field] = trim($parameters[$field]);
-            }
         }
 
-        $defaultPayload = trim($parameters['default_payload']);
-        $reviewTimeout = trim($parameters['review_timeout_ms']);
-        $reviewDecisionDelay = $optional['review_decision_delay_seconds'];
-        $reviewPreloadCount = $optional['review_preload_count'];
-        $inventoryPageSize = $optional['inventory_page_size'];
-        $inventoryBatchLimit = $optional['inventory_batch_limit'];
-        $exportProfile = $optional['export_profile'];
-        $exportScreenshotMode = $optional['export_screenshot_mode'];
-        $recheckIntervalDays = $optional['recheck_interval_days'];
-        $recheckErrorBackoffDays = $optional['recheck_error_backoff_days'];
-        $recheckFixedReviewDays = $optional['recheck_fixed_review_days'];
-        $errors = [];
-        $paletteLimits = $this->settings->paletteSearchLimits();
-        $paletteInput = $parameters['palette_search'] ?? [];
-        if (!is_array($paletteInput)) {
-            return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
-        }
-        foreach (SettingsService::PALETTE_SEARCH_LIMITS as $name => $limit) {
-            if (!array_key_exists($name, $paletteInput)) {
-                continue;
-            }
-            $value = $paletteInput[$name];
-            if (!is_string($value)) {
-                return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, 'Ungültige Einstellungsangaben.', '/settings', 'Zurück zu Einstellungen');
-            }
-            $paletteLimits[$name] = trim($value);
-            if (!ctype_digit($paletteLimits[$name]) || (int) $paletteLimits[$name] < $limit['min'] || (int) $paletteLimits[$name] > $limit['max']) {
-                $errors['palette_search_'.$name] = $this->i18n->trans('Gib eine ganze Zahl zwischen {min} und {max} ein.', $limit);
-            }
-        }
+        $savedShortcuts = $shortcutBindings = $this->shortcuts->bindings();
         if (array_key_exists('shortcut_bindings', $parameters)) {
             try {
                 $shortcutBindings = ShortcutSettings::validate($parameters['shortcut_bindings']);
+                $values['ui.shortcuts'] = json_encode($shortcutBindings, JSON_THROW_ON_ERROR);
             } catch (\InvalidArgumentException $error) {
                 $errors['shortcut_bindings'] = $this->i18n->trans($error->getMessage());
                 if (is_array($parameters['shortcut_bindings'])) {
@@ -140,100 +73,11 @@ final class SettingsController
                 }
             }
         }
-        if ($defaultPayload === '') {
-            $errors['default_payload'] = $this->i18n->trans('Das Standardkennzeichen darf nicht leer sein.');
-        }
-        if ($reviewTimeout === '' || !ctype_digit($reviewTimeout)) {
-            $errors['review_timeout_ms'] = $this->i18n->trans('Das Zeitlimit muss eine ganze Zahl zwischen 1000 und 120000 Millisekunden sein.');
-        } else {
-            $timeout = (int) $reviewTimeout;
-            if ($timeout < 1000 || $timeout > 120000) {
-                $errors['review_timeout_ms'] = $this->i18n->trans('Das Zeitlimit muss zwischen 1000 und 120000 Millisekunden liegen.');
-            }
-        }
-        if (!in_array($reviewDecisionDelay, ['0', '3', '5'], true)) {
-            $errors['review_decision_delay_seconds'] = $this->i18n->trans('Wähle für die Entscheidungspause Aus, 3 oder 5 Sekunden.');
-        }
-        if (!ctype_digit($reviewPreloadCount) || (int) $reviewPreloadCount > 50) {
-            $errors['review_preload_count'] = $this->i18n->trans('Die Anzahl der Vorladungen muss eine ganze Zahl zwischen 0 und 50 sein.');
-        }
-        if (!in_array($inventoryPageSize, SettingsService::INVENTORY_PAGE_SIZES, true)) {
-            $errors['inventory_page_size'] = $this->i18n->trans('Wähle 10, 25, 50 oder 100 Fälle pro Seite.');
-        }
-        if (!SettingsService::isInventoryBatchLimit($inventoryBatchLimit)) {
-            $errors['inventory_batch_limit'] = $this->i18n->trans('Die Sammelgrenze muss eine ganze Zahl zwischen {min} und {max} sein.', [
-                'min' => SettingsService::INVENTORY_BATCH_MIN,
-                'max' => SettingsService::INVENTORY_BATCH_MAX,
-            ]);
-        }
-        if (!in_array($exportProfile, ['urls', 'state', 'report'], true)) {
-            $errors['export_profile'] = $this->i18n->trans('Wähle eine verfügbare Exportvorlage.');
-        }
-        if (!in_array($exportScreenshotMode, ['basis', 'latest', 'all', 'none'], true)) {
-            $errors['export_screenshot_mode'] = $this->i18n->trans('Wähle eine verfügbare Screenshot-Auswahl.');
-        }
-        if ($recheckIntervalDays === '' || !ctype_digit($recheckIntervalDays) || (int) $recheckIntervalDays < 1 || (int) $recheckIntervalDays > 90) {
-            $errors['recheck_interval_days'] = $this->i18n->trans('Das Recheck-Intervall muss eine ganze Zahl zwischen 1 und 90 Tagen sein.');
-        }
-        if ($recheckErrorBackoffDays === '' || !ctype_digit($recheckErrorBackoffDays) || (int) $recheckErrorBackoffDays < 1 || (int) $recheckErrorBackoffDays > 30) {
-            $errors['recheck_error_backoff_days'] = $this->i18n->trans('Der Fehler-Backoff muss eine ganze Zahl zwischen 1 und 30 Tagen sein.');
-        }
-        if (!ctype_digit($recheckFixedReviewDays) || (int) $recheckFixedReviewDays < 1 || (int) $recheckFixedReviewDays > 90) {
-            $errors['recheck_fixed_review_days'] = $this->i18n->trans('Die Prüffrist muss eine ganze Zahl zwischen 1 und 90 Tagen sein.');
-        }
-
         if ($errors !== []) {
-            return $this->render(
-                request: $request,
-                defaultPayload: $defaultPayload,
-                reviewTimeout: $reviewTimeout,
-                reviewDecisionDelay: $reviewDecisionDelay,
-                reviewPreloadCount: $reviewPreloadCount,
-                inventoryPageSize: $inventoryPageSize,
-                inventoryBatchLimit: $inventoryBatchLimit,
-                exportProfile: $exportProfile,
-                exportScreenshotMode: $exportScreenshotMode,
-                recheckIntervalDays: $recheckIntervalDays,
-                recheckErrorBackoffDays: $recheckErrorBackoffDays,
-                recheckFixedReviewDays: $recheckFixedReviewDays,
-                errors: $errors,
-                message: null,
-                status: Response::HTTP_UNPROCESSABLE_ENTITY,
-                shortcutBindings: $shortcutBindings,
-                pasteSubmitEnabled: $pasteSubmitEnabled,
-                paletteLimits: $paletteLimits,
-            );
+            return $this->render($request, $fields, $submitted, $errors, shortcutBindings: $shortcutBindings, savedShortcuts: $savedShortcuts);
         }
 
         $previousIntervalDays = $this->settings->getRecheckIntervalDays();
-        $values = [
-            'intake.default_payload' => $defaultPayload,
-            'review.scan_timeout_ms' => (string) (int) $reviewTimeout,
-        ];
-        if (array_key_exists('shortcut_bindings', $parameters)) {
-            $values['ui.shortcuts'] = json_encode($shortcutBindings, JSON_THROW_ON_ERROR);
-        }
-        if (array_key_exists('paste_submit_present', $parameters)) {
-            $values['intake.paste_submit'] = $pasteSubmitEnabled ? '1' : '0';
-        }
-        foreach ([
-            'review_decision_delay_seconds' => 'review.decision_delay_seconds',
-            'review_preload_count' => 'review.preload_count',
-            'inventory_page_size' => 'inventory.page_size',
-            'inventory_batch_limit' => 'inventory.batch_limit',
-            'export_profile' => 'export.default_profile',
-            'export_screenshot_mode' => 'export.screenshot_mode',
-            'recheck_interval_days' => 'recheck.interval_days',
-            'recheck_error_backoff_days' => 'recheck.error_backoff_days',
-            'recheck_fixed_review_days' => 'recheck.fixed_review_days',
-        ] as $field => $key) {
-            if (array_key_exists($field, $parameters)) {
-                $values[$key] = $optional[$field];
-            }
-        }
-        foreach (array_intersect_key($paletteLimits, $paletteInput) as $name => $value) {
-            $values['palette.search_'.$name] = (string) (int) $value;
-        }
         $this->settings->save($values);
         $newIntervalDays = $this->settings->getRecheckIntervalDays();
         $this->recheckSchedule->applyIntervalChange($previousIntervalDays, $newIntervalDays, new \DateTimeImmutable());
@@ -310,30 +154,18 @@ final class SettingsController
         return StudioView::response($template, get_defined_vars());
     }
 
-    /** @param array<string, string> $errors */
     private function render(
         Request $request,
-        string $defaultPayload,
-        string $reviewTimeout,
-        string $reviewDecisionDelay,
-        string $reviewPreloadCount,
-        string $inventoryPageSize,
-        string $inventoryBatchLimit,
-        string $exportProfile,
-        string $exportScreenshotMode,
-        string $recheckIntervalDays,
-        string $recheckErrorBackoffDays,
-        string $recheckFixedReviewDays,
-        array $errors,
-        ?string $message,
-        int $status = Response::HTTP_OK,
+        array $fields,
+        array $submitted = [],
+        array $errors = [],
+        ?string $message = null,
         ?array $shortcutBindings = null,
-        ?bool $pasteSubmitEnabled = null,
-        ?array $paletteLimits = null,
+        ?array $savedShortcuts = null,
     ): Response {
-        $shortcutBindings ??= $this->shortcuts->bindings();
-        $pasteSubmitEnabled ??= $this->settings->isPasteSubmitEnabled();
-        $paletteLimits ??= $this->settings->paletteSearchLimits();
+        $savedShortcuts ??= $this->shortcuts->bindings();
+        $shortcutBindings ??= $savedShortcuts;
+        $setup = $this->checklist->steps();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $locale = $this->i18n->locale();
         $languageReturnPath = $request->getRequestUri();
@@ -347,6 +179,6 @@ final class SettingsController
         $query = $request->query->all();
         $restrictionError = is_string($query['error'] ?? null) ? $query['error'] : null;
 
-        return StudioView::response('settings', get_defined_vars(), $status);
+        return StudioView::response('settings', get_defined_vars(), $errors === [] ? Response::HTTP_OK : Response::HTTP_UNPROCESSABLE_ENTITY);
     }
 }

@@ -395,6 +395,8 @@ html[data-service-status="warning"] [data-studio] .lbb-service-status { color: v
 .lbb-workspace-header { min-inline-size: 0; }
 .lbb-workspace-header .studio-header { min-block-size: var(--s-8); background: var(--c-panel); }
 .lbb-workspace-header .studio-header-tools { flex-direction: row; gap: var(--s-3); }
+.lbb-workspace-header :is(.studio-brand-version, .studio-brand-tag, .studio-language a) { font-size: var(--fs-meta); }
+.lbb-workspace-header :is(.studio-brand-version, .studio-brand-tag) { line-height: var(--lh-tight); }
 .lbb-utility-tools { display: flex; }
 [data-studio] .lbb-utility-tools .lbb-btn {
   min-inline-size: calc(var(--s-7) + var(--s-3));

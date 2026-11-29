@@ -1,5 +1,5 @@
 <?php use App\Value\PursuitStatus; ?>
-<section class="studio-settings-panel" id="restrictions" aria-labelledby="restrictions-title" data-restrictions>
+<section class="studio-settings-panel" id="restrictions" tabindex="-1" aria-labelledby="restrictions-title" data-restrictions>
   <div class="studio-settings-panel-heading"><h2 id="restrictions-title"><?= $escape($t('Sperrzentrale')) ?></h2></div>
   <p class="studio-settings-field-hint"><?= $escape($t('Fall- und Domainsperren wirken unabhängig. Domainsperren gelten nur für den exakten Hostnamen und bleiben auch ohne Fall erhalten. Aufheben plant keine Rechecks neu.')) ?></p>
   <p class="studio-follow-up-scope-note"><?= $escape($t('Kontakt- und Prüfsperren werden einzeln aufgehoben. Das Wiederöffnen eines Falls hebt diese Sperren nicht auf.')) ?></p>
@@ -25,7 +25,7 @@
               <input type="hidden" name="scope" value="<?= $scope ?>"><input type="hidden" name="lift" value="<?= $escape($field) ?>">
               <input type="hidden" name="<?= $scope === 'domain' ? 'hostname' : 'finding_id' ?>" value="<?= $escape($scope === 'domain' ? $row['hostname'] : $row['finding_id']) ?>">
               <input type="hidden" name="revision" value="<?= $escape($row['revision']) ?>">
-              <button type="submit"><?= $escape($t($action)) ?></button>
+              <button class="lbb-btn lbb-btn--small" type="submit"><?= $escape($t($action)) ?></button>
             </form>
           <?php endforeach; ?>
           </div>

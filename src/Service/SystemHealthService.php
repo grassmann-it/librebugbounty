@@ -15,6 +15,7 @@ final class SystemHealthService
 {
     public const RECHECK_STALE_SECONDS = 600;
     public const SCREENSHOT_STALE_SECONDS = 300;
+    private const BACKGROUND_STALE_SECONDS = [WorkerHeartbeatService::UPDATE => 60];
 
     public function __construct(
         private readonly Connection $connection,
@@ -45,7 +46,10 @@ final class SystemHealthService
             $this->failures?->record('Read system migration status', $error);
             $pendingMigrations = null;
         }
-        $background = $this->workerGroup(WorkerHeartbeatService::UPDATE, 60, [], $now, $generation)['workers'];
+        $background = [];
+        foreach (self::BACKGROUND_STALE_SECONDS as $kind => $staleAfter) {
+            array_push($background, ...$this->workerGroup($kind, $staleAfter, [], $now, $generation)['workers']);
+        }
         $problemCounts = $this->problems->currentCounts();
         $nextDue = $this->connection->fetchOne(
             'SELECT MIN(next_due_at) FROM finding WHERE '.$scope.' AND next_due_at IS NOT NULL',
@@ -96,6 +100,22 @@ final class SystemHealthService
                 'errorCases' => $problemCounts['screenshot'],
             ],
         ];
+    }
+
+    /** Reads saved worker signals without testing service reachability. */
+    public function workerSignals(): array
+    {
+        $now = new \DateTimeImmutable();
+        $generation = $this->code?->current();
+        $workers = [];
+        foreach ([
+            WorkerHeartbeatService::RECHECK => self::RECHECK_STALE_SECONDS,
+            WorkerHeartbeatService::SCREENSHOT => self::SCREENSHOT_STALE_SECONDS,
+        ] + self::BACKGROUND_STALE_SECONDS as $kind => $staleAfter) {
+            array_push($workers, ...$this->workerGroup($kind, $staleAfter, [], $now, $generation)['workers']);
+        }
+
+        return $workers;
     }
 
     /** @param array<string, bool> $browserStatus

@@ -57,7 +57,7 @@ async function main() {
     await target.locator('[name=recheck_error_backoff_days]').fill(backoff);
     await Promise.all([target.waitForNavigation(), target.locator('.studio-settings-form button[type="submit"]').click()]);
     assert.equal(new URL(target.url()).pathname, '/settings');
-    assert.equal(await target.locator('[role="status"]').count(), 1);
+    assert.equal(await target.locator('.studio-settings-feedback[role="status"]').count(), 1);
     await target.reload();
     assert.equal(await select(target, 'inventory_page_size').inputValue(), size);
     assert.equal(await select(target, 'export_profile').inputValue(), profile);
@@ -81,17 +81,51 @@ async function main() {
     await goto(page, '/settings');
     const cssHash = createHash('sha256').update(await fs.readFile(path.join(__dirname, '../../public/css/studio.css'))).digest('hex').slice(0, 16);
     assert.equal(await page.locator('link[rel="stylesheet"][href^="/css/studio.css"]').getAttribute('href'), '/css/studio.css?v=' + cssHash);
-    assert.equal(await select(page, 'inventory_page_size').inputValue(), '10');
+    assert.equal(await select(page, 'inventory_page_size').inputValue(), '25');
     assert.equal(await select(page, 'export_profile').inputValue(), 'report');
     assert.equal(await select(page, 'export_screenshot_mode').inputValue(), 'latest');
-    assert.equal(await page.locator('.studio-settings-form input:not([type="hidden"]):not([name^="shortcut_bindings"]):not([name="paste_submit"]), .studio-settings-form select').count(), 9);
+    assert.equal(await page.locator('.studio-settings-form .setting-row [data-saved-value]').count(), 16);
+    assert.deepEqual(await page.locator('[data-settings-index] a').evaluateAll(links => links.map(link => link.getAttribute('href'))), [
+      '#settings-general', '#settings-review', '#settings-inventory', '#settings-export', '#restrictions',
+      '#settings-shortcuts', '/settings/ai', '/ai/models', '#settings-setup',
+    ]);
+    await page.locator('[data-settings-index] a[href="#settings-setup"]').click();
+    assert.equal(await page.locator('[data-setup-step]').count(), 8);
+    assert.equal(await page.locator('[data-setup-step=cribrum] a').getAttribute('href'), '/ai/models#role-cribrum');
+    assert.equal(await page.locator('[data-setup-step=backup] a').getAttribute('href'), '/docs/backup');
+    const marker = page.locator('[name="default_payload"]');
+    const savedMarker = await marker.inputValue();
+    await marker.fill('UNSAVED-MARKER');
+    const saveBar = page.locator('.studio-settings-savebar');
+    assert.equal(await saveBar.locator('[data-settings-state]').innerText(), 'Ungespeicherte Änderungen');
+    const leaving = page.waitForEvent('dialog');
+    const linkClick = page.locator('[data-settings-index] a[href="/ai/models"]').click();
+    const guard = await leaving;
+    assert.equal(guard.type(), 'beforeunload');
+    await guard.dismiss();
+    await linkClick;
+    assert.equal(await marker.inputValue(), 'UNSAVED-MARKER');
+    await saveBar.locator('[data-settings-discard]').click();
+    assert.equal(await marker.inputValue(), savedMarker);
+    assert.equal(await saveBar.locator('button[type=submit]').isDisabled(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const reviewWindow = page.locator('[name="recheck_fixed_review_days"]');
+    await reviewWindow.fill('1e1');
+    assert.equal(await reviewWindow.evaluate(control => control.checkValidity()), false);
+    const [barBox, navBox] = await Promise.all([saveBar.boundingBox(), page.locator('.lbb-product-bar').boundingBox()]);
+    assert.ok(barBox.y >= 0 && barBox.y + barBox.height <= navBox.y);
+    await saveBar.locator('[data-settings-discard]').click();
+    assert.equal(await reviewWindow.inputValue(), '14');
+    await page.setViewportSize({ width: 1440, height: 1000 });
     assert.equal(await page.locator('[name="review_preload_count"]').inputValue(), '5');
     assert.equal(await page.locator('[name="paste_submit"]').isChecked(), false);
     const shortcutActions = await page.locator('[name^="shortcut_bindings"]').evaluateAll(inputs => inputs.map(input => input.name.slice('shortcut_bindings['.length, -1)).sort());
     assert.deepEqual(shortcutActions, [
       'review.fixed', 'review.confirmed', 'review.skip', 'review.back', 'review.poc', 'review.focus',
-      'review.menu', 'review.details', 'review.controls',
-      'nav.intake', 'nav.review', 'nav.inventory', 'nav.statistics', 'nav.export', 'nav.settings',
+      'review.menu', 'review.details', 'review.controls', 'review.copy',
+      'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.range', 'inventory.poc',
+      'inventory.copy', 'inventory.menu', 'inventory.search',
+      'nav.intake', 'nav.review', 'nav.inventory', 'nav.statistics', 'nav.export', 'nav.settings', 'nav.status', 'palette.open',
     ].sort(), 'Settings exposes every review and navigation action, including the focus menu controls');
     for (const [action, key] of [['review.menu', 'M'], ['review.details', 'I'], ['review.controls', 'H']]) {
       assert.equal(await page.locator(`[name="shortcut_bindings[${action}]"]`).inputValue(), key);
@@ -123,7 +157,7 @@ async function main() {
             const box = document.querySelector(selector).getBoundingClientRect();
             return box.top + box.height / 2;
           }),
-          groups: [...document.querySelectorAll('.studio-settings-group legend')].map(node => node.textContent.trim()),
+          groups: [...document.querySelectorAll('.studio-settings-form > section > h2')].map(node => node.textContent.trim()),
           controls: [...document.querySelectorAll('.studio-settings-form input:not([type="hidden"]), .studio-settings-form select, .studio-settings-form button')].filter(node => node.getClientRects().length > 0).map(node => {
             const box = node.getBoundingClientRect();
             return { left: box.left, right: box.right, width: box.width };
@@ -138,7 +172,7 @@ async function main() {
         await page.locator('#settings-export-screenshots').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(output, `settings-preferences-${locale}-${width}.png`), fullPage: true });
         await page.locator('.studio-settings-main').evaluate(node => { node.scrollTop = 0; });
-        mark(`${locale}/${width}: five settings groups and nine native controls remain usable`);
+        mark(`${locale}/${width}: five settings groups and their native controls remain usable`);
       }
       const aboutResponse = await page.goto(base + '/about');
       assert.equal(aboutResponse.status(), 200);
@@ -214,8 +248,15 @@ async function main() {
     await goto(fallback, '/settings');
     await fallback.locator('[name=recheck_interval_days]').fill('91');
     await fallback.locator('[name=recheck_error_backoff_days]').fill('31');
+    const invalidWindow = fallback.locator('[name=recheck_fixed_review_days]');
+    for (const [days, valid] of [['0', false], ['91', false], ['14.5', false], ['1', true], ['90', true]]) {
+      await invalidWindow.fill(days);
+      assert.equal(await invalidWindow.evaluate(control => control.checkValidity()), valid, days);
+    }
+    await invalidWindow.fill('14');
+    assert.equal(await fallback.locator('.studio-settings-form').evaluate(form => form.checkValidity()), false);
     expectingValidation = true;
-    const [invalid] = await Promise.all([fallback.waitForNavigation(), fallback.locator('.studio-settings-form button[type="submit"]').click()]);
+    const [invalid] = await Promise.all([fallback.waitForNavigation(), fallback.locator('.studio-settings-form').evaluate(form => form.submit())]);
     expectingValidation = false;
     assert.equal(invalid.status(), 422);
     assert.equal(await fallback.locator('[name=recheck_interval_days]').inputValue(), '91');

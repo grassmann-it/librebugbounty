@@ -4,7 +4,7 @@
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
 $root = (string) getenv('STUDIO_BROWSER_ROOT');
-if (!preg_match('~^/tmp/librebugbounty-studio-review-[a-zA-Z0-9_-]+$~D', $root)) {
+if (dirname($root) !== rtrim(sys_get_temp_dir(), '/') || !preg_match('~^librebugbounty-studio-review-[a-zA-Z0-9_-]+$~D', basename($root)) || is_link($root)) {
     throw new RuntimeException('A fresh isolated STUDIO_BROWSER_ROOT for Studio review is required.');
 }
 foreach ([

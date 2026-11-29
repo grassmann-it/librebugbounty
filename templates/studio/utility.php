@@ -19,9 +19,9 @@ ob_start();
 ?>
     <main class="studio-settings-main">
       <div class="studio-settings-content">
-        <header class="studio-settings-heading">
+        <header class="studio-settings-heading lbb-pagehead">
           <div>
-            <p class="studio-eyebrow"><?= $escape($t('Arbeitsumgebung')) ?></p>
+            <?php if ($utility === 'about'): ?><p class="studio-eyebrow"><?= $escape($t('Arbeitsumgebung')) ?></p><?php endif; ?>
             <h1><?= $escape($utilityTitle) ?></h1>
           </div>
         </header>

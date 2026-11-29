@@ -2,13 +2,14 @@
 /** @var array<string, mixed> $health */
 /** @var string $utilityTitle */
 /** @var bool $utilityWarning */
+$healthTones = ['ok' => 'ok', 'degraded' => 'warn', 'stale' => 'err', 'unknown' => 'outline'];
 ?>
 <section class="studio-settings-panel studio-settings-health" id="health" aria-labelledby="settings-health-title" data-utility-content="status" data-utility-title="<?= $escape($utilityTitle) ?>" data-utility-warning="<?= $utilityWarning ? 'true' : 'false' ?>">
   <div class="studio-settings-panel-heading">
-    <div><h2 id="settings-health-title"><?= $escape($t('Status & Gesundheit')) ?></h2></div>
-    <a class="studio-health-refresh" href="/status"><?= $escape($t('Status aktualisieren')) ?></a>
+    <div><h2 id="settings-health-title"><?= $escape($t('Systemstatus')) ?></h2></div>
+    <a class="lbb-btn lbb-btn--small studio-health-refresh" href="/status"><?= $escape($t('Status aktualisieren')) ?></a>
   </div>
-  <div class="studio-health-overview" data-service-warning="<?= $utilityWarning ? 'true' : 'false' ?>">
+  <div class="lbb-note<?= $utilityWarning ? ' lbb-note--warn' : '' ?> studio-health-overview" data-service-warning="<?= $utilityWarning ? 'true' : 'false' ?>">
     <span class="studio-health-overview-icon" aria-hidden="true"><?= $utilityWarning ? '!' : '✓' ?></span>
     <div>
       <strong><?= $escape($t($utilityWarning ? 'Dienststatus prüfen' : 'Erwartete HTTP-Dienste und Worker-Signale erreichbar')) ?></strong>
@@ -29,9 +30,8 @@
     ?>
     <article class="studio-settings-health-card" data-health-kind="<?= $escape($kind) ?>" data-health-state="<?= $escape($group['state']) ?>">
       <header>
-        <span class="studio-settings-health-dot" data-state="<?= $escape($group['state']) ?>" aria-hidden="true"></span>
         <h3><?= $escape($t($label)) ?></h3>
-        <span class="studio-health-group-state" data-state="<?= $escape($group['state']) ?>"><?= $escape($t(['ok' => 'Betriebssignale aktuell', 'degraded' => 'Eingeschränkt', 'stale' => 'Signale veraltet', 'unknown' => 'Keine Worker-Signale'][$group['state']])) ?></span>
+        <span class="lbb-badge lbb-badge--<?= $healthTones[$group['state']] ?> studio-health-group-state" data-state="<?= $escape($group['state']) ?>"><?= $escape($t(['ok' => 'Betriebssignale aktuell', 'degraded' => 'Eingeschränkt', 'stale' => 'Signale veraltet', 'unknown' => 'Keine Worker-Signale'][$group['state']])) ?></span>
       </header>
       <div class="studio-health-readiness">
         <div>
@@ -85,8 +85,8 @@
               <?php require __DIR__.'/worker-runtime-status.php'; ?>
             </div>
             <div class="studio-health-worker-signals">
-              <span class="studio-health-worker-state" data-state="<?= $escape($worker['state']) ?>"><span aria-hidden="true"><?= ['ok' => '✓', 'stale' => '!', 'unknown' => '–'][$worker['state']] ?></span> <?= $escape($t(['ok' => 'Signal aktuell', 'stale' => 'Signal veraltet', 'unknown' => 'Noch kein Signal'][$worker['state']])) ?></span>
-              <span class="studio-health-browser" data-state="<?= $worker['browserReachable'] ? 'ok' : 'unavailable' ?>"><span aria-hidden="true"><?= $worker['browserReachable'] ? '✓' : '!' ?></span> <?= $escape($t($worker['browserReachable'] ? 'Browserdienst erreichbar' : 'Browserdienst nicht erreichbar')) ?></span>
+              <span class="lbb-badge lbb-badge--<?= $healthTones[$worker['state']] ?> studio-health-worker-state" data-state="<?= $escape($worker['state']) ?>"><span aria-hidden="true"><?= ['ok' => '✓', 'stale' => '!', 'unknown' => '–'][$worker['state']] ?></span> <?= $escape($t(['ok' => 'Signal aktuell', 'stale' => 'Signal veraltet', 'unknown' => 'Noch kein Signal'][$worker['state']])) ?></span>
+              <span class="lbb-badge lbb-badge--<?= $worker['browserReachable'] ? 'ok' : 'err' ?> studio-health-browser" data-state="<?= $worker['browserReachable'] ? 'ok' : 'unavailable' ?>"><span aria-hidden="true"><?= $worker['browserReachable'] ? '✓' : '!' ?></span> <?= $escape($t($worker['browserReachable'] ? 'Browserdienst erreichbar' : 'Browserdienst nicht erreichbar')) ?></span>
             </div>
           </li>
           <?php endforeach; ?>
@@ -108,7 +108,7 @@
               <?php require __DIR__.'/worker-runtime-status.php'; ?>
             </div>
             <div class="studio-health-worker-signals">
-              <span class="studio-health-worker-state" data-state="<?= $escape($worker['state']) ?>"><?= $escape($t(['ok' => 'Signal aktuell', 'stale' => 'Signal veraltet', 'unknown' => 'Noch kein Signal'][$worker['state']])) ?></span>
+              <span class="lbb-badge lbb-badge--<?= $healthTones[$worker['state']] ?> studio-health-worker-state" data-state="<?= $escape($worker['state']) ?>"><?= $escape($t(['ok' => 'Signal aktuell', 'stale' => 'Signal veraltet', 'unknown' => 'Noch kein Signal'][$worker['state']])) ?></span>
             </div>
           </li>
           <?php endforeach; ?>
@@ -119,9 +119,8 @@
     <?php $interactive = $health['interactive']; ?>
     <article class="studio-settings-health-card" data-health-kind="interactive" data-health-state="<?= $escape($interactive['state']) ?>">
       <header>
-        <span class="studio-settings-health-dot" data-state="<?= $escape($interactive['state']) ?>" aria-hidden="true"></span>
         <h3><?= $escape($t('Interaktiver Browser')) ?></h3>
-        <span class="studio-health-group-state" data-state="<?= $escape($interactive['state']) ?>"><?= $escape($t($interactive['state'] === 'ok' ? 'Dienste erreichbar' : 'Dienststatus prüfen')) ?></span>
+        <span class="lbb-badge lbb-badge--<?= $healthTones[$interactive['state']] ?> studio-health-group-state" data-state="<?= $escape($interactive['state']) ?>"><?= $escape($t($interactive['state'] === 'ok' ? 'Dienste erreichbar' : 'Dienststatus prüfen')) ?></span>
       </header>
       <section class="studio-health-fleet" aria-labelledby="health-interactive-services">
         <h4 id="health-interactive-services"><?= $escape($t('Technische Erreichbarkeit')) ?></h4>
@@ -131,7 +130,7 @@
           ?>
           <li data-health-interactive-service="<?= $escape($service) ?>" data-service-state="<?= $reachable ? 'ok' : 'unavailable' ?>">
             <div class="studio-health-worker-identity"><strong><?= $escape($t($label)) ?></strong></div>
-            <div class="studio-health-worker-signals"><span class="studio-health-browser" data-state="<?= $reachable ? 'ok' : 'unavailable' ?>"><?= $escape($t($service === 'gateway' && !$interactive['gatewayConfigured'] ? 'Zugang nicht konfiguriert' : ($reachable ? 'Erreichbar' : 'Nicht erreichbar'))) ?></span></div>
+            <div class="studio-health-worker-signals"><span class="lbb-badge lbb-badge--<?= $reachable ? 'ok' : 'err' ?> studio-health-browser" data-state="<?= $reachable ? 'ok' : 'unavailable' ?>"><?= $escape($t($service === 'gateway' && !$interactive['gatewayConfigured'] ? 'Zugang nicht konfiguriert' : ($reachable ? 'Erreichbar' : 'Nicht erreichbar'))) ?></span></div>
           </li>
           <?php endforeach; ?>
         </ul>
@@ -148,11 +147,11 @@
       </section>
       <p class="studio-settings-field-hint"><?= $escape($t('HTTP-Antworten bestätigen die Dienste. Chromium, Bildschirmübertragung und WSS-Verbindung werden hier nicht geprüft.')) ?></p>
     </article>
-    <article class="studio-settings-health-card" data-cribrum-status data-health-state="<?= $cribrum['available'] && $cribrum['packDiagnostics'] === [] && ($cribrum['observations']['attention'] ?? 0) === 0 ? 'ok' : 'degraded' ?>">
+    <?php $cribrumHealthy = $cribrum['available'] && $cribrum['packDiagnostics'] === [] && ($cribrum['observations']['attention'] ?? 0) === 0; ?>
+    <article class="studio-settings-health-card" data-cribrum-status data-health-state="<?= $cribrumHealthy ? 'ok' : 'degraded' ?>">
       <header>
-        <span class="studio-settings-health-dot" data-state="<?= $cribrum['available'] && $cribrum['packDiagnostics'] === [] && ($cribrum['observations']['attention'] ?? 0) === 0 ? 'ok' : 'degraded' ?>" aria-hidden="true"></span>
         <h3>Cribrum</h3>
-        <span class="studio-health-group-state"><?= $escape($t($cribrum['available'] ? 'Klassifikation aktiv' : 'Noch nicht eingerichtet')) ?></span>
+        <span class="lbb-badge lbb-badge--<?= $cribrumHealthy ? 'ok' : 'warn' ?> studio-health-group-state"><?= $escape($t($cribrum['available'] ? 'Klassifikation aktiv' : 'Noch nicht eingerichtet')) ?></span>
       </header>
       <section class="studio-health-context" aria-labelledby="health-cribrum-packs">
         <h4 id="health-cribrum-packs"><?= $escape($t('Aktive Regelpakete')) ?></h4>

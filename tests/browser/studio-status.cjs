@@ -38,6 +38,7 @@ assert.ok(output);
       ['interactive-busy', 'ok', 'busy', 'false'],
       ['interactive-expired', 'ok', 'expired', 'false'],
     ]) {
+      if (scenario === 'interactive-busy') await page.setViewportSize({ width: 390, height: 844 });
       const seed = await context.request.post(base + '/__studio_acceptance_health', { form: { scenario } });
       assert.equal(seed.status(), 200);
       const before = await fingerprint();
@@ -51,7 +52,7 @@ assert.ok(output);
       assert.equal(await page.locator('dialog [data-health-kind]:visible').count(), 3);
       assert.equal(await page.locator('dialog [data-health-worker]:visible').count(), 8);
       if (service) assert.equal(await card.locator(`[data-health-interactive-service=${service}]`).getAttribute('data-service-state'), 'unavailable');
-      assert.equal(await page.locator('dialog').evaluate(element => element.scrollWidth <= element.clientWidth), true);
+      assert.equal(await page.locator('.studio-utility-dialog[open]').evaluate(element => element.scrollWidth <= element.clientWidth), true);
       assert.match(await card.textContent(), /Chromium.*WSS/);
       await page.waitForTimeout(350);
       assert.equal(probes.length, previousProbes + 1, 'Status stays a snapshot without polling.');
@@ -60,11 +61,9 @@ assert.ok(output);
       assert.equal(probes.length, previousProbes + 2, 'Explicit refresh requests a new snapshot.');
       assert.equal(await fingerprint(), before, 'Status and refresh never write jobs, evidence, heartbeats or lease.');
       if (scenario === 'interactive-busy') {
-        await page.setViewportSize({ width: 390, height: 844 });
         await card.scrollIntoViewIfNeeded();
-        assert.equal(await page.locator('dialog').evaluate(element => element.scrollWidth <= element.clientWidth), true);
+        assert.equal(await page.locator('.studio-utility-dialog[open]').evaluate(element => element.scrollWidth <= element.clientWidth), true);
         await page.screenshot({ path: output + '/status-interactive-mobile.png' });
-        await page.setViewportSize({ width: 1440, height: 1000 });
       }
       if (scenario === 'gateway-down') {
         await card.scrollIntoViewIfNeeded();

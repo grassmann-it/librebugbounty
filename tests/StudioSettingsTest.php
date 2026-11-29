@@ -52,7 +52,8 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame('report', $xpath->evaluate('string(//select[@name="export_profile"]/option[@selected]/@value)'));
             self::assertSame('latest', $xpath->evaluate('string(//select[@name="export_screenshot_mode"]/option[@selected]/@value)'));
             self::assertSame(0, $xpath->query('//select[@name="inventory_page_size"]/option[@value="all"]')->length);
-            self::assertSame(6, $xpath->query('//fieldset/legend')->length);
+            self::assertSame(5, $xpath->query('//form[@id="settings-preferences"]/section/h2')->length);
+            self::assertSame(9, $xpath->query('//*[@data-settings-index]//a')->length);
             self::assertSame(SettingsService::DEFAULTS['recheck.interval_days'], $xpath->evaluate('string(//input[@name="recheck_interval_days"]/@value)'));
             self::assertSame(SettingsService::DEFAULTS['recheck.error_backoff_days'], $xpath->evaluate('string(//input[@name="recheck_error_backoff_days"]/@value)'));
             self::assertSame('14', $xpath->evaluate('string(//input[@name="recheck_fixed_review_days"]/@value)'));
@@ -117,8 +118,26 @@ final class StudioSettingsTest extends DatabaseTestCase
             $response = $this->saveSettings($core + ['recheck_fixed_review_days' => $invalid]);
             self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
             self::assertStringContainsString('The review window must be a whole number between 1 and 90 days.', $response->getContent());
+            $input = $this->xpath($response->getContent())->query('//*[@id="settings-recheck-fixed-review"]')->item(0);
+            self::assertSame($invalid, $input->getAttribute('value'));
+            self::assertSame('90', $input->getAttribute('data-saved-value'));
             self::assertSame(90, $settings->getRecheckFixedReviewDays());
         }
+    }
+
+    public function testSetupShowsLocalReadinessAndLinksToExistingConfiguration(): void
+    {
+        $before = $this->rows();
+        $xpath = $this->xpath($this->request('/settings')->getContent());
+        foreach ([
+            'worker' => ['warn', '/status#health'],
+            'backup' => ['manual', '/docs/backup'],
+        ] as $step => [$status, $link]) {
+            $row = '//*[@data-setup-step="'.$step.'"]';
+            self::assertSame($status, $xpath->evaluate('string('.$row.'/@data-setup-status)'), $step);
+            self::assertSame($link, $xpath->evaluate('string('.$row.'/a/@href)'), $step);
+        }
+        self::assertSame($before, $this->rows());
     }
 
     public static function aboutLocales(): iterable
