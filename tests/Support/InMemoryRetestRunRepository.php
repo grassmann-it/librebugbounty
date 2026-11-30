@@ -21,7 +21,7 @@ final class InMemoryRetestRunRepository extends RetestRunRepository
         $this->runs[$findingId][] = $run;
     }
 
-    public function findRecentByFinding(Finding $finding, int $limit = 5): array
+    public function findRecentByFinding(Finding $finding, int $limit = 5, bool $refresh = false): array
     {
         $runs = $this->runs[$finding->getId()] ?? [];
         usort($runs, static fn (RetestRun $a, RetestRun $b) => $b->getStartedAt() <=> $a->getStartedAt());

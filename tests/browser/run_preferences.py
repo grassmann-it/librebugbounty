@@ -48,6 +48,12 @@ try:
         subprocess.run(["node", "tests/browser/studio-follow-up.cjs"], cwd=project, env=env, check=True, timeout=180)
         subprocess.run(["node", "tests/browser/studio-disclosure-record.cjs"], cwd=project, env=env, check=True, timeout=180)
     print(f"Settings smoke artifacts: {output}", flush=True)
+except Exception:
+    log_path = output / "server.log"
+    if log_path.exists():
+        print("--- fixture server log (tail) ---", flush=True)
+        print("\n".join(log_path.read_text(errors="replace").splitlines()[-60:]), flush=True)
+    raise
 finally:
     if server is not None:
         try:
