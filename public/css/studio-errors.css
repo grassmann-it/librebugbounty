@@ -5,11 +5,11 @@
 .studio-error-filters label:first-of-type { flex: 1 1 230px; }
 .studio-error-filters input, .studio-error-filters select { display: block; margin-top: 6px; width: 100%; padding: 9px; border: 1px solid var(--line-field); border-radius: var(--r-control); background: var(--c-field); color: var(--c-text); font-size: 12px; }
 .studio-error-results { padding: 16px 30px; }
-.studio-error-group { margin: 12px 0; padding: 0 14px; border: 1px solid var(--c-control); border-radius: 8px; background: var(--c-panel); color: var(--c-text); }
+.studio-error-group { margin: 12px 0; padding: 0 14px; border: 1px solid var(--c-line); border-radius: 8px; background: var(--c-panel); color: var(--c-text); }
 .studio-error-group > summary { padding: 12px 0; font-size: 14px; font-weight: 600; }
 .studio-error-group > summary span { margin-inline-start: 6px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .studio-error-group > :is(form, a) { margin-bottom: 12px; }
-.studio-error-case { margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--c-control); border-radius: 8px; background: var(--c-raised); color: var(--c-text); font-size: 13px; overflow-wrap: anywhere; }
+.studio-error-case { margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--c-raised); color: var(--c-text); font-size: 13px; overflow-wrap: anywhere; }
 .studio-error-case[open] > summary { margin-bottom: 10px; }
 .studio-error-case header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .studio-error-case a { color: var(--c-accent); }
