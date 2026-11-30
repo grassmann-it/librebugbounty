@@ -39,7 +39,11 @@ services:
       $busyTimeoutMs: '%app.sqlite_busy_timeout_ms%'
       $walEnabled: '%env(bool:SQLITE_WAL_ENABLED)%'
     tags:
-      - { name: doctrine.middleware, priority: -100 }
+      - { name: doctrine.middleware, connection: default, priority: -100 }
+
+  Doctrine\Migrations\Provider\OrmSchemaProvider:
+    arguments:
+      - '@doctrine.orm.default_entity_manager'
 
   App\Service\BrowserRetestClientInterface: '@App\Service\PlaywrightBrowserRetestClient'
   App\Cribrum\CribrumClassifier:

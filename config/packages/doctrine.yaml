@@ -1,8 +1,15 @@
 doctrine:
   dbal:
-    url: '%env(resolve:DATABASE_URL)%'
-    wrapper_class: App\Doctrine\SqliteConnection
-    use_savepoints: true
+    default_connection: default
+    connections:
+      default:
+        url: '%env(resolve:DATABASE_URL)%'
+        wrapper_class: App\Doctrine\SqliteConnection
+        use_savepoints: true
+      # Older PDO SQLite versions only track transactions opened through PDO.
+      # Doctrine Migrations uses that state to decide whether to commit DDL.
+      migrations:
+        url: '%env(resolve:DATABASE_URL)%'
   orm:
     auto_generate_proxy_classes: true
     enable_native_lazy_objects: false

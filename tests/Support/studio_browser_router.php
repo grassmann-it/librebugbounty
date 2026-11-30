@@ -84,7 +84,7 @@ if (PHP_SAPI === 'cli') {
     }
     mkdir($root, 0700, true);
     $kernel->boot();
-    $db = $kernel->getContainer()->get('doctrine')->getConnection();
+    $db = $kernel->getContainer()->get('doctrine')->getConnection('migrations');
     $migrations = Doctrine\Migrations\DependencyFactory::fromConnection(
         new Doctrine\Migrations\Configuration\Migration\ConfigurationArray([
             'migrations_paths' => ['DoctrineMigrations' => $kernel->getProjectDir().'/migrations'],
@@ -95,6 +95,9 @@ if (PHP_SAPI === 'cli') {
     $latest = $migrations->getVersionAliasResolver()->resolveVersionAlias('latest');
     $plan = $migrations->getMigrationPlanCalculator()->getPlanUntilVersion($latest);
     $migrations->getMigrator()->migrate($plan, (new Doctrine\Migrations\MigratorConfiguration())->setAllOrNothing(true));
+    $db->close();
+    $database = new PDO('sqlite:'.$root.'/database.sqlite');
+    $database->query('SELECT 1 FROM finding LIMIT 1');
     echo 'Initialized '.$root."\n";
     exit;
 }

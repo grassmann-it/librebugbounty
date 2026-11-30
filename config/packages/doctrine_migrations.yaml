@@ -1,4 +1,7 @@
 doctrine_migrations:
+  connection: migrations
   migrations_paths:
     'DoctrineMigrations': '%kernel.project_dir%/migrations'
+  services:
+    Doctrine\Migrations\Provider\SchemaProvider: Doctrine\Migrations\Provider\OrmSchemaProvider
   enable_profiler: false
