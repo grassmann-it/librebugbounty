@@ -173,8 +173,13 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       await settingsTab.close();
       // This card still owns its rendered binding; its response picks up the
       // latest settings without requiring a full-document navigation.
-      await Promise.all([page.waitForResponse(response => response.request().method() === 'POST' && /\/assessment$/.test(new URL(response.url()).pathname)), page.keyboard.press('A')]);
-      await page.waitForFunction(() => !document.querySelector('[data-review-submitting="true"]'));
+      const assessed = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/assessment'));
+      await page.keyboard.press('A');
+      assert.equal((await assessed).status(), 303);
+      await page.waitForFunction(id => {
+        const review = document.querySelector('[data-studio-review]');
+        return review && review.dataset.currentId !== id && !review.dataset.reviewSubmitting;
+      }, assessedId);
       assert.equal(assessments.length, before + 1);
       const fixture = await (await context.request.get(base + '/__studio_review_fixture')).json();
       assert.equal(fixture.snapshot.finding.find(row => row.id === assessedId).manual_assessment, 'fixed');
@@ -185,8 +190,8 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       assert.equal(todayRequests, 1);
       await page.unroute(todayUrl, delayToday);
       await page.evaluate(() => localStorage.removeItem('librebugbounty.intake.preferences.v1'));
-      // AJAX review replacement must retain the configured hint and dispatcher.
-      assert.equal(await page.locator('[data-review-fixed] kbd').textContent(), 'A');
+      // The replacement carries the binding saved in the settings tab.
+      assert.equal(await page.locator('[data-review-fixed] kbd').textContent(), 'X');
       assert.equal(await page.locator('[data-review-density-toggle] kbd').textContent(), 'Space');
       await idleFocus();
       await page.keyboard.press('A');
