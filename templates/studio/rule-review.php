@@ -17,7 +17,7 @@ ob_start();
         <div><p class="studio-eyebrow">Cribrum</p><h1><?= $escape($t('Regelprüfliste')) ?></h1></div>
         <a href="/review"><?= $escape($t('Zurück zum Review')) ?> →</a>
       </header>
-      <p class="rule-review-intro"><?= $escape($t('Hier stehen abgewählte Vorschläge und Hinweise auf übersehene SQL-Fehler. Öffne den gespeicherten Beleg, um die Einordnung zu prüfen.')) ?></p>
+      <p class="rule-review-intro"><?= $escape($t('Beim Review abgewählte Vorschläge sind hier zur Prüfung vorgemerkt. Öffne den Fall und prüfe den gespeicherten Beleg zur auslösenden Regel.')) ?></p>
       <p class="rule-review-intro"><?= $escape($t('Der Regelhinweis ist noch ungeprüft. Regeln bleiben aktiv; eine erledigte Prüfung ändert weder Regeln noch Fallbewertungen.')) ?></p>
       <?php if ($error !== null): ?><p role="alert" class="rule-review-error"><?= $escape($error) ?></p><?php endif; ?>
       <?php

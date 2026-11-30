@@ -38,7 +38,7 @@ if ($isWorkbasket && ($activeFilters['reminder'] ?? '') === 'open') {
 $hasSelectionFilters = $isWorkbasket || $activeFilters !== [];
 $isFirstStart = $view->stats['active']['count'] + $view->stats['discarded']['count'] === 0;
 $isArchivedOnly = !$isFirstStart && $view->stats['active']['count'] === 0 && $filter->scope === 'active' && !$hasSelectionFilters;
-$eventLabels = ['reported' => 'Gemeldet (Ingest)', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals manuell bestätigt', 'fixed' => 'Erstmals manuell behoben'];
+$eventLabels = ['reported' => 'Gemeldet (Ingest)', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals bestätigt', 'fixed' => 'Erstmals behoben'];
 
 $pageTitle = $t('Bestand').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
 $activeWorkspace = 'inventory';

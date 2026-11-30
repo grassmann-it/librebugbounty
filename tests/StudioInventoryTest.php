@@ -203,6 +203,18 @@ final class StudioInventoryTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public function testFirstEventLabelsAgreeAcrossInventoryAndExport(): void
+    {
+        foreach (['confirmed' => 'Erstmals bestätigt', 'fixed' => 'Erstmals behoben'] as $event => $label) {
+            $inventory = $this->xpath($this->request('/findings?event='.$event)->getContent());
+            $option = '//select[@name="event"]/option[@value="'.$event.'" and @selected]';
+            self::assertSame($label, $inventory->evaluate('normalize-space('.$option.')'));
+            self::assertStringContainsString($label, $inventory->evaluate('normalize-space(//*[@data-active-filter-summary]/a[contains(@aria-label, "Ereignis")])'));
+            $export = $this->xpath($this->request('/export?event='.$event)->getContent());
+            self::assertSame($label, $export->evaluate('normalize-space('.$option.')'));
+        }
+    }
+
     public function testPaginationAndDetailLinksCarryTheCompleteSelectedListContext(): void
     {
         $expected = [];
