@@ -119,7 +119,10 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
           await page.locator(selector).scrollIntoViewIfNeeded();
           await visibleInsideDock(selector);
         }
-        if (width === 390) assert.ok((await page.locator('[data-review-dock]').boundingBox()).height <= 140);
+        if (width === 390) {
+          const dockHeight = (await page.locator('[data-review-dock]').boundingBox()).height;
+          assert.ok(dockHeight <= height / 4, `The three-row decision pad and notice strip use at most one quarter of the viewport (got ${dockHeight}px)`);
+        }
         await visibleInsideDock('[data-review-confirm]');
         assert.equal(await page.evaluate(() => document.querySelector('.review-dock-notices').getBoundingClientRect().bottom <= document.querySelector('.review-keypad').getBoundingClientRect().top), true, 'Notice actions do not overlap decision keys');
         multipleActions.push({ width, height, focus });

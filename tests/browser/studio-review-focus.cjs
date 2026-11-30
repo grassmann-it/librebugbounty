@@ -22,8 +22,9 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     ctx.on('page', p => p.on('pageerror', e => errors.push(e.message)));
     await ctx.route('**/*', route => {
       // Keep this suite on the normal save path; queued saves have their own suite.
-      if (new URL(route.request().url()).pathname === '/review/preview') return route.abort();
-      if (new URL(route.request().url()).origin === origin) return route.continue();
+      const url = new URL(route.request().url());
+      if (url.pathname === '/js/studio-review-queue.js') return route.abort();
+      if (url.origin === origin) return route.continue();
       outside.push(route.request().url()); return route.abort();
     });
     return ctx;
