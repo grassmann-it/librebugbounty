@@ -15,7 +15,7 @@ const base = process.env.STUDIO_BROWSER_BASE || 'http://127.0.0.1:8097';
 const origin = new URL(base).origin;
 const output = process.env.STUDIO_BROWSER_OUTPUT || path.resolve(__dirname, '../../var/211-release-update-browser');
 const dialogSelector = 'dialog.studio-utility-dialog[aria-labelledby="studio-utility-title"]';
-const repository = 'https://github.com/tfgrass/librebugbounty';
+const repository = 'https://github.com/grassmann-it/librebugbounty';
 
 function databaseFingerprint() {
   return execFileSync('php', ['-d', 'extension=pdo_sqlite', '-r', `

@@ -28,7 +28,8 @@ $inventoryToday = new \DateTimeImmutable('today', $inventoryTimeZone);
       $reviewUrl = '/review?'.http_build_query(['card' => $finding->id], '', '&', PHP_QUERY_RFC3986);
       $caseStatuses = $listStatuses[$finding->id];
       $pocUrl = parse_url($finding->url);
-      $canUsePoc = isset($pocUrl['host']) && in_array(strtolower($pocUrl['scheme'] ?? ''), ['http', 'https'], true);
+      $canUsePoc = isset($pocUrl['host']) && in_array(strtolower($pocUrl['scheme'] ?? ''), ['http', 'https'], true)
+          && \App\Service\ValidationService::findingBrowserUrlMatches($finding->url, $finding->domain);
       $canCheck = !$finding->discarded && !$finding->checksBlocked && $finding->pursuit !== 'closed';
       $receivedAt = ($finding->submittedAt ?? $finding->createdAt)->setTimezone($inventoryTimeZone);
       $receivedLabel = match (true) {

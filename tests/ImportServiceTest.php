@@ -17,6 +17,7 @@ final class ImportServiceTest extends UnitTestCase
 mismatch.example | reflected_xss | medium | https://other.example/search | token | token
 existing.example | reflected_xss | medium | https://other.example/search | token | token
 malformed.example | reflected_xss | medium | https://malformed.example:invalid/search | token | token
+ | reflected_xss | medium | https://hostless.example/search | token | token
 example.com | reflected_xss | medium | https://example.com/search?q=token | token | token
 TXT);
 
@@ -41,8 +42,9 @@ TXT);
 
         self::assertSame(1, $result->domainsCreated);
         self::assertSame(1, $result->findingsCreated);
-        self::assertSame(3, $result->skipped);
-        self::assertCount(3, $result->errors);
+        self::assertSame(4, $result->skipped);
+        self::assertCount(4, $result->errors);
+        self::assertContains('Line 5 has no hostname.', $result->errors);
         self::assertCount(2, $repos['domains']->findAllOrdered());
         self::assertFalse($existing->isAuthorized());
         self::assertCount(1, $repos['findings']->findByDomainAndStatus());

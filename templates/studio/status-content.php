@@ -17,7 +17,7 @@ $healthTones = ['ok' => 'ok', 'degraded' => 'warn', 'stale' => 'err', 'unknown' 
       <p data-pending-migrations="<?= $escape($health['pendingMigrations'] ?? 'unknown') ?>"><?= $escape(match ($health['pendingMigrations']) {
           null => $t('Migrationsstatus unbekannt'),
           0 => $t('Datenbankmigrationen aktuell'),
-          default => $t('Ausstehende Migrationen: {count}. Worker warten vor der nächsten Aufgabe.', ['count' => $formatNumber($health['pendingMigrations'])]),
+          default => $t('Ausstehende Migrationen: {count}. Worker warten, bis „php bin/console app:db:init“ (in DDEV: „ddev restart“) erfolgreich war, und laufen dann selbst weiter.', ['count' => $formatNumber($health['pendingMigrations'])]),
       }) ?></p>
     </div>
   </div>

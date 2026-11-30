@@ -1847,7 +1847,7 @@ return [
     'Interner Fehler (Ref {ref})' => 'Internal error (Ref {ref})',
     'Migrationsstatus unbekannt' => 'Migration status unknown',
     'Datenbankmigrationen aktuell' => 'Database migrations up to date',
-    'Ausstehende Migrationen: {count}. Worker warten vor der nächsten Aufgabe.' => 'Pending migrations: {count}. Workers pause before their next task.',
+    'Ausstehende Migrationen: {count}. Worker warten, bis „php bin/console app:db:init“ (in DDEV: „ddev restart“) erfolgreich war, und laufen dann selbst weiter.' => 'Pending migrations: {count}. Workers wait until “php bin/console app:db:init” (in DDEV: “ddev restart”) succeeds, then resume on their own.',
     'Startzeit unbekannt' => 'Start time unknown',
     'Läuft seit {date}' => 'Running since {date}',
     'Zuletzt gestartet: {date}' => 'Last started at {date}',

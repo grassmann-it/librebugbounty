@@ -12,7 +12,10 @@
       const trimmed = value.trim();
       const explicit = absoluteScheme.test(trimmed);
       const url = explicit ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
-      if (!httpScheme.test(url) || /[\x00-\x20\x7f\\]/.test(url) || Array.from(url).length > maxUrlLength) return null;
+      // Spaces only send a line to review; control characters and backslashes are rejected.
+      if (!httpScheme.test(url) || /[\x00-\x1f\x7f\\]/.test(url) || Array.from(url).length > maxUrlLength) return null;
+      // Entry, approval and retry must match the server's strict parser; pastes keep such a line for review.
+      if (/ /.test(url) && ['form', 'field-paste', 'background-paste', 'batch-release', 'retry'].includes(source)) return null;
       const authority = url.replace(absoluteScheme, '').split(/[/?#]/, 1)[0];
       const address = /^([^:@%]+)(?::([0-9]{1,5}))?$/.exec(authority);
       if (!address || Number(address[2]) === 0 || Number(address[2]) > 65535) return null;
@@ -2173,6 +2176,9 @@
       if (pasteShortcut) pasteShortcut.handled = true;
       if (!classified.submit.length) {
         insertUrls(classified, emptyMessage, keepRejectedText);
+        // Nothing waits for submission, but a missing keyup must not swallow the next paste.
+        const pending = pasteShortcut;
+        if (pending) setTimeout(() => { if (pasteShortcut === pending) pasteShortcut = undefined; }, 200);
         return;
       }
       const snapshot = draft();

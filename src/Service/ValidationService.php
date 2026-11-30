@@ -121,6 +121,21 @@ final class ValidationService
         }
     }
 
+    /** Template-safe check: may this stored URL open in a browser for the case's hostname? */
+    public static function findingBrowserUrlMatches(?string $url, string $storedHostname): bool
+    {
+        if ($url === null || $url === '' || $storedHostname === '') {
+            return false;
+        }
+        try {
+            (new self(\Symfony\Component\Validator\Validation::createValidator()))->assertFindingBrowserUrl($url, $storedHostname);
+        } catch (FindingFormException) {
+            return false;
+        }
+
+        return true;
+    }
+
     public function assertScheme(string $scheme): void
     {
         $this->assertChoice(strtolower(trim($scheme)), ['http', 'https'], 'scheme');

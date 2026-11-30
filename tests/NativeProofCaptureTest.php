@@ -171,7 +171,7 @@ final class NativeProofCaptureTest extends DatabaseTestCase
     private function finding(): Finding
     {
         $domain = (new Domain())->setHostname(bin2hex(random_bytes(4)).'.fixture.test')->setScheme('https');
-        $finding = (new Finding())->setDomain($domain)->setTitle('Native proof fixture')->setType('reflected_xss')->setUrl('https://fixture.test/proof')->setExpectedEvidence('OPENBUG');
+        $finding = (new Finding())->setDomain($domain)->setTitle('Native proof fixture')->setType('reflected_xss')->setUrl('https://'.$domain->getHostname().'/proof')->setExpectedEvidence('OPENBUG');
         $this->entityManager->persist($domain);
         $this->entityManager->persist($finding);
         $this->entityManager->flush();

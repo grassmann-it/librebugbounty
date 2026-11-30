@@ -35,6 +35,12 @@ final class ImportService
             }
 
             [$hostname, $type, $severity, $url, $payload, $expectedEvidence] = array_pad($parts, 6, null);
+            if ($hostname === null || $hostname === '') {
+                // The TXT format requires an explicit hostname; never derive or authorize one from the URL.
+                $result->skipped++;
+                $result->errors[] = sprintf('Line %d has no hostname.', $lineNumber + 1);
+                continue;
+            }
 
             try {
                 // Finding creation validates URL and hostname before the domain upsert.

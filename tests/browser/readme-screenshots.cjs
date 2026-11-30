@@ -239,7 +239,7 @@ async function main() {
     assert.equal(await changelog.getAttribute('rel'), null, 'Internal documentation uses ordinary same-tab navigation');
     assert.equal(await about.locator('a[href="https://grassmann-it.de/"]').count(), 1);
     assert.equal(await about.locator('a[href="https://www.openbugbounty.org/researchers/grassmann-it/"]').count(), 1);
-    assert.equal(await about.locator('a[href="https://github.com/tfgrass/librebugbounty"]').count(), 1);
+    assert.equal(await about.locator('a[href="https://github.com/grassmann-it/librebugbounty"]').count(), 1);
     assert.ok((await about.innerText()).includes('GPL-3.0-or-later'));
     assert.ok((await about.innerText()).includes('Proudly vibe-coded.'));
     const geometry = await page.evaluate(() => {

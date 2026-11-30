@@ -159,7 +159,7 @@ final class StudioUtilityTest extends DatabaseTestCase
         }
         self::assertSame('1', $xpath->evaluate('string(//*[@data-pending-migrations]/@data-pending-migrations)'));
         self::assertStringContainsString('Running since 26/11/2026 · 11:15:00 CET', $response->getContent());
-        self::assertStringContainsString('Pending migrations: 1. Workers pause before their next task.', $response->getContent());
+        self::assertStringContainsString('Pending migrations: 1. Workers wait until “php bin/console app:db:init” (in DDEV: “ddev restart”) succeeds, then resume on their own.', $response->getContent());
         self::assertSame($before, $this->databaseRows());
         self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM doctrine_migration_versions WHERE version = ?', [$pending]));
     }

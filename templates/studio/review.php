@@ -79,7 +79,8 @@ $canQuickDefer = $canAcknowledge && !$isDeferred;
 $pocUrl = $finding?->getPocUrl();
 $pocUrl = is_string($pocUrl) ? str_replace(' ', '%20', $pocUrl) : $pocUrl;
 $pocParts = is_string($pocUrl) ? parse_url($pocUrl) : false;
-$canOpenPoc = $checksAllowed && is_array($pocParts) && in_array(strtolower($pocParts['scheme'] ?? ''), ['http', 'https'], true) && ($pocParts['host'] ?? '') !== '' && !preg_match('/[\x00-\x1f\x7f]/', $pocUrl);
+$canOpenPoc = $checksAllowed && is_array($pocParts) && in_array(strtolower($pocParts['scheme'] ?? ''), ['http', 'https'], true) && ($pocParts['host'] ?? '') !== '' && !preg_match('/[\x00-\x1f\x7f]/', $pocUrl)
+    && \App\Service\ValidationService::findingBrowserUrlMatches($pocUrl, $finding->getDomain()->getHostname());
 $latestCaptureMetadata = $retryJob?->getCaptureMetadata() ?? [];
 // Unknown/missing clearance is not proof of an unresolved protection capture.
 $hasUnresolvedChallenge = $retryJob !== null

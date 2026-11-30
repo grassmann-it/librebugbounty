@@ -1037,5 +1037,5 @@ backup when available; a new capture is a new piece of evidence, not the
 original file.
 
 For an application bug, include the version and reproducible UI steps in a
-[GitHub issue](https://github.com/tfgrass/librebugbounty/issues), with private
+[GitHub issue](https://github.com/grassmann-it/librebugbounty/issues), with private
 case data removed.
