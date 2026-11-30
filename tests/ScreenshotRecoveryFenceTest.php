@@ -116,6 +116,7 @@ final class ScreenshotRecoveryFenceTest extends DatabaseTestCase
         $queue = new ScreenshotQueueService(
             self::getContainer()->get(ManagerRegistry::class), $client, $storage,
             self::getContainer()->get(SettingsService::class), self::getContainer()->get(ScreenshotOperationLock::class),
+            self::getContainer()->get(\App\Service\ValidationService::class),
         );
         $queue->enqueue($finding);
 

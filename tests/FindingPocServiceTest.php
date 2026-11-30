@@ -8,6 +8,7 @@ use App\Entity\Finding;
 use App\Entity\ScreenshotJob;
 use App\Exception\InteractiveCaptureInvalidatedException;
 use App\Service\FindingPocService;
+use App\Service\ValidationService;
 use Doctrine\ORM\EntityManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -148,7 +149,7 @@ final class FindingPocServiceTest extends DatabaseTestCase
     #[DataProvider('invalidUrls')]
     public function testRejectsUnsafeOrCrossHostSelectionWithoutNormalizingIt(string $url): void
     {
-        $finding = (new Finding())->setUrl(self::ORIGINAL)->setMethod('GET');
+        $finding = (new Finding())->setDomain((new Domain())->setHostname('target.example'))->setUrl(self::ORIGINAL)->setMethod('GET');
         $this->expectException(\InvalidArgumentException::class);
         $this->service()->validate($finding, $url);
     }
@@ -174,7 +175,7 @@ final class FindingPocServiceTest extends DatabaseTestCase
 
     public function testGetOnlyButPayloadEncodingsAndFragmentsRemainExact(): void
     {
-        $finding = (new Finding())->setUrl(self::ORIGINAL)->setMethod('GET');
+        $finding = (new Finding())->setDomain((new Domain())->setHostname('target.example'))->setUrl(self::ORIGINAL)->setMethod('GET');
         $url = 'HTTPS://TARGET.EXAMPLE/case?q=%0A%2f%252F&x=2&x=1#payload=alert(1)';
         $this->service()->validate($finding, $url);
         $finding->setMethod('POST');
@@ -182,9 +183,19 @@ final class FindingPocServiceTest extends DatabaseTestCase
         $this->service()->validate($finding, $url);
     }
 
+    public function testSelectionBindsToStoredDomainEvenWhenOriginalPointsElsewhere(): void
+    {
+        $finding = (new Finding())->setDomain((new Domain())->setHostname('target.example'))
+            ->setUrl('https://elsewhere.example/original')->setMethod('GET');
+        $this->service()->validate($finding, 'https://TARGET.EXAMPLE./poc?value=%2F');
+
+        $this->expectExceptionMessage(ValidationService::FINDING_BROWSER_URL_ERROR);
+        $this->service()->validate($finding, 'https://elsewhere.example/selected');
+    }
+
     private function service(): FindingPocService
     {
-        return new FindingPocService($this->entityManager->getConnection());
+        return self::getContainer()->get(FindingPocService::class);
     }
 
     private function writer(): EntityManager

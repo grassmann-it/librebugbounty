@@ -14,6 +14,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 final class ValidationService
 {
     public const MAX_URL_LENGTH = 4096;
+    public const FINDING_BROWSER_URL_ERROR = 'Bitte eine gültige HTTP(S)-PoC-URL auf der gespeicherten Falldomain hinterlegen.';
     public const HOSTNAME_PATTERN = '^(?=.{1,255}$)(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$';
 
     public function __construct(private readonly ValidatorInterface $validator)
@@ -103,6 +104,21 @@ final class ValidationService
         }
 
         return ['scheme' => strtolower($parts[1]), 'hostname' => $hostname];
+    }
+
+    public function assertFindingBrowserUrl(string $url, string $storedHostname): void
+    {
+        if (strlen($url) > 8192) {
+            throw new FindingFormException(self::FINDING_BROWSER_URL_ERROR, 'url');
+        }
+        try {
+            ['hostname' => $hostname] = $this->parseHttpUrl($url);
+        } catch (\InvalidArgumentException) {
+            throw new FindingFormException(self::FINDING_BROWSER_URL_ERROR, 'url');
+        }
+        if (strcasecmp($hostname, $storedHostname) !== 0) {
+            throw new FindingFormException(self::FINDING_BROWSER_URL_ERROR, 'url');
+        }
     }
 
     public function assertScheme(string $scheme): void

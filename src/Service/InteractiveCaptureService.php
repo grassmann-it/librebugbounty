@@ -24,7 +24,8 @@ final class InteractiveCaptureService
         private readonly ManagerRegistry $doctrine,
         private readonly SettingsService $settings,
         private readonly FindingWorkPolicy $workPolicy,
-        private readonly ?FindingPocService $poc = null,
+        private readonly FindingPocService $poc,
+        private readonly ValidationService $validation,
         private readonly ?CribrumProcessingService $cribrum = null,
         private readonly ?ReportProjectionService $reportProjection = null,
     ) {
@@ -157,7 +158,7 @@ final class InteractiveCaptureService
                 $writer->persist($job);
                 $writer->persist($evidence);
                 if ($selection['mode'] !== 'keep') {
-                    ($this->poc ?? new FindingPocService($this->entityManager()->getConnection()))->apply($boundFinding, $selection['url'], $selection['revision'], $selection['mode'], $evidence, $job, $writer);
+                    $this->poc->apply($boundFinding, $selection['url'], $selection['revision'], $selection['mode'], $evidence, $job, $writer);
                 }
                 $writer->flush();
                 $job->setFinishedAt(new \DateTimeImmutable());
@@ -259,7 +260,7 @@ final class InteractiveCaptureService
         }
         if ($selection['mode'] !== 'keep') {
             if (!is_string($selection['url'] ?? null)) { throw new \RuntimeException('PoC URL required.', 400); }
-            try { ($this->poc ?? new FindingPocService($this->entityManager()->getConnection()))->validate($finding, $selection['url']); }
+            try { $this->poc->validate($finding, $selection['url']); }
             catch (\InvalidArgumentException $error) { throw new \RuntimeException($error->getMessage(), 400, $error); }
         }
         return ['mode' => $selection['mode'], 'url' => $selection['url'] ?? null, 'revision' => $selection['revision']];
@@ -285,14 +286,15 @@ final class InteractiveCaptureService
             throw new InteractiveCaptureInvalidatedException($error->getMessage(), 409, $error);
         }
         $connection = $this->entityManager()->getConnection();
-        $state = $connection->fetchAssociative('SELECT COALESCE(poc_url, url) AS active_url, poc_revision, status, manual_assessment, '
-            .FindingWorkPolicy::checksAllowedSql($connection, 'finding').' AS checks_allowed FROM finding WHERE id = ?', [$finding->getId()]);
+        $state = $connection->fetchAssociative('SELECT COALESCE(f.poc_url, f.url) AS active_url, f.poc_revision, f.status, f.manual_assessment, d.hostname, '
+            .FindingWorkPolicy::checksAllowedSql($connection, 'f').' AS checks_allowed FROM finding f JOIN domain d ON d.id = f.domain_id WHERE f.id = ?', [$finding->getId()]);
         if ($state === false || $state['active_url'] !== $finding->getPocUrl() || (int) $state['poc_revision'] !== $finding->getPocRevision()
             || $state['manual_assessment'] === 'discarded'
             || in_array($state['status'], ['discarded', 'duplicate'], true)
             || !(bool) $state['checks_allowed']) {
             throw new InteractiveCaptureInvalidatedException('Interactive capture finding changed, was discarded, or no longer permits checks.', 409);
         }
+        $this->validation->assertFindingBrowserUrl($state['active_url'], $state['hostname']);
     }
 
     private function assertContext(Finding $finding, array $context, Connection $connection): void

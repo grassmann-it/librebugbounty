@@ -72,6 +72,10 @@ final class RetestDueCommand extends Command
 
         foreach ($findings as $finding) {
             $run = $this->retestService->retest($finding, $screenshot, $timeout, false, false, !$screenshot, $browser);
+            if ($run->getRawResult()['invalidTarget'] ?? false) {
+                $io->warning(sprintf('%s: %s', substr($finding->getId(), 0, 8), $run->getErrorMessage()));
+                continue;
+            }
             $io->writeln(sprintf('%s -> %s (%s)', substr($finding->getId(), 0, 8), $run->getResult(), $browser));
         }
 

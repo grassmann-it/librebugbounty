@@ -13,7 +13,10 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final class FindingPocService
 {
-    public function __construct(private readonly Connection $connection) {}
+    public function __construct(
+        private readonly Connection $connection,
+        private readonly ValidationService $validation,
+    ) {}
 
     /** Preserve the exact spelling: payload encodings and query order are significant. */
     public function validate(Finding $finding, string $url): void
@@ -21,23 +24,7 @@ final class FindingPocService
         if ($finding->getMethod() !== 'GET') {
             throw new \InvalidArgumentException('Only GET findings support selecting a browser PoC URL.');
         }
-        if ($url === '' || strlen($url) > 8192 || preg_match('/[\x00-\x20\x7f\\\\]/', $url)) {
-            throw new \InvalidArgumentException('The PoC must be an HTTP(S) URL without whitespace or control characters.');
-        }
-        $parts = parse_url($url);
-        $original = parse_url($finding->getUrl());
-        // parse_url accepts malformed numeric suffixes such as :80foo even
-        // though Chromium rejects them. Validate the untouched authority too.
-        $hasAuthority = preg_match('~\Ahttps?://([^/?#]+)~i', $url, $authority) === 1;
-        $validPort = $hasAuthority && preg_match('~\A(?:\[[^\]]+\]|[^:]+)(?::[0-9]*)?\z~D', $authority[1]) === 1;
-        if ($parts === false || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
-            || !$validPort
-            || !is_string($parts['host'] ?? null) || $parts['host'] === ''
-            || isset($parts['user']) || isset($parts['pass'])
-            || !is_array($original) || !is_string($original['host'] ?? null)
-            || strcasecmp($parts['host'], $original['host']) !== 0) {
-            throw new \InvalidArgumentException('The PoC must be an HTTP(S) URL on the original host without credentials.');
-        }
+        $this->validation->assertFindingBrowserUrl($url, $finding->getDomain()->getHostname());
     }
 
     /**

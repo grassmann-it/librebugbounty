@@ -24,6 +24,7 @@ final class ReviewDispositionService
         private readonly BrowserRetestClientInterface $browser,
         private readonly RetestService $retests,
         private readonly WorkerFailure $failures,
+        private readonly ValidationService $validation,
     ) {}
 
     public static function available(Connection $connection): bool
@@ -191,6 +192,11 @@ final class ReviewDispositionService
             // consumed even if process death makes its outcome unknowable.
             if (!$this->claimCurrent($claim) || !$this->contextCurrent($claim) || !(new FindingWorkPolicy($connection))->checksAllowed($finding) || $finding->isDiscarded()) {
                 return $this->cancelClaim($claim, 'Der Fall wurde vor dem Versuch geändert.');
+            }
+            try {
+                $this->validation->assertFindingBrowserUrl($finding->getPocUrl(), $finding->getDomain()->getHostname());
+            } catch (FindingFormException $error) {
+                return $this->cancelClaim($claim, $error->getMessage());
             }
             $result = $this->browser->retest(new BrowserRetestRequest(
                 url: $finding->getPocUrl(), expectedEvidence: $finding->getExpectedEvidence(),

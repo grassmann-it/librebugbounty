@@ -142,7 +142,7 @@ final class RecheckService
             if (($run->getRawResult()['stalePoc'] ?? false) || ($run->getRawResult()['staleFindingContext'] ?? false)) {
                 return 'skipped-stale-result';
             }
-            if (WorkerFailure::reference($run->getErrorMessage()) !== null) {
+            if (($run->getRawResult()['invalidTarget'] ?? false) || WorkerFailure::reference($run->getErrorMessage()) !== null) {
                 return 'error: '.$run->getErrorMessage();
             }
 

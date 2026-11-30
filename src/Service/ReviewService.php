@@ -101,6 +101,9 @@ final class ReviewService
         (new FindingWorkPolicy($this->entityManager->getConnection()))->assertChecksAllowed($finding);
 
         $context = $this->retestService->captureContext($finding);
+        if (($blocked = $this->retestService->rejectInvalidTarget($finding, $context)) !== null) {
+            return ['chromium' => $blocked];
+        }
         $chromiumRequest = new \App\Dto\BrowserRetestRequest(
             url: $finding->getPocUrl(),
             expectedEvidence: $finding->getExpectedEvidence(),

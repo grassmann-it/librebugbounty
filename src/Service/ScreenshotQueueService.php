@@ -22,6 +22,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         private readonly EvidenceStorageInterface $storage,
         private readonly SettingsService $settings,
         private readonly ScreenshotOperationLock $operationLock,
+        private readonly ValidationService $validation,
         private readonly ?CribrumProcessingService $cribrum = null,
         private readonly ?ReportProjectionService $reportProjection = null,
         private readonly ?WorkerFailure $failures = null,
@@ -74,12 +75,13 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
         $this->assertNotDiscarded($finding);
         $connection = $this->entityManager()->getConnection();
         $currentPoc = $connection->fetchAssociative(
-            'SELECT COALESCE(poc_url, url) AS url, poc_revision FROM finding WHERE id = :id',
+            'SELECT COALESCE(f.poc_url, f.url) AS url, f.poc_revision, d.hostname FROM finding f JOIN domain d ON d.id = f.domain_id WHERE f.id = :id',
             ['id' => $finding->getId()],
         );
         if ($currentPoc === false) {
             throw new \RuntimeException('Finding no longer exists; screenshot job was not queued.');
         }
+        $this->validation->assertFindingBrowserUrl($currentPoc['url'], $currentPoc['hostname']);
 
         $jobs = $this->jobs();
         $active = $jobs->findActiveForFinding($finding);
@@ -185,7 +187,8 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
             // Pin source and marker from the database before dispatch, not the potentially
             // stale ORM object or the finding state when the response comes back.
             $source = $this->entityManager()->getConnection()->fetchAssociative(
-                'SELECT COALESCE(poc_url, url) AS url, poc_revision, expected_evidence, method, request_params, payload FROM finding WHERE id = ?',
+                'SELECT COALESCE(f.poc_url, f.url) AS url, f.poc_revision, f.expected_evidence, f.method, f.request_params, f.payload, d.hostname '
+                .'FROM finding f JOIN domain d ON d.id = f.domain_id WHERE f.id = ?',
                 [$capturedFinding->getId()],
             );
             if ($source === false || !$this->matchesPoc($job, $source)) {
@@ -199,6 +202,7 @@ final class ScreenshotQueueService implements ScreenshotEnqueuerInterface
             ];
             $capturedPayload = $source['payload'];
             $capturedEvidence = $proofContext['expectedMarker'];
+            $this->validation->assertFindingBrowserUrl($job->getUrl(), $source['hostname']);
             $result = $this->client->capture(new BrowserScreenshotRequest(
                 url: $job->getUrl(),
                 timeoutMs: $this->settings->getReviewScanTimeoutMs(),

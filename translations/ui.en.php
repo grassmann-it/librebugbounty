@@ -1588,6 +1588,7 @@ return [
     'Klicke im Bild, um die Seite zu bedienen. Mit JavaScript wird nur das Bild alle drei Sekunden aktualisiert; dein eingegebener Text bleibt erhalten. Löse den Schutz manuell in diesem Wiederholungsversuch.' => 'Click the image to operate the page. With JavaScript, only the image refreshes every three seconds; your typed text is preserved. Clear the protection manually in this retry.',
     'Die interaktive Browser-Session ist nicht mehr verfügbar. Bitte im Review neu starten.' => 'The interactive browser session is no longer available. Restart it from Review.',
     'Die auslösende Schutzseiten-Aufnahme ist nicht mehr verfügbar. Bitte im Review neu starten.' => 'The protection-page capture that triggered this retry is no longer available. Restart it from Review.',
+    'Bitte eine gültige HTTP(S)-PoC-URL auf der gespeicherten Falldomain hinterlegen.' => 'Set a valid HTTP(S) PoC URL on the finding’s saved domain.',
 
     // Embedded and dedicated noVNC review.
     'Browser-Aktivierung erneut versuchen' => 'Retry browser activation',

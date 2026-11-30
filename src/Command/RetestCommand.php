@@ -65,6 +65,11 @@ final class RetestCommand extends Command
             headless: !$screenshot,
             browser: $browser,
         );
+        if ($run->getRawResult()['invalidTarget'] ?? false) {
+            $io->warning($run->getErrorMessage());
+
+            return Command::FAILURE;
+        }
 
         $io->success(sprintf(
             'Retest %s finished as %s (%s)',

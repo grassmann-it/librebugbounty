@@ -82,6 +82,11 @@ final class RetestAllCommand extends Command
         foreach ($findings as $finding) {
             try {
                 $run = $this->retestService->retest($finding, $screenshot, $timeout, false, false, !$screenshot, $browser);
+                if ($run->getRawResult()['invalidTarget'] ?? false) {
+                    $failures++;
+                    $io->warning(sprintf('%s: %s', substr($finding->getId(), 0, 8), $run->getErrorMessage()));
+                    continue;
+                }
                 $processed++;
                 $io->writeln(sprintf('%s -> %s (%s)', substr($finding->getId(), 0, 8), $run->getResult(), $browser));
             } catch (\Throwable $error) {

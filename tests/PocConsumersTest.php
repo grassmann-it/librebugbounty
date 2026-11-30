@@ -9,16 +9,26 @@ use App\Entity\Domain;
 use App\Entity\Evidence;
 use App\Entity\Finding;
 use App\Entity\FindingPocRevision;
+use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
+use App\Service\BrowserInteractiveClientInterface;
+use App\Service\BrowserRetestClientInterface;
+use App\Service\BrowserRetestTransportInterface;
 use App\Service\BrowserScreenshotClientInterface;
 use App\Service\EvidenceStorageInterface;
 use App\Service\ExportService;
+use App\Service\FindingFormException;
+use App\Service\InteractiveCaptureService;
+use App\Service\RecheckService;
+use App\Service\ReviewService;
 use App\Service\ScreenshotQueueService;
 use App\Service\ScreenshotOperationLock;
 use App\Service\SettingsService;
 use App\Service\StudioExportService;
 use App\Service\StudioExportProfileService;
+use App\Service\ValidationService;
 use App\Value\ScreenshotJobStatus;
+use App\Value\FindingReadLabels;
 use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\ORM\Events;
 use Doctrine\Persistence\Event\LifecycleEventArgs;
@@ -88,6 +98,70 @@ final class PocConsumersTest extends DatabaseTestCase
         self::assertSame(0, $this->entityManager->getRepository(Evidence::class)->count([]));
     }
 
+    public function testInvalidLegacyScreenshotJobFailsAndReleasesQueueSlot(): void
+    {
+        $finding = $this->finding();
+        $invalidUrl = 'https://other.example/poc';
+        $this->changePoc($finding, $invalidUrl, 0);
+        $legacyJob = (new ScreenshotJob())->setFinding($finding)->setUrl($invalidUrl)
+            ->setStatus(ScreenshotJobStatus::QUEUED)->setActiveKey($finding->getId());
+        $this->entityManager->persist($legacyJob);
+        $this->entityManager->flush();
+
+        $client = $this->createMock(BrowserScreenshotClientInterface::class);
+        $client->expects(self::never())->method('capture');
+        self::getContainer()->set(BrowserScreenshotClientInterface::class, $client);
+        $queue = self::getContainer()->get(ScreenshotQueueService::class);
+
+        $failed = $queue->processNext();
+        self::assertSame($legacyJob->getId(), $failed?->getId());
+        self::assertSame(ScreenshotJobStatus::FAILED, $failed->getStatus());
+        self::assertNull($failed->getActiveKey());
+        self::assertSame(ValidationService::FINDING_BROWSER_URL_ERROR, FindingReadLabels::screenshotFailure(static fn ($message) => $message, $failed));
+        self::assertNull($queue->processNext());
+
+        $this->expectExceptionMessage(ValidationService::FINDING_BROWSER_URL_ERROR);
+        $queue->enqueue($failed->getFinding());
+    }
+
+    public function testInvalidLegacyUrlStopsOrdinaryRecheckAndMultiBrowserReview(): void
+    {
+        $finding = $this->finding();
+        $finding->setNextDueAt(new \DateTimeImmutable('-1 day'));
+        $this->entityManager->flush();
+        $this->changePoc($finding, 'https://other.example/poc', 1);
+
+        $client = $this->createMockForIntersectionOfInterfaces([BrowserRetestClientInterface::class, BrowserRetestTransportInterface::class]);
+        $client->expects(self::never())->method('retest');
+        $client->expects(self::never())->method('request');
+        self::getContainer()->set(BrowserRetestClientInterface::class, $client);
+
+        $recheck = self::getContainer()->get(RecheckService::class);
+        self::assertSame('error: '.ValidationService::FINDING_BROWSER_URL_ERROR, $recheck->processNext());
+        self::assertNull($recheck->processNext());
+        self::assertNull($finding->getNextDueAt());
+        self::assertNull($finding->getLastRetestedAt());
+        self::assertSame(1, $this->entityManager->getRepository(RetestRun::class)->count([]));
+        $runs = self::getContainer()->get(ReviewService::class)->reviewFinding($finding);
+        self::assertTrue($runs['chromium']->getRawResult()['invalidTarget']);
+        self::assertSame(ValidationService::FINDING_BROWSER_URL_ERROR, $runs['chromium']->getErrorMessage());
+    }
+
+    public function testInvalidLegacyInteractiveStartIsRejectedBeforeOpeningWorkerSession(): void
+    {
+        $finding = $this->finding();
+        $this->changePoc($finding, 'https://other.example/poc', 1);
+        $this->entityManager->refresh($finding);
+        $client = $this->createMock(BrowserInteractiveClientInterface::class);
+        $client->expects(self::never())->method('waitUntilReady');
+        $client->expects(self::never())->method('startInteractive');
+        self::getContainer()->set(BrowserInteractiveClientInterface::class, $client);
+
+        $this->expectException(FindingFormException::class);
+        $this->expectExceptionMessage(ValidationService::FINDING_BROWSER_URL_ERROR);
+        self::getContainer()->get(InteractiveCaptureService::class)->start($finding);
+    }
+
     public function testPocChangedDuringCaptureCannotCreateCurrentEvidence(): void
     {
         $finding = $this->finding();
@@ -127,6 +201,7 @@ final class PocConsumersTest extends DatabaseTestCase
             $storage,
             self::getContainer()->get(SettingsService::class),
             self::getContainer()->get(ScreenshotOperationLock::class),
+            self::getContainer()->get(ValidationService::class),
         );
         $queue->enqueue($finding);
 

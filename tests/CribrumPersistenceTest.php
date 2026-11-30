@@ -271,6 +271,7 @@ final class CribrumPersistenceTest extends DatabaseTestCase
             $this->storage,
             self::getContainer()->get(\App\Service\SettingsService::class),
             self::getContainer()->get(\App\Service\ScreenshotOperationLock::class),
+            self::getContainer()->get(ValidationService::class),
             $processor,
         );
         $job = $queue->processNext();

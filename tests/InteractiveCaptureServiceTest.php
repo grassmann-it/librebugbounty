@@ -846,7 +846,8 @@ final class InteractiveCaptureServiceTest extends DatabaseTestCase
     {
         return new InteractiveCaptureService($client, $storage ?? $this->storage(), self::getContainer()->get(ManagerRegistry::class),
             self::getContainer()->get(SettingsService::class), self::getContainer()->get(FindingWorkPolicy::class),
-            null, self::getContainer()->get(\App\Service\CribrumProcessingService::class));
+            self::getContainer()->get(\App\Service\FindingPocService::class), self::getContainer()->get(\App\Service\ValidationService::class),
+            self::getContainer()->get(\App\Service\CribrumProcessingService::class));
     }
 
     private function storage(): EvidenceStorageInterface

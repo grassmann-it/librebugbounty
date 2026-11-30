@@ -55,13 +55,8 @@ final class RetestService
 
         $this->validation->assertRetestMode(RetestMode::BROWSER);
 
-        $run = new RetestRun();
-        $run->setFinding($finding);
-        $run->setMode(RetestMode::BROWSER);
-        $run->setResult(RetestResult::PENDING);
-        $run->setStartedAt(new \DateTimeImmutable());
-
         if ($dryRun) {
+            $run = $this->newRun($finding);
             $run->setFinishedAt(new \DateTimeImmutable());
             $run->setResult(RetestResult::INCONCLUSIVE);
             return $run;
@@ -70,6 +65,10 @@ final class RetestService
         $capturedPayload = $finding->getPayload();
         $capturedEvidence = $finding->getExpectedEvidence();
         $context = $this->captureContext($finding);
+        if (($blocked = $this->rejectInvalidTarget($finding, $context)) !== null) {
+            return $blocked;
+        }
+        $run = $this->newRun($finding);
         try {
             $result = $this->browserRetestClient->retest(new BrowserRetestRequest(
                 url: $context['active_poc_url'],
@@ -103,11 +102,7 @@ final class RetestService
         ?array $expectedFindingContext = null,
         bool $recovery = false,
     ): RetestRun {
-        $run = new RetestRun();
-        $run->setFinding($finding);
-        $run->setMode(RetestMode::BROWSER);
-        $run->setResult(RetestResult::PENDING);
-        $run->setStartedAt(new \DateTimeImmutable());
+        $run = $this->newRun($finding);
 
         $this->applyResult($run, $finding, $result, $screenshot, $noStatusUpdate,
             $expectedPocUrl ?? $finding->getPocUrl(), $expectedPocRevision ?? $finding->getPocRevision(),
@@ -126,6 +121,29 @@ final class RetestService
         return $run;
     }
 
+    private function newRun(Finding $finding): RetestRun
+    {
+        return (new RetestRun())
+            ->setFinding($finding)
+            ->setMode(RetestMode::BROWSER)
+            ->setResult(RetestResult::PENDING)
+            ->setStartedAt(new \DateTimeImmutable());
+    }
+
+    /** Stop an invalid legacy target with a durable diagnostic, without treating it as a browser observation. */
+    public function rejectInvalidTarget(Finding $finding, array $context): ?RetestRun
+    {
+        try {
+            $this->validation->assertFindingBrowserUrl($context['active_poc_url'], $context['domain_hostname']);
+        } catch (FindingFormException $error) {
+            $run = $this->newRun($finding);
+            $this->applyResult($run, $finding, new RetestResultData(RetestResult::ERROR, errorMessage: $error->getMessage()),
+                false, true, $context['active_poc_url'], $context['poc_revision'], $context, invalidTarget: true);
+            return $run;
+        }
+
+        return null;
+    }
 
     private function processCribrum(Finding $finding, RetestResultData $result, RetestRun $run, string $expectedPocUrl, int $expectedPocRevision, ?string $payload = null, ?string $expectedEvidence = null): void
     {
@@ -169,6 +187,7 @@ final class RetestService
             'expected_evidence' => $finding->getExpectedEvidence(),
             'expected_marker_revision' => $finding->getExpectedMarkerRevision(),
             'active_poc_url' => $finding->getPocUrl(),
+            'domain_hostname' => $finding->getDomain()->getHostname(),
             'poc_revision' => $finding->getPocRevision(),
             // The revision detects defer → resume even when the case returns
             // to the same visible state while this browser request is running.
@@ -188,6 +207,7 @@ final class RetestService
         int $expectedPocRevision,
         ?array $expectedFindingContext = null,
         bool $recovery = false,
+        bool $invalidTarget = false,
     ): void {
         $markerRevision = $expectedFindingContext['expected_marker_revision'] ?? $finding->getExpectedMarkerRevision();
         $connection = $this->entityManager->getConnection();
@@ -203,7 +223,7 @@ final class RetestService
                 $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
             }
             $this->applyLockedResult($run, $finding, $result, $screenshot, $noStatusUpdate,
-                $expectedPocUrl, $expectedPocRevision, $markerRevision, $expectedFindingContext, $recovery);
+                $expectedPocUrl, $expectedPocRevision, $markerRevision, $expectedFindingContext, $recovery, $invalidTarget);
             if ($ownsTransaction) {
                 $connection->commit();
             }
@@ -226,6 +246,7 @@ final class RetestService
         int $markerRevision,
         ?array $expectedFindingContext,
         bool $recovery,
+        bool $invalidTarget,
     ): void {
         // Browser work may finish after another request has assessed this case.
         // Reload its current assessment before applying the received observation.
@@ -239,7 +260,7 @@ final class RetestService
         $run->setObservedEvidence($result->observedEvidence ?? $result->dialogText);
         $normalizer = new FindingProblemCauseNormalizer();
         $fallback = 'Die technische Prüfung konnte nicht abgeschlossen werden.';
-        $run->setErrorMessage($result->errorMessage === null || WorkerFailure::reference($result->errorMessage) !== null ? $result->errorMessage
+        $run->setErrorMessage($invalidTarget || $result->errorMessage === null || WorkerFailure::reference($result->errorMessage) !== null ? $result->errorMessage
             : $normalizer->safeMessage($result->errorMessage, $fallback, $result->httpStatus));
         $stalePoc = $finding->getPocUrl() !== $expectedPocUrl || $finding->getPocRevision() !== $expectedPocRevision;
         $staleContext = $finding->getExpectedMarkerRevision() !== $markerRevision
@@ -252,6 +273,9 @@ final class RetestService
         // Server-owned transition/review markers are never taken from the worker.
         $raw = BrowserDiagnostics::details($result->raw) + array_intersect_key($result->raw, ['dialogEvents' => true, 'hookedDialogEvents' => true]);
         unset($raw['inconclusiveTransition'], $raw['reviewResult']);
+        if ($invalidTarget) {
+            $raw['invalidTarget'] = true;
+        }
         $run->setRawResult(array_merge($raw, [
             // Only a context pinned before dispatch is trusted; a worker cannot supply it.
             'proofContext' => is_array($expectedFindingContext['proofContext'] ?? null) ? $expectedFindingContext['proofContext'] : null,
@@ -266,9 +290,12 @@ final class RetestService
         $finishedAt = new \DateTimeImmutable();
         $run->setFinishedAt($finishedAt);
 
-        if ($stalePoc || $staleContext || $deferred || $blocked) {
-            // Keep an auditable historical result without presenting its proof
-            // or scheduling information as a check of the current PoC.
+        $stale = $stalePoc || $staleContext || $deferred || $blocked;
+        if ($invalidTarget && !$stale) {
+            $finding->setNextDueAt(null);
+        }
+        if ($stale || $invalidTarget) {
+            // Keep the diagnostic without updating the last browser verification.
             $this->entityManager->persist($run);
             $this->entityManager->flush();
             return;

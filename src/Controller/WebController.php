@@ -134,6 +134,9 @@ final class WebController
                 noStatusUpdate: false,
                 headless: true,
             );
+            if ($run->getRawResult()['invalidTarget'] ?? false) {
+                return $this->findingError($request, $id, Response::HTTP_CONFLICT, $run->getErrorMessage());
+            }
 
             return $this->redirectMessage($this->i18n->trans(
                 'Technische Prüfung für {id} abgeschlossen: {result}.',

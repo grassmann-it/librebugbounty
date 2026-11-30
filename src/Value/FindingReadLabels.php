@@ -3,6 +3,7 @@
 namespace App\Value;
 
 use App\Entity\ScreenshotJob;
+use App\Service\ValidationService;
 use App\Service\WorkerFailure;
 
 /** Shared wording for the independent dimensions of the finding read model. */
@@ -71,7 +72,8 @@ final class FindingReadLabels
             'The review disposition changed during capture; request a new screenshot after resuming the finding.' => 'Der Prüfstatus hat sich während der Aufnahme geändert. Fordere nach der Wiederaufnahme einen neuen Screenshot an.',
             'Previous screenshot worker stopped before completing this job; queued again.' => 'Die Aufnahme wurde unterbrochen und erneut eingereiht.',
             'Screenshot metadata could not be saved; an unreferenced file may remain. Run app:artifacts:audit.' => 'Die Aufnahmedaten konnten nicht gespeichert werden. Prüfe die Artefakte mit app:artifacts:audit.',
-            'Weitere Prüfungen sind für diesen Fall gesperrt oder die Nachverfolgung ist beendet.' => $message,
+            'Weitere Prüfungen sind für diesen Fall gesperrt oder die Nachverfolgung ist beendet.',
+            ValidationService::FINDING_BROWSER_URL_ERROR => $message,
             default => 'Die Aufnahme konnte nicht abgeschlossen werden.',
         };
     }
@@ -85,7 +87,8 @@ final class FindingReadLabels
             'Das verspätete Ergebnis wurde wegen einer zwischenzeitlichen Änderung nicht übernommen.',
             'Neuer Dialogbeleg liegt zur Sichtung bereit.',
             'Kein belastbarer Dialogbeleg; der Fall bleibt zurückgestellt.',
-            'Der Versuch konnte nicht gespeichert werden.' => $message,
+            'Der Versuch konnte nicht gespeichert werden.',
+            ValidationService::FINDING_BROWSER_URL_ERROR => $message,
             default => 'Die technische Prüfung konnte nicht abgeschlossen werden.',
         };
     }
@@ -101,6 +104,8 @@ final class FindingReadLabels
 
     public static function retestFailure(callable $t, string $message): string
     {
+        if ($message === ValidationService::FINDING_BROWSER_URL_ERROR) return $t($message);
+
         return WorkerFailure::reference($message) === null
             ? $t('Die technische Prüfung konnte nicht abgeschlossen werden.') : WorkerFailure::translate($t, $message);
     }

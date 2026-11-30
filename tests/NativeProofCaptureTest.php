@@ -148,7 +148,8 @@ final class NativeProofCaptureTest extends DatabaseTestCase
         }
         return new ScreenshotQueueService(self::getContainer()->get(ManagerRegistry::class), $client,
             self::getContainer()->get(EvidenceStorageInterface::class), self::getContainer()->get(SettingsService::class),
-            new ScreenshotOperationLock(), cribrum:$withCribrum ? self::getContainer()->get(\App\Service\CribrumProcessingService::class) : null, reportProjection: self::getContainer()->get(ReportProjectionService::class));
+            new ScreenshotOperationLock(), self::getContainer()->get(ValidationService::class),
+            cribrum:$withCribrum ? self::getContainer()->get(\App\Service\CribrumProcessingService::class) : null, reportProjection: self::getContainer()->get(ReportProjectionService::class));
     }
 
     private function retestResult(array $extra = []): RetestResultData

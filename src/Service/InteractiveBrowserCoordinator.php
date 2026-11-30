@@ -189,17 +189,17 @@ final class InteractiveBrowserCoordinator
 
     public function assertAllowed(string $findingId, string $url, ?int $pocRevision = null): void
     {
-        try {
-            ['hostname' => $hostname] = $this->validation->parseHttpUrl($url);
-        } catch (\InvalidArgumentException $error) {
-            throw new \RuntimeException('Unsupported interactive URL.', 409, $error);
-        }
         $row = $this->connection->fetchAssociative('SELECT COALESCE(poc_url, url) AS active_url, poc_revision, method, status, manual_assessment, d.hostname, '
             .FindingWorkPolicy::checksAllowedSql($this->connection, 'f').' AS checks_allowed FROM finding f JOIN domain d ON d.id = f.domain_id WHERE f.id = ?', [$findingId]);
-        if (!$row || strtolower($row['hostname']) !== $hostname || $row['active_url'] !== $url || ($pocRevision !== null && (int) $row['poc_revision'] !== $pocRevision)
+        if (!$row || $row['active_url'] !== $url || ($pocRevision !== null && (int) $row['poc_revision'] !== $pocRevision)
             || strtoupper($row['method']) !== 'GET' || in_array($row['status'], ['discarded', 'duplicate'], true)
             || $row['manual_assessment'] === 'discarded' || !(bool) $row['checks_allowed']) {
             throw new \RuntimeException('Interactive checks are not allowed or the finding changed.', 409);
+        }
+        try {
+            $this->validation->assertFindingBrowserUrl($url, $row['hostname']);
+        } catch (FindingFormException $error) {
+            throw new \RuntimeException($error->getMessage(), 409, $error);
         }
     }
 

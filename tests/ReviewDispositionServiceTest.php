@@ -9,6 +9,8 @@ use App\Repository\FindingRepository;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\ReviewDispositionService;
 use App\Service\ReviewQueueService;
+use App\Service\ValidationService;
+use App\Value\FindingReadLabels;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -109,6 +111,21 @@ final class ReviewDispositionServiceTest extends DatabaseTestCase
         $this->entityManager->refresh($finding);
         self::assertSame('new', $finding->getStatus());
         self::assertSame('manual_checking', $finding->getReviewState());
+    }
+
+    public function testInvalidLegacyRecoveryIsCancelledWithCorrectionHintAndNeverDispatched(): void
+    {
+        $finding = $this->due();
+        $this->entityManager->getConnection()->executeStatement('UPDATE finding SET poc_url = ?, poc_revision = 1 WHERE id = ?', ['https://other.example/poc', $finding->getId()]);
+
+        self::assertSame('recovery-cancelled', $this->service->processNext());
+        $disposition = $this->service->get($finding->getId());
+        self::assertSame('deferred', $disposition['state']);
+        self::assertSame('cancelled', $disposition['retry_state']);
+        self::assertNull($disposition['retry_token']);
+        self::assertSame(ValidationService::FINDING_BROWSER_URL_ERROR, FindingReadLabels::retryMessage($disposition['retry_message']));
+        self::assertNull($this->service->processNext());
+        self::assertSame(0, $this->browser->requests);
     }
 
     public function testMatchingDialogAndImageReopenReviewWithoutAutomaticAssessment(): void

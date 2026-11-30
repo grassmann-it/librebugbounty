@@ -9,6 +9,7 @@ use App\Exception\InteractiveCaptureInvalidatedException;
 use App\Repository\FindingRepository;
 use App\Service\BrowserInteractiveClientInterface;
 use App\Service\FindingDetailService;
+use App\Service\FindingFormException;
 use App\Service\FindingNavigation;
 use App\Service\InteractiveCaptureService;
 use App\Service\ReviewQueueService;
@@ -19,6 +20,7 @@ use App\Service\StudioErrorPage;
 use App\Service\StudioRequestOrigin;
 use App\Service\StudioView;
 use App\Service\UiTranslator;
+use App\Service\ValidationService;
 use App\Value\FindingReadLabels;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -53,6 +55,7 @@ final class ReviewController
         private readonly \App\Repository\FindingReadRepository $findingReads,
         private readonly \App\Service\FindingStatusProjection $findingStatus,
         private readonly FindingNavigation $navigation,
+        private readonly ValidationService $validation,
         private readonly ?\App\Service\ReportProjectionService $reportProjections = null,
         private readonly ?\App\Service\CribrumClaimService $cribrumClaims = null,
     ) {
@@ -848,6 +851,9 @@ final class ReviewController
                         throw new HttpException(409, 'Der Fall oder die auslösende Aufnahme hat sich geändert. Bitte im Review neu starten.');
                     }
                 }
+            } catch (FindingFormException $error) {
+                $this->invalidateInteractiveSession($request, $id);
+                throw new HttpException(409, $error->getMessage(), $error);
             } catch (HttpExceptionInterface $error) {
                 $this->invalidateInteractiveSession($request, $id);
                 throw $error;
@@ -872,11 +878,7 @@ final class ReviewController
     {
         $finding = $detail->finding;
         $url = $finding->getPocUrl();
-        $parts = parse_url($url);
-        if (!is_array($parts) || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
-            || ($parts['host'] ?? '') === '' || preg_match('/[\x00-\x1f\x7f]/', $url)) {
-            throw new HttpException(409, 'Für diese URL ist keine interaktive Aufnahme möglich.');
-        }
+        $this->validation->assertFindingBrowserUrl($url, $finding->getDomain()->getHostname());
         // Jobs are projected newest first. Choose the latest completed,
         // available screenshot for this exact URL before considering the
         // selected image; an older challenge cannot override a newer result.
