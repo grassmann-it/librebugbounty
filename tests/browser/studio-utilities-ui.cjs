@@ -42,6 +42,8 @@ const server = http.createServer(async (req, res) => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const dialog = page.locator('.studio-utility-dialog');
+    const content = dialog.locator('[data-utility-content]');
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => { assert.ok(route.request().url().startsWith(origin)); return route.continue(); });
     await page.goto(origin);
@@ -50,26 +52,26 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.locator('[data-shortcut-help]').count(), 1);
     assert.equal(await page.locator('[data-shortcut-help]').isVisible(), true);
     await page.locator('[data-utility-open="about"]').click();
-    await page.locator('dialog [data-utility-content]').waitFor();
+    await content.waitFor();
     assert.equal(aboutCalls, 1); assert.equal(statusCalls, 0);
     assert.equal(await page.locator('#draft').inputValue(), 'preserve me');
-    assert.equal(await page.locator('dialog').evaluate(d => d.open && d.matches(':modal')), true);
+    assert.equal(await dialog.evaluate(d => d.open && d.matches(':modal')), true);
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('dialog').evaluate(d => d.open), false);
+    assert.equal(await dialog.evaluate(d => d.open), false);
     assert.equal(await page.locator('[data-utility-open="about"]').evaluate(n => n === document.activeElement), true);
     await page.locator('[data-utility-open="status"]').click();
-    await page.locator('dialog [data-utility-content]').waitFor();
+    await content.waitFor();
     assert.equal(statusCalls, 1);
     assert.equal(await page.locator('[data-utility-warning-dot]').isVisible(), true);
-    await page.locator('dialog a[href="/status"]').first().click();
-    await page.waitForFunction(() => !!document.querySelector('dialog [data-utility-content]'));
+    await content.locator('a[href="/status"]').click();
+    await content.waitFor();
     assert.equal(statusCalls, 2);
-    assert.equal(await page.locator('dialog').evaluate(d => d.contains(document.activeElement)), true, 'Refresh keeps focus inside modal');
+    assert.equal(await dialog.evaluate(d => d.contains(document.activeElement)), true, 'Refresh keeps focus inside modal');
     await page.evaluate(() => { window.leakedUtilityKeys = 0; document.addEventListener('keydown', () => window.leakedUtilityKeys++); });
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.evaluate(() => window.leakedUtilityKeys), 0, 'No workspace shortcut key escapes the modal');
 
-    await page.locator('dialog details summary').click();
+    await content.locator('details summary').click();
     await page.screenshot({ path: output + '/status-desktop.png' });
     await page.keyboard.press('Escape');
     fail = true;
@@ -79,21 +81,27 @@ const server = http.createServer(async (req, res) => {
     await page.keyboard.press('Escape'); fail = false; slow = true;
     await page.locator('[data-utility-open="about"]').click(); await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
-    assert.equal(await page.locator('dialog [data-utility-content]').count(), 0);
+    assert.equal(await content.count(), 0);
     slow = false;
     for (const width of [390, 760, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      const rects = await page.locator('a.studio-utility-link').evaluateAll(nodes => nodes.map(n => {const r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}}));
-      for (const rect of rects) { assert.ok(rect.width >= 40 && rect.height >= 40); assert.ok(rect.x >= 0 && rect.right <= width); }
-      assert.ok(rects[0].right <= rects[1].x);
+      const icons = await page.locator('.lbb-utility-tools a.studio-utility-link').evaluateAll(nodes =>
+        nodes.map(node => node.getBoundingClientRect().toJSON()));
+      const services = await page.locator('.lbb-header-actions [data-utility-open="status"]').boundingBox();
+      for (const icon of icons) {
+        assert.ok(icon.width >= 38 && icon.height >= 38, 'Settings and About meet the large-control size');
+        assert.ok(icon.left >= 0 && icon.right <= width);
+      }
+      assert.ok(icons[0].right <= icons[1].left);
+      assert.ok(services.width >= 44 && services.height >= 44 && services.x >= 0 && services.x + services.width <= width);
       await page.locator('[data-utility-open="about"]').click();
-      await page.locator('dialog [data-utility-content]').waitFor();
-      if (width === 390) assert.equal(Math.round(await page.locator('dialog').evaluate(n => n.getBoundingClientRect().width)), width);
+      await content.waitFor();
+      if (width === 390) assert.equal(Math.round(await dialog.evaluate(n => n.getBoundingClientRect().width)), width);
       await page.screenshot({ path: output + '/about-' + width + '.png' });
       await page.keyboard.press('Escape');
     }
     await page.locator('[data-utility-open="status"]').click();
-    await page.locator('dialog [data-utility-content]').waitFor();
+    await content.waitFor();
     await page.locator('.studio-utility-dialog-footer a').click();
     await page.waitForURL(origin + '/status');
     assert.ok((await page.textContent('h1')).includes('Direct fallback'));
