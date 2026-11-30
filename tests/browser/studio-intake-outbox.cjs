@@ -656,7 +656,16 @@ async function checkRetryDeadline(browser) {
     await context.addCookies([{ name: 'lbb_locale', value: 'en', url: base.origin }]);
     await context.route('**/*', (route) => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
     const url = 'https://example.test/expired/retry';
+    const finding = { id: randomUUID(), url };
+    const status = { ...finding, screenshot: { state: 'queued' } };
     const requests = [];
+    await context.route('**/api/findings/status?*', (route) => {
+      const ids = new URL(route.request().url()).searchParams.getAll('ids[]');
+      return route.fulfill({ json: {
+        findings: ids.includes(finding.id) ? [status] : [],
+        missingIds: ids.filter((id) => id !== finding.id),
+      } });
+    });
     await context.route('**/api/findings', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       const [{ _token, ...entry }] = postEntries(route.request());
@@ -666,7 +675,7 @@ async function checkRetryDeadline(browser) {
         const delay = requests.length === 1 ? '86400' : '777600';
         return route.fulfill({ status: 503, headers: { 'Retry-After': delay }, json: {} });
       }
-      return route.fulfill({ json: { outcome: 'duplicate', finding: { id: randomUUID(), url } } });
+      return route.fulfill({ json: { outcome: 'duplicate', finding, status } });
     });
     const page = await context.newPage();
     await page.clock.install();
@@ -699,7 +708,9 @@ async function checkRetryDeadline(browser) {
     await review.waitFor();
     await page.clock.fastForward(10 * day);
     assert.equal(requests.length, 3, 'A transient failure after the deadline must wait for another explicit send');
+    const poll = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/findings/status');
     await retry.click();
+    assert.equal((await poll).status(), 200);
     const duplicate = page.locator(rows + '[data-save-state="confirmed"]').filter({ hasText: url });
     await duplicate.locator('.intake-save-column').getByText('Already exists', { exact: true }).waitFor();
     assert.equal(requests.length, 4);
