@@ -752,6 +752,13 @@ async function checkExpiredCsrf(browser) {
     assert.match(await page.locator('#intake-notice').textContent(), /reload the page/i);
     await page.clock.fastForward(60 * 60 * 1000);
     assert.equal(requests.length, 1, 'Rejected CSRF must not schedule another attempt on this page');
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await page.clock.runFor(1000);
+    assert.equal(requests.length, 1, 'A cached document still contains the rejected token');
+    assert.match(await page.locator('#intake-notice').textContent(), /reload the page/i);
 
     const saved = page.waitForResponse((response) => response.url().endsWith('/api/findings/batch') && response.status() === 200);
     await page.reload();

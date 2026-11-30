@@ -203,6 +203,7 @@
     let draining = false;
     let recoverOutboxOnDrain = true;
     let pageActive = true;
+    let formRejected = false;
     let editingId;
     let configurationEdit;
     let configurationRead;
@@ -1374,6 +1375,7 @@
 
     function canRecoverSave(entry) {
       if (!['failed', 'unconfirmed'].includes(entry.saveState) || validationStatuses.includes(entry.failureStatus)) return false;
+      if (formRejected && authStatuses.includes(entry.failureStatus)) return false;
       const temporary = entry.saveState === 'unconfirmed'
         || authStatuses.includes(entry.failureStatus) || [408, 429].includes(entry.failureStatus) || entry.failureStatus >= 500
         || legacyRetryErrors.some((key) => entry.errorKey === key || entry.error === key || entry.error === t(key));
@@ -1650,6 +1652,7 @@
         submissionController = undefined;
       }
       if (!pageActive || requestLifecycle !== lifecycle) return;
+      if (authFailed) formRejected = true;
 
       const now = Date.now();
       const jitter = Math.floor(Math.random() * maxJitter);
@@ -2280,7 +2283,7 @@
       endSessionTarget = null;
       closePaceMenu();
       openChannel();
-      notice.textContent = '';
+      notice.textContent = formRejected ? t(authError) : '';
       toasts.replaceChildren();
       updatePayloadLabel();
       render();
