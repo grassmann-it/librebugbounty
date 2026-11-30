@@ -10,7 +10,8 @@ release with AI support.
 
 - Studio has a refreshed layout, System, Light and Dark themes, a command
   palette, and a dock for Intake, Review, Follow-ups, Cases, Statistics and Export.
-  Intake shows how many cases you added in this session or today.
+  Intake shows cases added in your browser session or all cases added since
+  the start of today (Berlin time), including imports.
   Review shows how many cases have readable screenshots.
 - Paste one URL or a list into Intake. A checklist flags duplicates and invalid
   entries. Pending submissions survive a reload. Recent activity and session

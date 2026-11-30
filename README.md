@@ -1,4 +1,4 @@
-# LibreBugBounty 2.2.0 “Cribrum”
+# LibreBugBounty 2.2.1 “Cribrum”
 
 **A self-hosted bug bounty workspace for reflected XSS research — an
 open-source, local-first OpenBugBounty alternative.**
@@ -240,6 +240,13 @@ also available offline under **About LibreBugBounty → Documentation**.
 7. Reload open browser pages so that the PHP application, worker protocol and
    browser controls use the same release. Check that your existing cases, notes,
    assessments, and images are available.
+
+The 2.2.1 upgrade stores PHP sessions under `var/sessions/<env>` and keeps them
+for 30 days. Ensure PHP can write to this directory. If your installation
+previously used a different session store, expect a one-time restart of the
+browser's Intake session and Review trail. Saved cases, notes and evidence
+remain in the workspace. Finish pending Intake and Review actions before
+upgrading.
 
 The 2.2.0 upgrade adds the claim ledger, immutable claim revisions and private
 HTTP/DOM observations (`Version20261019000000`). Existing reflected-XSS cases
