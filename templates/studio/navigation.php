@@ -18,10 +18,10 @@ $productLink = static function (string $group, string $class = '') use ($workspa
         <?= $icon($glyph) ?>
         <span class="lbb-product-label"><?= $escape($label) ?>
         <?php if ($group === 'review'): ?>
-          <span class="lbb-footer-count" data-footer-count="review" data-studio-review-ready-count="<?= $escape($reviewReadyCount) ?>" aria-hidden="true"<?= $reviewReadyCount === null ? ' hidden' : '' ?>><?= $escape($reviewReadyCount > 99 ? '99+' : $reviewReadyCount) ?></span>
-          <span class="lbb-visually-hidden" data-footer-count-label="review"<?= $reviewReadyCount === null ? ' hidden' : '' ?>><?= $reviewReadyCount === null ? '' : $escape($t('nav.review_ready', ['count' => $reviewReadyCount])) ?></span>
+          <span class="lbb-footer-count" data-footer-count="review" data-studio-review-ready-count="<?= $escape($reviewReadyCount) ?>" aria-hidden="true"<?= $reviewReadyCount > 0 ? '' : ' hidden' ?>><?= $reviewReadyCount > 999 ? '999+' : $escape($reviewReadyCount) ?></span>
+          <span class="lbb-visually-hidden" data-footer-count-label="review"<?= $reviewReadyCount > 0 ? '' : ' hidden' ?>><?= $reviewReadyCount > 0 ? $escape($t('nav.review_ready', ['count' => $reviewReadyCount])) : '' ?></span>
         <?php elseif ($group === 'intake'): ?>
-          <span class="lbb-footer-count" data-footer-count="intake" aria-hidden="true" title="<?= $escape($intakeCountLabel) ?>"<?= $intakeCount === 0 ? ' hidden' : '' ?>><?= $intakeCount > 99 ? '99+' : $intakeCount ?></span>
+          <span class="lbb-footer-count" data-footer-count="intake" aria-hidden="true" title="<?= $escape($intakeCountLabel) ?>"<?= $intakeCount === 0 ? ' hidden' : '' ?>><?= $intakeCount > 999 ? '999+' : $intakeCount ?></span>
           <span class="lbb-visually-hidden" data-footer-count-label="intake" data-session-label="<?= $escape($t('nav.intake_session_count')) ?>" data-today-label="<?= $escape($t('nav.intake_today_count')) ?>"<?= $intakeCount === 0 ? ' hidden' : '' ?>><?= $escape($intakeCountLabel) ?></span>
         <?php endif; ?>
         </span>

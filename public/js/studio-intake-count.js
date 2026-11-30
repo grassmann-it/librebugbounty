@@ -9,7 +9,7 @@
     const visible = count > 0;
     const template = period === 'today' ? label.dataset.todayLabel : label.dataset.sessionLabel;
     const description = visible ? template.replace('{count}', format.format(count)) : '';
-    const text = visible ? (count > 99 ? '99+' : format.format(count)) : '';
+    const text = visible ? (count > 999 ? '999+' : format.format(count)) : '';
     if (badge.textContent !== text) badge.textContent = text;
     if (label.textContent !== description) label.textContent = description;
     badge.title = description;

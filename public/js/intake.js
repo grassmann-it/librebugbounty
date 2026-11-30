@@ -888,14 +888,14 @@
 
     function updateReviewBadge(count) {
       if (!Number.isInteger(count)) return;
-      const label = t('nav.review_ready', { count: formatNumber(count) });
+      const label = count > 0 ? t('nav.review_ready', { count: formatNumber(count) }) : '';
       for (const link of reviewLinks) {
         const badge = link.querySelector('[data-footer-count="review"]');
         const accessibleCount = link.querySelector('[data-footer-count-label="review"]');
-        const visible = count > 99 ? '99+' : formatNumber(count);
+        const visible = count > 999 ? '999+' : formatNumber(count);
         if (badge.textContent !== visible) badge.textContent = visible;
         if (accessibleCount.textContent !== label) accessibleCount.textContent = label;
-        badge.hidden = accessibleCount.hidden = false;
+        badge.hidden = accessibleCount.hidden = count === 0;
         badge.dataset.studioReviewReadyCount = String(count);
       }
     }

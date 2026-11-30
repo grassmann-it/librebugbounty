@@ -401,11 +401,11 @@ html:has([data-product-shell]) {
 
 [data-studio] :is(.studio-workspace-nav a, .lbb-product-bar > a) {
   justify-content: center;
-  flex-direction: column;
-  gap: var(--s-1);
+  gap: var(--s-2);
   min-block-size: calc(var(--h-footer) - 2 * var(--s-2));
   inline-size: clamp(120px, 11vw, 160px);
 }
+[data-studio] :is(.studio-workspace-nav a, .lbb-product-bar > a) > svg { flex: none; }
 .lbb-product-label { display: inline-flex; align-items: center; gap: var(--s-2); }
 [data-studio] .lbb-product-bar > .lbb-product-mobile { display: none; }
 
@@ -442,22 +442,25 @@ html:has([data-product-shell]) {
 }
 [data-studio] .lbb-workspace-tabs a[aria-current] { color: var(--c-text); border-color: var(--c-accent); }
 [data-studio] :is(.lbb-product-bar a[aria-current], .lbb-workspace-picker > summary[data-current-workspace]) {
-  border-color: var(--c-accent);
-  background: var(--c-accent-soft);
-  color: var(--c-accent);
+  border-color: transparent;
+  background: transparent;
+  color: var(--c-text);
 }
-[data-studio] :is(.lbb-product-bar a[aria-current], .lbb-workspace-picker > summary[data-current-workspace]):hover {
-  background: var(--c-hover);
+[data-studio] :is(.lbb-product-bar a[aria-current], .lbb-workspace-picker > summary[data-current-workspace])::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 2px;
+  background: var(--c-accent);
 }
+[data-studio] :is(.lbb-product-bar a[aria-current], .lbb-workspace-picker > summary[data-current-workspace]) > svg { color: var(--c-accent); }
 
 .lbb-footer-count {
-  border: var(--stroke) solid var(--line-field);
-  border-radius: var(--r-badge);
-  padding-inline: var(--s-1);
-  background: var(--c-raised);
+  min-inline-size: 3ch;
   color: var(--c-text);
   font: var(--font-rubric);
   font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 
 .lbb-service-warning {
@@ -528,8 +531,8 @@ html:has([data-product-shell]) {
   [data-studio] .lbb-product-bar > a {
     inline-size: auto;
     min-block-size: var(--s-8);
-    flex-direction: row;
-    gap: var(--s-2);
+    flex-direction: column;
+    gap: var(--s-1);
     padding-inline: var(--s-3);
   }
   .lbb-workspace-picker > summary > :is(span, strong) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -537,7 +540,6 @@ html:has([data-product-shell]) {
 }
 
 @media (max-width: 360px) {
-  [data-studio] .lbb-product-bar > a { flex-direction: column; gap: var(--s-1); }
   [data-studio] .lbb-workspace-picker > summary { gap: var(--s-2); padding-inline: var(--s-3); }
 }
 

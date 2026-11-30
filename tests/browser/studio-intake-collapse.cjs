@@ -200,15 +200,16 @@ async function main() {
     await page.screenshot({ path: path.join(screenshotDir, 'pace-expanded.png') });
     await page.locator(toggleSelector).click();
 
-    readyCount = 126;
+    readyCount = 999;
     count = 199;
     await page.clock.fastForward(31000);
-    await badges.first().filter({ hasText: /^99\+$/ }).waitFor();
-    assert.deepEqual(await badges.allTextContents(), ['99+', '99+']);
-    assert.deepEqual(await labels.allTextContents(), ['Bildbereite Fälle: 126', 'Bildbereite Fälle: 126']);
+    await badges.first().filter({ hasText: /^999$/ }).waitFor();
+    assert.deepEqual(await badges.allTextContents(), ['999', '999']);
+    assert.deepEqual(await labels.allTextContents(), ['Bildbereite Fälle: 999', 'Bildbereite Fälle: 999']);
     assert.equal(await badges.first().getAttribute('aria-hidden'), 'true');
     assert.match(await links.first().getAttribute('title'), /^Prüfen(?: · .+)?$/);
     count = 200;
+    readyCount = 1000;
     await refresh();
     const milestoneNotice = page.locator('[data-intake-milestone-notice]');
     assert.equal(await milestoneNotice.getAttribute('role'), 'status');
@@ -235,7 +236,7 @@ async function main() {
     assert.equal(await notice.getAttribute('role'), 'status');
     assert.equal(await page.locator('[data-intake-activity]').getAttribute('data-stale'), '');
     assert.equal(await progress.getAttribute('aria-valuetext'), '200 von 300');
-    assert.deepEqual(await badges.allTextContents(), ['99+', '99+']);
+    assert.deepEqual(await badges.allTextContents(), ['999+', '999+']);
     assert.equal(await page.locator('#studio-url').isEditable(), true);
     offline = false;
     readyCount = 8;

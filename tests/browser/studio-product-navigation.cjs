@@ -153,14 +153,14 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       assert.deepEqual(targets, mobile ? ['/inbox', '/findings', '/statistics', '/export'] : ['/review', '/inbox', '/findings', '/statistics']);
       const count = await reviewLink.locator('[data-footer-count="review"]').getAttribute('data-studio-review-ready-count');
       assert.ok(Number(count) > 0);
-      if (!mobile) {
-        const aboveLabel = await productNav.locator('a').evaluateAll(links => links.every(link => {
+      const layoutLinks = mobile ? bar.locator(':scope > a:visible') : productNav.locator('a');
+      assert.equal(await layoutLinks.evaluateAll((links, compact) => links.every(link => {
           const icon = link.querySelector('svg').getBoundingClientRect();
           const label = link.querySelector('.lbb-product-label').getBoundingClientRect();
-          return icon.bottom <= label.top;
-        }));
-        assert.equal(aboveLabel, true);
-      }
+          return compact ? icon.bottom <= label.top : icon.right <= label.left;
+      }), mobile), true);
+      assert.equal(await intakeLink.evaluate(link => getComputedStyle(link, '::before').height), '2px');
+      assert.equal(await intakeLink.evaluate(link => getComputedStyle(link).backgroundColor), 'rgba(0, 0, 0, 0)');
 
       await chooseWorkspace('/inbox');
       const inboxLabel = locale === 'de' ? 'Wiedervorlagen' : 'Follow-ups';
