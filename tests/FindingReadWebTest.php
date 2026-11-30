@@ -13,6 +13,48 @@ use Symfony\Component\HttpFoundation\Response;
 
 final class FindingReadWebTest extends DatabaseTestCase
 {
+    public function testArtifactsRequireRegisteredEvidenceAndOnlyVerifiedImagesAreInline(): void
+    {
+        $finding = self::getContainer()->get(FindingService::class)->createFinding('https://artifacts.example.test/fixture');
+        $storage = self::getContainer()->get(EvidenceStorageInterface::class);
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=', true);
+        $file = $storage->storeContents($finding, $png, 'image.png');
+        $fakeImage = $storage->storeContents($finding, '<html>untrusted evidence</html>', 'html.png');
+        $unregistered = $storage->storeContents($finding, $png, 'abandoned.png');
+        $observation = $storage->storeContents($finding, gzencode('{"internal":true}'), 'observation.json.gz');
+        $url = static fn (string $path): string => '/artifacts/'.substr($path, strlen('storage/artifacts/'));
+        foreach ([
+            $file->relativePath,
+            substr($fakeImage->relativePath, strlen('storage/artifacts/')),
+            $observation->relativePath,
+        ] as $path) {
+            $this->entityManager->persist((new Evidence())->setFinding($finding)->setKind('screenshot')->setFilePath($path));
+        }
+        $this->entityManager->flush();
+
+        $image = $this->get($url($file->relativePath));
+        self::assertSame($png, $image->getContent());
+        self::assertSame('image/png', $image->headers->get('Content-Type'));
+        self::assertStringStartsWith('inline; filename="', $image->headers->get('Content-Disposition'));
+
+        $attachment = $this->get($url($fakeImage->relativePath));
+        self::assertSame('application/octet-stream', $attachment->headers->get('Content-Type'));
+        self::assertStringStartsWith('attachment; filename="', $attachment->headers->get('Content-Disposition'));
+
+        $orphan = $this->get($url($unregistered->relativePath), false);
+        $private = $this->get($url($observation->relativePath), false);
+        $storage->deleteFile($file->relativePath);
+        $missing = $this->get($url($file->relativePath), false);
+        foreach ([$orphan, $private, $missing] as $response) {
+            self::assertSame(404, $response->getStatusCode());
+            self::assertSame('Not found', $response->getContent());
+        }
+        foreach ([$image, $attachment, $orphan, $private, $missing] as $response) {
+            self::assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+            self::assertSame("default-src 'none'; sandbox", $response->headers->get('Content-Security-Policy'));
+        }
+    }
+
     public function testOverviewKeepsAssessmentObservationContactAndLegacyValuesIndependentAndReadOnly(): void
     {
         $cases = $this->mixedCases();

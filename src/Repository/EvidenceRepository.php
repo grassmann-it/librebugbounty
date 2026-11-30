@@ -15,4 +15,13 @@ class EvidenceRepository extends ServiceEntityRepository
     {
         parent::__construct($registry, Evidence::class);
     }
+
+    public function hasArtifactPath(string $relativePath): bool
+    {
+        // Historical records may include the storage prefix or Windows separators.
+        return $this->getEntityManager()->getConnection()->fetchOne(
+            "SELECT 1 FROM evidence WHERE REPLACE(file_path, CHAR(92), '/') IN (?, ?) LIMIT 1",
+            [$relativePath, 'storage/artifacts/'.$relativePath],
+        ) !== false;
+    }
 }

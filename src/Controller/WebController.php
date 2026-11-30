@@ -379,33 +379,38 @@ final class WebController
     public function showArtifact(string $path): Response
     {
         $normalizedPath = ltrim(str_replace('\\', '/', $path), '/');
+        $headers = [
+            'Cache-Control' => 'private, max-age=0, no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ];
         if (preg_match('#(^|/)\.\.(?:/|$)#', $normalizedPath)
             || str_starts_with($normalizedPath, 'storage/artifacts/')
+            || preg_match('~(?:^|/|-)observation\.json\.gz$~iD', $normalizedPath)
+            || !$this->evidenceRepository->hasArtifactPath($normalizedPath)
         ) {
-            return new Response('Not found', Response::HTTP_NOT_FOUND);
+            return new Response('Not found', Response::HTTP_NOT_FOUND, $headers);
         }
 
         try {
             $contents = $this->storage->read($normalizedPath);
         } catch (\InvalidArgumentException|\RuntimeException) {
-            return new Response('Evidence file is missing or unavailable.', Response::HTTP_NOT_FOUND);
+            return new Response('Not found', Response::HTTP_NOT_FOUND, $headers);
         }
 
-        $mimeType = 'application/octet-stream';
-        if (preg_match('/\.(png|jpe?g|gif|webp)$/i', $normalizedPath)) {
-            $mimeType = match (strtolower(pathinfo($normalizedPath, PATHINFO_EXTENSION))) {
-                'png' => 'image/png',
-                'jpg', 'jpeg' => 'image/jpeg',
-                'gif' => 'image/gif',
-                'webp' => 'image/webp',
-                default => 'application/octet-stream',
-            };
-        }
+        $image = @getimagesizefromstring($contents);
+        $mimeType = match ($image[2] ?? null) {
+            IMAGETYPE_PNG => 'image/png',
+            IMAGETYPE_JPEG => 'image/jpeg',
+            IMAGETYPE_GIF => 'image/gif',
+            IMAGETYPE_WEBP => 'image/webp',
+            default => null,
+        };
+        $filename = preg_replace('/[^A-Za-z0-9._-]/', '_', basename($normalizedPath)) ?: 'evidence.bin';
 
-        return new Response($contents, Response::HTTP_OK, [
-            'Content-Type' => $mimeType,
-            'Content-Disposition' => 'inline; filename="'.basename($normalizedPath).'"',
-            'Cache-Control' => 'private, max-age=0, no-cache',
+        return new Response($contents, Response::HTTP_OK, $headers + [
+            'Content-Type' => $mimeType ?? 'application/octet-stream',
+            'Content-Disposition' => ($mimeType === null ? 'attachment' : 'inline').'; filename="'.$filename.'"',
         ]);
     }
 
