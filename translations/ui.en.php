@@ -17,6 +17,8 @@ return [
     'inbox.page' => 'Page {page} of {pages}',
     'Befunde übernehmen' => 'Choose findings',
     'Beobachtung' => 'Observation',
+    'Only XSS' => 'Only XSS',
+    'Only Information Disclosure' => 'Only Information Disclosure',
     'Die Regelprüfung ist nach der Datenbankaktualisierung verfügbar.' => 'Rule review is available after the database upgrade.',
     'Ungültige Regelprüfungsdaten.' => 'Invalid rule review data.',
     'Ungültige Regelprüfungs-Auswahl.' => 'Invalid rule review selection.',
