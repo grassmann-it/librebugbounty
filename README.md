@@ -69,7 +69,7 @@ You need [Docker](https://docs.docker.com/engine/install/),
 and Git.
 
 ```bash
-git clone https://github.com/grassmann-it/librebugbounty.git
+git clone --branch v2.2.1 https://github.com/grassmann-it/librebugbounty.git
 cd librebugbounty
 ddev start
 ddev launch
@@ -138,8 +138,8 @@ See [USAGE.md](USAGE.md#manual-review) and
 [playwright-worker/README.md](playwright-worker/README.md) for takeover, expiry,
 save/cancel, shortcuts and recovery behavior.
 
-For GET cases, interactive work can save a different HTTP(S) URL on the original
-hostname as the active PoC for future checks, retaining the original import URL
+For GET cases, interactive work can save a different HTTP(S) URL on the case's
+saved domain as the active PoC for future checks, retaining the original import URL
 and immutable image source. Ambiguous observed URLs require a choice.
 Temporarily uncheckable cases can be deferred with a reason and optional date.
 One due retest returns a matching native-dialog image to Review; another failure

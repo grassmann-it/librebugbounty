@@ -3,7 +3,7 @@
 The release history of LibreBugBounty. Historical dates below follow the
 repository's tagged commits.
 
-## 2.2.1 — Cribrum (2026-11-30)
+## 2.2.1 — Cribrum (unreleased)
 
 A UI and UX retouch that prepares Studio for the larger LibreBugBounty 2.3.0
 release with AI support.
@@ -22,7 +22,7 @@ release with AI support.
 - Findings shows evidence and status in each row. Select across pages to defer,
   reclassify locally or export the selected cases.
 
-[Release notes](https://github.com/tfgrass/librebugbounty/blob/v2.2.1/.github/releases/v2.2.1.md)
+[Release notes](https://github.com/grassmann-it/librebugbounty/blob/v2.2.1/.github/releases/v2.2.1.md)
 
 ## 2.2.0 — Cribrum (2026-11-23)
 
@@ -45,7 +45,7 @@ and keep multiple findings on the same case.
 - Backups gained retention previews and storage auditing. PHP 8.4 joined PHP 8.3
   support, and Symfony dependencies received security updates.
 
-[Release notes](https://github.com/tfgrass/librebugbounty/blob/v2.2.0/.github/releases/v2.2.0.md)
+[Release notes](https://github.com/grassmann-it/librebugbounty/blob/v2.2.0/.github/releases/v2.2.0.md)
 
 ## 2.1.1 — Moneta (Conatus) (2026-10-19)
 
@@ -141,7 +141,7 @@ or retained native-dialog images as evidence for a manual decision.
 - Symfony HttpFoundation and YAML were updated to 7.4.21 for CVE-2026-108082
   and CVE-2026-109413.
 
-[Release notes](https://github.com/tfgrass/librebugbounty/blob/v2.1.0/.github/releases/v2.1.0.md)
+[Release notes](https://github.com/grassmann-it/librebugbounty/blob/v2.1.0/.github/releases/v2.1.0.md)
 
 ## 2.0.3 — Moneta (2026-10-12)
 

@@ -45,17 +45,18 @@ target, update the draft target explicitly before publication.
 Run these steps from the approved release commit after its branch has been
 reviewed and pushed, and confirm that GitHub CI passed for that exact commit.
 Install GitHub CLI and authenticate it with access to this repository. Creating
-the tag and GitHub release publishes that commit. Use the reviewed notes file
-rather than automatically generated commit messages.
+the tag and GitHub release publishes that commit. Substitute the full SHA from
+the release approval for `APPROVED_RELEASE_SHA` and use the reviewed notes file.
 
 ```bash
-git tag -a v2.2.1 -m 'Cribrum - v2.2.1'
+release_sha=APPROVED_RELEASE_SHA
+git tag -a v2.2.1 "$release_sha" -m 'Cribrum - v2.2.1'
 git push origin v2.2.1
 gh release edit v2.2.1 \
   --draft=false \
   --verify-tag \
   --latest \
-  --target "$(git rev-parse HEAD)" \
+  --target "$release_sha" \
   --title 'Cribrum - v2.2.1' \
   --notes-file .github/releases/v2.2.1.md
 ```

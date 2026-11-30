@@ -59,7 +59,7 @@ final class ReleaseUpdateServiceTest extends TestCase
 
         [$method, $url, $options] = $request;
         self::assertSame('GET', $method);
-        self::assertSame('https://api.github.com/repos/tfgrass/librebugbounty/releases/latest', $url);
+        self::assertSame('https://api.github.com/repos/grassmann-it/librebugbounty/releases/latest', $url);
         self::assertSame(5.0, $options['timeout']);
         self::assertSame(5.0, $options['max_duration']);
         self::assertSame(0, $options['max_redirects']);

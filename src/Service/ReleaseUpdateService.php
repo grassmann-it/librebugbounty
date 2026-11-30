@@ -9,7 +9,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 /** A bounded release lookup; rendering only ever reads the local snapshot. */
 final class ReleaseUpdateService
 {
-    private const ENDPOINT = 'https://api.github.com/repos/tfgrass/librebugbounty/releases/latest';
     private const CHECK_INTERVAL = 86400;
     private const ERROR_INTERVAL = 3600;
     private const FORCE_COOLDOWN = 60;
@@ -101,7 +100,7 @@ final class ReleaseUpdateService
     {
         $response = null;
         try {
-            $response = $this->client->request('GET', self::ENDPOINT, [
+            $response = $this->client->request('GET', AppInfo::LATEST_RELEASE_API_URL, [
                 'timeout' => 5.0,
                 'max_duration' => 5.0,
                 'max_redirects' => 0,
