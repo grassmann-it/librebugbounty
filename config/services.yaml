@@ -41,6 +41,16 @@ services:
     tags:
       - { name: doctrine.middleware, connection: default, priority: -100 }
 
+  app.doctrine.migrations_sqlite_middleware:
+    class: App\Doctrine\SqliteMiddleware
+    autoconfigure: false
+    arguments:
+      $busyTimeoutMs: '%app.sqlite_busy_timeout_ms%'
+      $walEnabled: false
+      $nativeTransactions: true
+    tags:
+      - { name: doctrine.middleware, connection: migrations, priority: -100 }
+
   Doctrine\Migrations\Provider\OrmSchemaProvider:
     arguments:
       - '@doctrine.orm.default_entity_manager'

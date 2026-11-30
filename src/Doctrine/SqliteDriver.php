@@ -22,6 +22,7 @@ final class SqliteDriver extends AbstractDriverMiddleware
         private readonly int $busyTimeoutMs,
         private readonly bool $walEnabled,
         private readonly LoggerInterface $logger,
+        private readonly bool $nativeTransactions,
     ) {
         parent::__construct($driver);
     }
@@ -30,6 +31,11 @@ final class SqliteDriver extends AbstractDriverMiddleware
     {
         $connection = parent::connect($params);
         $this->setPragma($connection, 'busy_timeout', (string) $this->busyTimeoutMs);
+        if ($this->nativeTransactions) {
+            // Doctrine Migrations needs PDO to track its transaction, and
+            // migration status reads must not try to change the journal mode.
+            return $connection;
+        }
         $path = $params['path'] ?? '';
         if ($this->walEnabled && !($params['memory'] ?? false) && $path !== '' && $path !== ':memory:') {
             $this->enableWal($connection);

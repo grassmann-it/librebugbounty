@@ -44,7 +44,9 @@ final class WorkerRuntime
             return true;
         }
 
-        if ($this->identity !== null && time() >= $this->nextHeartbeat) {
+        // Even an idle daemon's heartbeat writes to SQLite. The migration
+        // ledger is readable while an atomic upgrade is still in progress.
+        if ($this->identity !== null && time() >= $this->nextHeartbeat && $this->schemaReady($output)) {
             $now = new \DateTimeImmutable();
             $this->nextHeartbeat = $now->getTimestamp() + 15;
             try {

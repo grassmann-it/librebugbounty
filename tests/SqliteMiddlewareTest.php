@@ -10,6 +10,7 @@ use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Doctrine\Migrations\DependencyFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -28,6 +29,22 @@ final class SqliteMiddlewareTest extends KernelTestCase
         self::assertSame('wal', $connection->fetchOne('PRAGMA journal_mode'));
         self::assertSame(1, (int) $connection->fetchOne('PRAGMA synchronous'));
         self::assertSame(2, (int) $connection->fetchOne('PRAGMA temp_store'));
+    }
+
+    public function testMigrationsUseConfiguredTimeoutAndNativeTransactionState(): void
+    {
+        self::bootKernel();
+        $migrations = self::getContainer()->get('doctrine.migrations.dependency_factory');
+        self::assertInstanceOf(DependencyFactory::class, $migrations);
+        self::assertTrue($migrations->getConfiguration()->isAllOrNothing());
+        $db = $migrations->getConnection();
+        self::assertSame(10000, (int) $db->fetchOne('PRAGMA busy_timeout'));
+        $db->beginTransaction();
+        try {
+            self::assertTrue($db->getNativeConnection()->inTransaction());
+        } finally {
+            $db->rollBack();
+        }
     }
 
     #[DataProvider('sqliteDrivers')]

@@ -27,7 +27,7 @@ class DatabaseInitCommand extends Command
         $io->writeln('Running Doctrine migrations...');
 
         $command = sprintf(
-            '%s %s doctrine:migrations:migrate -n --allow-no-migration --all-or-nothing',
+            '%s %s doctrine:migrations:migrate -n --allow-no-migration',
             escapeshellarg(PHP_BINARY),
             escapeshellarg(dirname(__DIR__, 2).'/bin/console'),
         );

@@ -13,8 +13,12 @@ final class SqliteMiddleware implements Middleware
 {
     private readonly int $busyTimeoutMs;
 
-    public function __construct(int $busyTimeoutMs, private readonly bool $walEnabled, private readonly LoggerInterface $logger)
-    {
+    public function __construct(
+        int $busyTimeoutMs,
+        private readonly bool $walEnabled,
+        private readonly LoggerInterface $logger,
+        private readonly bool $nativeTransactions = false,
+    ) {
         $this->busyTimeoutMs = max(1000, min($busyTimeoutMs, 60000));
     }
 
@@ -25,6 +29,6 @@ final class SqliteMiddleware implements Middleware
             return $driver;
         }
 
-        return new SqliteDriver($driver, $this->busyTimeoutMs, $this->walEnabled, $this->logger);
+        return new SqliteDriver($driver, $this->busyTimeoutMs, $this->walEnabled, $this->logger, $this->nativeTransactions);
     }
 }

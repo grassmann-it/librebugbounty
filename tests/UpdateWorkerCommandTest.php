@@ -5,8 +5,11 @@ namespace App\Tests;
 use App\AppInfo;
 use App\Command\UpdateWorkerCommand;
 use App\Service\ReleaseUpdateService;
+use App\Service\WorkerHeartbeatService;
 use App\Service\WorkerRuntime;
+use Doctrine\DBAL\DriverManager;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -64,6 +67,37 @@ final class UpdateWorkerCommandTest extends DatabaseTestCase
         self::assertSame(Command::INVALID, $tester->execute(['--once' => true, '--sleep' => 'NaN']));
         self::assertSame(0, $client->getRequestsCount());
         self::assertDirectoryDoesNotExist($this->directory);
+    }
+
+    public function testEveryContinuousWorkerWaitsForCommittedMigrationsBeforeItsFirstHeartbeat(): void
+    {
+        $db = $this->entityManager->getConnection();
+        $migrationReader = self::getContainer()->get('doctrine.migrations.dependency_factory')->getConnection();
+        $migrations = DriverManager::getConnection($migrationReader->getParams());
+        $version = $db->fetchOne('SELECT version FROM doctrine_migration_versions ORDER BY version DESC LIMIT 1');
+        $runtime = self::getContainer()->get(WorkerRuntime::class);
+        $heartbeats = self::getContainer()->get(WorkerHeartbeatService::class);
+        foreach ([WorkerHeartbeatService::SCREENSHOT, WorkerHeartbeatService::RECHECK, WorkerHeartbeatService::UPDATE] as $kind) {
+            $db->delete('doctrine_migration_versions', ['version' => $version]);
+            $runtime->start($kind, 'upgrade-fixture', true);
+            $output = new BufferedOutput();
+
+            $migrations->beginTransaction();
+            try {
+                $migrations->insert('doctrine_migration_versions', ['version' => $version]);
+                self::assertFalse($runtime->shouldRestart($output));
+                self::assertFalse($runtime->schemaReady($output));
+                self::assertNull($heartbeats->lastSeen($kind, 'upgrade-fixture'));
+                self::assertStringContainsString('Waiting for 1 pending database migration', $output->fetch());
+                $migrations->commit();
+            } finally {
+                if ($migrations->isTransactionActive()) $migrations->rollBack();
+            }
+
+            self::assertFalse($runtime->shouldRestart($output));
+            self::assertTrue($runtime->schemaReady($output));
+            self::assertNotNull($heartbeats->lastSeen($kind, 'upgrade-fixture'));
+        }
     }
 
     private function tester(MockHttpClient $client): CommandTester
