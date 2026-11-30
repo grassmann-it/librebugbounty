@@ -111,6 +111,31 @@ final class StudioColorContrastTest extends TestCase
         }
     }
 
+    public function testReviewViewportFollowUpAndCaseEvidenceUseReadableThemeSurfaces(): void
+    {
+        $interactive = (string) file_get_contents(self::CSS.'/studio-review-interactive.css');
+        $statistics = (string) file_get_contents(self::CSS.'/studio-statistics.css');
+        $detail = (string) file_get_contents(self::CSS.'/studio-detail.css');
+        self::assertMatchesRegularExpression('/\.novnc-viewport\s*\{[^}]*background: var\(--c-stage\);/', $interactive);
+        self::assertMatchesRegularExpression('/\.novnc-notice, [^{]+\{[^}]*background: var\(--c-warn-surface\); color: var\(--c-text\);/', $interactive);
+        self::assertMatchesRegularExpression('/\[data-follow-up-statistics\]\s*\{[^}]*color: var\(--c-text\);[^}]*background: var\(--c-panel\);/', $statistics);
+        self::assertMatchesRegularExpression('/\.studio-shot\s*\{[^}]*background: var\(--c-panel\);/', $detail);
+        self::assertMatchesRegularExpression('/\.studio-challenge-notice\s*\{[^}]*color: var\(--c-warn\)/', $detail);
+
+        foreach (['light', 'dark'] as $theme) {
+            $colors = $this->themeColors($theme);
+            foreach ([
+                '--c-stage' => ['--c-text', '--c-muted', '--c-accent', '--c-warn'],
+                '--c-panel' => ['--c-text', '--c-muted', '--c-warn'],
+                '--c-warn-surface' => ['--c-text', '--c-warn'],
+            ] as $background => $foregrounds) {
+                foreach ($foregrounds as $foreground) {
+                    $this->assertContrast($colors, $foreground, $background, 4.5);
+                }
+            }
+        }
+    }
+
     public function testMachineConfirmationBadgesUseInformationTokens(): void
     {
         foreach ([
