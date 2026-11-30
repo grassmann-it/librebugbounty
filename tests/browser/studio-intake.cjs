@@ -322,25 +322,20 @@ async function main() {
 
     const validToken = await page.locator('#intake-form [name="_token"]').inputValue();
     const csrfUrl = 'http://127.0.0.1/invalid-token';
-    const rejectRestoredToken = (route) => {
-      const params = new URLSearchParams(route.request().postData());
-      return params.get('url') === csrfUrl && params.get('_token') === validToken ? reject(route) : route.fallback();
-    };
-    await page.route('**/api/findings', rejectRestoredToken);
     await page.locator('#intake-form [name="_token"]').evaluate((node) => { node.value = 'invalid-token'; });
     const csrfResponse = page.waitForResponse((response) => response.status() === 403 && response.url().endsWith('/api/findings'));
     await url.fill(csrfUrl);
     await url.press('Enter');
     await csrfResponse;
-    await rows.first().and(page.locator('[data-save-state="waiting"]')).waitFor();
+    await rows.first().and(page.locator('[data-save-state="failed"]')).waitFor();
+    assert.match(await page.locator('#intake-notice').innerText(), /Bitte lade die Seite neu/);
     await rows.first().locator('summary').press('Enter');
     assert.match(await rows.first().innerText(), /abgelaufen|ungültig/);
     await rows.first().locator('summary').press('Escape');
     assert.equal(await rows.first().locator('summary').evaluate(node => node === document.activeElement && !node.parentElement.open), true);
     await page.locator('#intake-form [name="_token"]').evaluate((node, value) => { node.value = value; }, validToken);
     await idle();
-    await page.unroute('**/api/findings', rejectRestoredToken);
-    mark('HTTP 403 CSRF error remains visible while the save is queued');
+    mark('HTTP 403 CSRF error requests a reload and leaves the save failed');
 
     let abortedPosts = 0;
     await page.route('**/api/findings', async (route) => {
