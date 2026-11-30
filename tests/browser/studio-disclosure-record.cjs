@@ -57,11 +57,17 @@ async function main() {
       assert.ok((await workRow.locator('[data-dimension=disclosure-activity]').innerText()).includes(locale === 'de' ? 'Notiz' : 'Note'));
       assert.equal(await workRow.locator('[data-dimension=disclosure-activity] time').getAttribute('datetime'), today);
       assert.ok((await page.locator('.studio-list-order').textContent()).includes(locale === 'de' ? 'Früheste Termine zuerst' : 'Earliest due dates first'));
-      for (const control of ['[data-scope=discarded]', '[data-reminder-filter=overdue]', '[data-export-selection]']) {
+      for (const control of ['[data-scope=discarded]', '[data-reminder-filter=overdue]']) {
         assert.equal(new URL(await page.locator(control).getAttribute('href'), origin).searchParams.get('view'), 'workbasket');
       }
-      const workReturn = new URL(await workRow.locator('.studio-finding-open').getAttribute('href'), origin).searchParams.get('return_to');
-      await workRow.locator('.studio-finding-open').click();
+      const exports = page.locator('.lbb-product-bar [data-export-selection]');
+      assert.equal(await exports.count(), 2, 'Desktop and mobile navigation both offer export');
+      for (const href of await exports.evaluateAll(links => links.map(link => link.href))) {
+        assert.equal(new URL(href).searchParams.get('view'), 'workbasket');
+      }
+      const caseLink = workRow.locator('.studio-finding-domain');
+      const workReturn = new URL(await caseLink.getAttribute('href'), origin).searchParams.get('return_to');
+      await caseLink.click();
       assert.equal(new URL(page.url()).searchParams.get('return_to'), workReturn);
       await page.locator('.studio-detail-back').click();
       assert.equal(new URL(page.url()).searchParams.get('view'), 'workbasket');
