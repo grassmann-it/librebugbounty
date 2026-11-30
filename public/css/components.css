@@ -522,6 +522,13 @@ html:has([data-product-shell]) {
   .lbb-workspace-subnav kbd { display: none; }
 }
 
+@media (860px < width <= 1100px) {
+  [data-studio] :is(.studio-workspace-nav a, .lbb-product-bar > a) {
+    padding-inline: var(--s-2);
+    font-size: var(--fs-data);
+  }
+}
+
 @media (max-width: 860px) {
   .lbb-product-bar { gap: var(--s-2); padding-inline: var(--s-3); }
   .lbb-product-bar > .studio-workspace-nav { display: none; }
