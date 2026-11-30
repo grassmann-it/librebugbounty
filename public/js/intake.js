@@ -192,6 +192,8 @@
       'Die Datenbank ist gerade belegt. Bitte versuche es in wenigen Sekunden erneut.',
     ];
     const validationStatuses = [400, 409, 422];
+    const authStatuses = [401, 403];
+    const authError = 'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.';
     const staged = new Map();
     const batchPending = new Map();
     const seenReceipts = new Set();
@@ -1373,7 +1375,7 @@
     function canRecoverSave(entry) {
       if (!['failed', 'unconfirmed'].includes(entry.saveState) || validationStatuses.includes(entry.failureStatus)) return false;
       const temporary = entry.saveState === 'unconfirmed'
-        || [408, 429].includes(entry.failureStatus) || entry.failureStatus >= 500
+        || authStatuses.includes(entry.failureStatus) || [408, 429].includes(entry.failureStatus) || entry.failureStatus >= 500
         || legacyRetryErrors.some((key) => entry.errorKey === key || entry.error === key || entry.error === t(key));
       return temporary && classifyIntakeText(entry.url, 'form').submit.length > 0;
     }
@@ -1607,6 +1609,7 @@
       let fallback = false;
       let wait = 0;
       let retryError;
+      let authFailed = false;
       try {
         const first = entriesToSend[0];
         const response = await fetch(batch ? batchEndpoint : createEndpoint, {
@@ -1625,6 +1628,9 @@
           const data = await response.json().catch(() => null);
           if (response.status === 410) {
             results = entriesToSend.map(deletedResponse);
+          } else if (authStatuses.includes(response.status)) {
+            authFailed = true;
+            results = entriesToSend.map(() => failedResponse({ errorKey: authError }, response.status));
           } else if (validationStatuses.includes(response.status)) {
             results = entriesToSend.map(() => failedResponse(data, response.status));
           } else if (response.ok && !batch) {
@@ -1663,6 +1669,7 @@
         const expired = updated.filter((item) => item.saveState === 'confirmed').slice(0, -maxEntries);
         return updated.filter((item) => !expired.includes(item));
       }, { ids, sequence });
+      if (authFailed && pageActive && requestLifecycle === lifecycle) notice.textContent = t(authError);
     }
 
     async function drainOutbox() {
@@ -2129,21 +2136,33 @@
     });
 
     const isPasteKey = (event) => event.key.toLowerCase() === 'v';
+    function finishPasteShortcut(shortcut) {
+      if (!shortcut?.submit) return;
+      clearTimeout(shortcut.timer);
+      const submit = shortcut.submit;
+      shortcut.submit = undefined;
+      submit();
+    }
     document.addEventListener('keydown', (event) => {
       if (!isPasteKey(event)) return;
       if (event.repeat) {
         if (pasteShortcut?.handled) event.preventDefault();
       } else {
-        pasteShortcut = event.ctrlKey || event.metaKey ? { handled: false } : undefined;
+        const modifier = event.metaKey ? 'Meta' : event.ctrlKey ? 'Control' : null;
+        pasteShortcut = modifier ? { modifier, handled: false } : undefined;
       }
     }, true);
     document.addEventListener('keyup', (event) => {
-      if (!isPasteKey(event)) return;
+      if (!isPasteKey(event) && event.key !== pasteShortcut?.modifier) return;
       const shortcut = pasteShortcut;
       pasteShortcut = undefined;
-      shortcut?.submit?.();
+      finishPasteShortcut(shortcut);
     }, true);
-    window.addEventListener('blur', () => { pasteShortcut = undefined; });
+    window.addEventListener('blur', () => {
+      const shortcut = pasteShortcut;
+      pasteShortcut = undefined;
+      finishPasteShortcut(shortcut);
+    });
 
     function insertPastedUrls(event, classified, emptyMessage, keepRejectedText) {
       event.preventDefault();
@@ -2160,8 +2179,12 @@
         const urls = canAutoSubmitPaste() ? classified : { ...classified, submit: [], review: classified.submit };
         insertUrls(urls, emptyMessage, keepRejectedText);
       };
-      if (pasteShortcut) pasteShortcut.submit = submit;
-      else setTimeout(submit, 150);
+      const shortcut = pasteShortcut;
+      if (shortcut) {
+        shortcut.submit = submit;
+        // Some platforms omit the V keyup while the modifier is held.
+        shortcut.timer = setTimeout(() => finishPasteShortcut(shortcut), 200);
+      } else setTimeout(submit, 150);
     }
 
     urlInput.addEventListener('paste', (event) => {

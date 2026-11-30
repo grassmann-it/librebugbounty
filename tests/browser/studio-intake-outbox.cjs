@@ -722,6 +722,51 @@ async function checkRetryDeadline(browser) {
   }
 }
 
+async function checkExpiredCsrf(browser) {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    await context.addCookies([{ name: 'lbb_locale', value: 'en', url: base.origin }]);
+    const requests = [];
+    await context.route('**/*', async (route) => {
+      const request = route.request();
+      const target = new URL(request.url());
+      if (target.origin !== base.origin) return route.abort();
+      if (request.method() !== 'POST' || target.pathname !== '/api/findings/batch') return route.continue();
+      const { _token, entries } = request.postDataJSON();
+      requests.push({ token: _token, entries });
+      return route.continue();
+    });
+
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto(base.href);
+    await page.locator('#intake-form [name="_token"]').evaluate((input) => { input.value = 'expired-token'; });
+    const list = ['https://example.test/outbox/csrf-first', 'https://example.test/outbox/csrf-second'];
+    await page.locator('#studio-url').evaluate((input, urls) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', urls.join('\n'));
+      input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }, list);
+    await page.clock.runFor(300);
+    await page.waitForFunction((selector) => document.querySelectorAll(selector + '[data-save-state="failed"]').length === 2, rows);
+    assert.match(await page.locator('#intake-notice').textContent(), /reload the page/i);
+    await page.clock.fastForward(60 * 60 * 1000);
+    assert.equal(requests.length, 1, 'Rejected CSRF must not schedule another attempt on this page');
+
+    const saved = page.waitForResponse((response) => response.url().endsWith('/api/findings/batch') && response.status() === 200);
+    await page.reload();
+    await saved;
+    await page.waitForFunction((selector) => document.querySelectorAll(selector + '[data-save-state="confirmed"]').length === 2, rows);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].token, 'expired-token');
+    assert.ok(requests[1].token && requests[1].token !== requests[0].token);
+    assert.deepEqual(requests[1].entries, requests[0].entries);
+    console.log('PASS an expired CSRF token stops retries until reload restores the batch with its original keys');
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({
     headless: true,
@@ -735,6 +780,7 @@ async function checkRetryDeadline(browser) {
     await checkDeletedReceipt(browser, false);
     await checkDeletedReceipt(browser, true);
     await checkRetryDeadline(browser);
+    await checkExpiredCsrf(browser);
   } finally {
     await browser.close();
   }

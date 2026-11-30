@@ -398,12 +398,11 @@ async function main() {
     await direct.keyboard.down('v');
     await direct.waitForFunction(() => window.sawKeyboardPaste);
     await direct.keyboard.down('v');
-    await direct.clock.runFor(250);
+    await direct.clock.runFor(100);
     assert.equal(await direct.evaluate(() => window.pasteSubmits), 0);
     assert.equal(posts.length, directPosts);
     await direct.keyboard.down('v');
     await direct.keyboard.up('Control');
-    assert.equal(await direct.evaluate(() => window.pasteSubmits), 0);
     await direct.keyboard.up('v');
     const single = await singlePost;
     assert.equal(single.status(), 201);
@@ -415,7 +414,7 @@ async function main() {
     assert.equal(posts.length, directPosts + 1);
     assert.equal(await field.inputValue(), '');
     assert.equal(await direct.evaluate(() => document.activeElement.id), 'studio-url');
-    mark('Native Ctrl+V waits for V keyup and makes exactly one POST despite repeated keydowns');
+    mark('Native Ctrl+V submits once on modifier release despite repeated keydowns');
 
     const contextUrl = 'https://paste.example/context-menu';
     const contextPost = direct.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
@@ -457,6 +456,23 @@ async function main() {
     assert.equal(posts.length, directPosts + 3);
     assert.deepEqual(await counts(), { finding: stored, screenshot_job: stored, retest_run: 0, evidence: 0, queued: stored });
     mark('With paste submission enabled, valid Ctrl+V submits a single URL or an entire batch and keeps focus in the URL field');
+
+    const metaUrl = 'https://paste.example/meta-without-keyup';
+    const metaPost = direct.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
+    // Model macOS on the Linux runner, where Meta+V has no native paste action.
+    await direct.keyboard.down('Meta');
+    await direct.keyboard.down('v');
+    assert.equal(await paste(direct, '#studio-url', metaUrl), true);
+    await direct.clock.runFor(200);
+    const metaResult = await metaPost;
+    assert.equal(metaResult.status(), 201);
+    assert.equal(new URLSearchParams(metaResult.request().postData()).get('url'), metaUrl);
+    await direct.keyboard.up('Meta');
+    await direct.keyboard.up('v');
+    await idle(direct);
+    assert.equal(posts.length, directPosts + 4);
+    stored++;
+    mark('Meta+V submits once when the paste event arrives without a V keyup');
 
     assert.ok(posts.every(post => ['/api/findings', '/api/findings/batch'].includes(new URL(post.url).pathname)));
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
