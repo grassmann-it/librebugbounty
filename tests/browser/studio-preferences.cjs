@@ -118,15 +118,15 @@ async function main() {
     assert.equal(await reviewWindow.inputValue(), '14');
     await page.setViewportSize({ width: 1440, height: 1000 });
     assert.equal(await page.locator('[name="review_preload_count"]').inputValue(), '5');
-    assert.equal(await page.locator('[name="paste_submit"]').isChecked(), false);
+    assert.equal(await page.locator('[name="paste_submit"]').isChecked(), true);
     const shortcutActions = await page.locator('[name^="shortcut_bindings"]').evaluateAll(inputs => inputs.map(input => input.name.slice('shortcut_bindings['.length, -1)).sort());
     assert.deepEqual(shortcutActions, [
       'review.fixed', 'review.confirmed', 'review.skip', 'review.back', 'review.poc', 'review.focus',
-      'review.menu', 'review.details', 'review.controls', 'review.copy',
+      'review.menu', 'review.details', 'review.controls', 'review.copy', 'review.quick_defer',
       'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.range', 'inventory.poc',
       'inventory.copy', 'inventory.menu', 'inventory.search',
-      'nav.intake', 'nav.review', 'nav.inventory', 'nav.statistics', 'nav.export', 'nav.settings', 'nav.status', 'palette.open',
-    ].sort(), 'Settings exposes every review and navigation action, including the focus menu controls');
+      'nav.intake', 'nav.review', 'nav.inventory', 'nav.statistics', 'nav.export', 'nav.settings', 'nav.status',
+    ].sort(), 'Settings exposes the rebindable shortcuts, including quick defer and the focus menu controls');
     for (const [action, key] of [['review.menu', 'M'], ['review.details', 'I'], ['review.controls', 'H']]) {
       assert.equal(await page.locator(`[name="shortcut_bindings[${action}]"]`).inputValue(), key);
     }
@@ -134,7 +134,7 @@ async function main() {
     assert.equal(await page.locator('[name=recheck_error_backoff_days]').inputValue(), '3');
     assert.equal(await page.locator('[data-health-kind], [data-about-release], [data-documentation-links]').count(), 0);
     assert.equal(await page.locator('[data-restrictions]').count(), 1);
-    mark('Existing settings retain 14/3-day cadence; paste defaults off and shortcut bindings are available');
+    mark('Existing settings retain 14/3-day cadence; paste defaults on and shortcut bindings are available');
     await goto(page, '/status');
     assert.equal(await page.locator('[data-health-kind=screenshot]').getAttribute('data-health-state'), 'unknown');
     assert.equal(await page.locator('[data-utility-content=status]').getAttribute('data-utility-warning'), 'true');
@@ -182,7 +182,7 @@ async function main() {
       assert.equal(await page.locator('[data-release-notes] > ul > li').count(), 3);
       assert.equal(await page.locator('#about details, .studio-settings-form, [data-health-kind]').count(), 0);
       assert.equal(await page.locator('#about .studio-about-facts > div').count(), 5);
-      assert.equal(await page.locator('[data-release-history] [data-release-entry]').count(), 3);
+      assert.equal(await page.locator('[data-release-history] [data-release-entry]').count(), 5);
       assert.equal(await page.locator('#support a').count(), 1);
       for (const slug of ['usage', 'readme', 'backup', 'changelog', 'roadmap']) {
         assert.equal(await page.locator(`[data-documentation-links] a[href="/docs/${slug}"]`).count(), 1);
