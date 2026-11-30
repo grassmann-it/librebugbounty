@@ -88,7 +88,7 @@ final class StudioUtilityTest extends DatabaseTestCase
         self::assertSame($locale, $directXpath->evaluate('string(/html/@lang)'));
         self::assertSame(1, $directXpath->query('//body[@data-studio-settings]')->length);
         self::assertSame(1, $directXpath->query('//nav[contains(@class,"studio-workspace-nav")]')->length);
-        self::assertSame(1, $directXpath->query('//link[@href="/css/studio-settings.css"]')->length);
+        self::assertSame(1, $directXpath->query('//link[starts-with(@href,"/css/studio-settings.css?v=")]')->length);
         self::assertSame(
             $directXpath->evaluate('string(//*[@data-utility-content]/@data-utility-title)'),
             $directXpath->evaluate('string(//main//h1)'),

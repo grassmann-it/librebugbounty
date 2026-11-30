@@ -222,8 +222,12 @@ final class FollowUpTest extends DatabaseTestCase
         $post = $this->form($this->request($path), 'case') + ['pursuit' => 'closed', 'reason' => 'declined', 'return_to' => 'https://elsewhere.invalid'];
         $response = $this->request($path.'/follow-up', 'POST', $post);
         self::assertSame(303, $response->getStatusCode());
-        self::assertStringStartsWith($path.'?message=', $response->headers->get('Location'));
-        self::assertStringEndsWith('#nachverfolgung', $response->headers->get('Location'));
+        $location = $response->headers->get('Location');
+        self::assertSame($path, parse_url($location, PHP_URL_PATH));
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        self::assertSame(['tab', 'message'], array_keys($query));
+        self::assertSame('disclosure', $query['tab']);
+        self::assertSame('nachverfolgung', parse_url($location, PHP_URL_FRAGMENT));
         $html = $this->request($path)->getContent();
         self::assertStringContainsString('data-contact-discovery-blocked', $html);
         self::assertStringNotContainsString('data-studio-retest-action', $html);

@@ -239,7 +239,7 @@ final class FindingStatusProjectionTest extends DatabaseTestCase
                 self::assertSame('lbb-badge lbb-badge--err', $xpath->evaluate('string(//dl/div[3]/dd/span/@class)'));
                 self::assertStringContainsString($cause, $xpath->evaluate('normalize-space(//dl/div[1]/dd/div)'));
                 self::assertStringContainsString($date, $xpath->evaluate('normalize-space(//dl/div[1]/dd/div)'));
-                self::assertSame($compact ? 0 : 1, $xpath->query('//dl//a[@href="#diagnostics"]')->length);
+                self::assertSame(1, $xpath->query('//dl/div[1]/dd//a[@href="#diagnostics"]')->length);
                 self::assertStringNotContainsString('synthetic.example', $html);
             }
         }

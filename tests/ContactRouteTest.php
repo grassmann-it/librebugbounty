@@ -123,8 +123,12 @@ final class ContactRouteTest extends DatabaseTestCase
         $post = $this->form($response) + ['channel' => 'email', 'destination' => 'security@route.invalid', 'person' => '<script>alert(1)</script>', 'source' => 'manual <img>', 'notes' => '<iframe>'];
         $response = $this->request($path.'/contact-route', 'POST', $post + ['return_to' => 'https://outside.invalid/']);
         self::assertSame(303, $response->getStatusCode());
-        self::assertStringStartsWith($path.'?message=', $response->headers->get('Location'));
-        self::assertStringEndsWith('#kontakte', $response->headers->get('Location'));
+        $location = $response->headers->get('Location');
+        self::assertSame($path, parse_url($location, PHP_URL_PATH));
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        self::assertSame(['tab', 'message'], array_keys($query));
+        self::assertSame('contacts', $query['tab']);
+        self::assertSame('kontakte', parse_url($location, PHP_URL_FRAGMENT));
         $chosen = $this->routes->state($finding);
         $response = $this->request($path.'/contact-route', 'POST', array_replace($post, ['destination' => 'new@route.invalid']));
         self::assertSame(409, $response->getStatusCode());

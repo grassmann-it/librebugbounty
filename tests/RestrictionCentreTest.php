@@ -71,7 +71,12 @@ final class RestrictionCentreTest extends DatabaseTestCase
         $before = $this->rows();
         $response = $this->request('/findings/'.$finding->getId().'/follow-up', 'POST', $post + ['contact_blocked' => '1']);
         self::assertSame(303, $response->getStatusCode());
-        self::assertStringContainsString('?error=', $response->headers->get('Location'));
+        $location = $response->headers->get('Location');
+        self::assertSame('/findings/'.$finding->getId(), parse_url($location, PHP_URL_PATH));
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        self::assertSame('disclosure', $query['tab']);
+        self::assertStringContainsString('Die Sperren wurden inzwischen geändert.', $query['error']);
+        self::assertSame('nachverfolgung', parse_url($location, PHP_URL_FRAGMENT));
         self::assertSame($before, $this->rows());
         $post = $this->detailForm($this->request('/findings/'.$finding->getId()), 'case');
         $this->policy->save($finding, ['checks_blocked' => '1']);

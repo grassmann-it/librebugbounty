@@ -28,7 +28,7 @@ final class FindingReadWebTest extends DatabaseTestCase
         $auto = $this->row($html, $cases['auto']->getId());
         self::assertStringContainsString('Behoben', $auto);
         self::assertStringContainsString('Kein Nachweis (fixed)', $auto);
-        self::assertSame('Urteil', $this->verdictTooltip($html, $cases['auto']->getId()));
+        self::assertSame('Urteil · Behoben · Keine aufgezeichnete manuelle Bewertung', $this->verdictTooltip($html, $cases['auto']->getId()));
         self::assertStringContainsString('Kontaktiert', $this->row($html, $cases['confirmed']->getId()));
         self::assertStringNotContainsString('<img ', $html);
         self::assertStringNotContainsString('private fixture note', $html);
@@ -78,7 +78,10 @@ final class FindingReadWebTest extends DatabaseTestCase
         self::assertStringContainsString('Manuelle Prüfung', $manualVerdict);
         self::assertStringContainsString('Duplikat', $manualVerdict);
         self::assertStringContainsString('Verworfen', $this->row($html, $cases['legacy_duplicate']->getId()));
-        self::assertSame('Urteil · Duplikat', $this->verdictTooltip($html, $cases['legacy_duplicate']->getId()));
+        self::assertSame(
+            'Urteil · Verworfen · Im Archiv · historische Kennzeichnung · Duplikat',
+            $this->verdictTooltip($html, $cases['legacy_duplicate']->getId()),
+        );
 
         $query = 'scope=duplicates&pageSize=25&message=fixture%20message';
         $bookmark = $this->get('/legacy?'.$query, false);
