@@ -3,7 +3,7 @@
 The release history of LibreBugBounty. Historical dates below follow the
 repository's tagged commits.
 
-## 2.2.1 — Cribrum (unreleased)
+## 2.2.1 — Cribrum (2026-11-30)
 
 A UI and UX retouch that prepares Studio for the larger LibreBugBounty 2.3.0
 release with AI support.
