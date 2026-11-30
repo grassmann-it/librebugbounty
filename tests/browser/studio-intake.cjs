@@ -418,8 +418,18 @@ async function main() {
     await notes.fill('Studio draft\nsecond line');
     const studioDraft = await draftValues();
     const historyCount = await rows.count();
+    const rejectRecoveredCsrf = (route) => {
+      const params = new URLSearchParams(route.request().postData());
+      return params.get('url') === csrfUrl ? reject(route) : route.fallback();
+    };
+    // Keep the session-count fixture unchanged when the outbox replays the
+    // earlier CSRF failure with the replacement token.
+    await page.route('**/api/findings', rejectRecoveredCsrf);
     await page.reload();
     await url.waitFor();
+    await rows.filter({ hasText: csrfUrl }).and(page.locator('[data-save-state="failed"]'))
+      .locator('.intake-row-message').filter({ hasText: 'Acceptance: rejected input' }).waitFor({ state: 'attached' });
+    await page.unroute('**/api/findings', rejectRecoveredCsrf);
     await expectHistoryCount(page, historyCount);
     assert.deepEqual(await draftValues(), studioDraft);
     assert.equal(await rows.count(), historyCount);
