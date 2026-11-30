@@ -15,6 +15,7 @@ const { chromium } = require('../../playwright-worker/node_modules/playwright');
 const base = process.env.STUDIO_BROWSER_BASE || 'http://web:8091';
 const origin = new URL(base).origin;
 const output = process.env.STUDIO_BROWSER_OUTPUT || '/tmp/librebugbounty-studio-statistics-browser-results';
+const chartMetrics = ['reported', 'contacted', 'confirmed', 'fixed'];
 
 async function main() {
   await fs.mkdir(output, { recursive: true });
@@ -207,7 +208,9 @@ async function main() {
         await activity.press('Home');
         const mobileInspection = page.locator('[data-chart-tooltip]');
         assert.match(await mobileInspection.innerText(), /Kontaktiert\s+1/);
-        assert.equal(await mobileInspection.locator('a').count(), 3, '390: all three values remain available as drilldowns');
+        const links = await mobileInspection.locator('a').evaluateAll((nodes) => nodes.map((node) => [node.dataset.metric, node.getAttribute('href')]));
+        assert.deepEqual(links.map(([metric]) => metric), chartMetrics, '390: all four metrics remain available as drilldowns');
+        assert.equal(new Set(links.map(([, href]) => href)).size, 4, '390: each metric links to a distinct filter');
         const tooltipBox = await mobileInspection.boundingBox();
         const nextHeadingBox = await page.locator('#statistics-tld-title').boundingBox();
         assert.ok(tooltipBox && nextHeadingBox);
@@ -248,12 +251,12 @@ async function main() {
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Erfasst\s+500/);
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Kontaktiert\s+1/);
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Behoben\s+0/);
-    for (const metric of ['reported', 'contacted', 'fixed']) {
+    for (const metric of chartMetrics) {
       const point = page.locator(`[data-chart-point="${metric}"]`);
       assert.equal(await point.evaluate((node) => node.hasAttribute('hidden')), false, `${metric}: selected marker remains visible`);
       const expectedY = await chart.evaluate((node, count) => node.viewBox.baseVal.height * (1 - count / Number(node.dataset.chartAxisMax)), spikeBucket[metric]);
       assert.ok(Math.abs(Number(await point.getAttribute('cy')) - expectedY) < 0.01, `${metric}: selected point uses the shared count scale`);
-      const link = page.locator('[data-chart-tooltip-values] a').filter({ hasText: new RegExp({ reported: 'Erfasst', contacted: 'Kontaktiert', fixed: 'Behoben' }[metric]) });
+      const link = page.locator(`[data-chart-tooltip-values] a[data-metric="${metric}"]`);
       assert.equal(await link.count(), 1, `${metric}: inspection supplies a dated event link`);
       assert.equal(await link.getAttribute('href'), spikeBucket.urls[metric]);
     }
@@ -271,7 +274,7 @@ async function main() {
     });
     const beforeToggle = await chartGeometry();
     const paths = await page.locator('[data-series-path]').evaluateAll((nodes) => Object.fromEntries(nodes.map((node) => [node.dataset.seriesPath, node.getAttribute('d')])));
-    for (const metric of ['reported', 'contacted', 'fixed']) {
+    for (const metric of chartMetrics) {
       await page.locator(`[data-series-toggle="${metric}"]`).uncheck();
       assert.equal(await page.locator(`[data-chart-series="${metric}"]`).evaluate((node) => node.hasAttribute('hidden') || getComputedStyle(node).display === 'none'), true);
       assert.equal(Number(await chart.getAttribute('data-chart-axis-max')), sharedScale, 'Deselecting a metric must preserve the common scale');
@@ -282,7 +285,7 @@ async function main() {
     assert.equal(await page.locator('[data-chart-empty-selection]').isVisible(), true);
     assert.equal(await page.locator('[data-chart-tooltip]').isVisible(), false);
     assert.equal(await page.locator('[data-chart-crosshair]').evaluate((node) => node.hasAttribute('hidden')), true);
-    for (const metric of ['reported', 'contacted', 'fixed']) {
+    for (const metric of chartMetrics) {
       await page.locator(`[data-series-toggle="${metric}"]`).check();
       assert.equal(await page.locator(`[data-chart-series="${metric}"]`).evaluate((node) => node.hasAttribute('hidden') || getComputedStyle(node).display === 'none'), false);
       assert.equal(Number(await chart.getAttribute('data-chart-axis-max')), sharedScale);
@@ -290,7 +293,7 @@ async function main() {
     assert.equal(await page.locator('[data-chart-empty-selection]').isVisible(), false);
     await chart.focus();
     await chart.press('Home');
-    assert.equal(await page.locator('[data-chart-tooltip-values] a').count(), 3);
+    assert.equal(await page.locator('[data-chart-tooltip-values] a').count(), 4);
     const chartBox = await chart.boundingBox();
     assert.ok(chartBox);
     await page.mouse.move(chartBox.x + chartBox.width * 0.15, chartBox.y + chartBox.height * 0.45);
@@ -351,14 +354,15 @@ async function main() {
     for (const card of [...data.snapshot, ...data.aging]) await assertList(card.url, card.count, card.key + ' current work list');
     for (const marker of data.history.items) await assertList(marker.url, marker.count, marker.key + ' historical marker list');
     assert.equal(data.aging.reduce((sum, row) => sum + row.count, 0), f._expect.openContactCount, 'Only contacted confirmed cases are excluded; a sent-only historical case remains open contact work');
-    for (const bucket of data.series.filter((row) => row.reported || row.contacted || row.fixed)) {
-      for (const event of ['reported', 'contacted', 'fixed']) await assertList(bucket.urls[event], bucket[event], bucket.date + ' ' + event + ' list');
+    for (const bucket of data.series.filter((row) => chartMetrics.some((metric) => row[metric]))) {
+      for (const event of chartMetrics) await assertList(bucket.urls[event], bucket[event], bucket.date + ' ' + event + ' list');
     }
     const reportedLink = page.locator('[data-stat-kpi="reported"]').first();
     await reportedLink.click();
     const ids = await page.locator('[data-finding-id]').evaluateAll((nodes) => nodes.map((node) => node.dataset.findingId));
     assert.equal(Number(await page.locator('[data-total-filtered]').getAttribute('data-total-filtered')), f._expect.octoberReported);
-    assert.equal(ids.length, Math.min(10, f._expect.octoberReported));
+    const pageSize = Number(await page.locator('#studio-list-page-size').inputValue());
+    assert.equal(ids.length, Math.min(pageSize, f._expect.octoberReported));
     assert.ok(ids.every((id) => f._expect.octoberReportedIds.includes(id)), 'Metric list must show only its counted findings');
     await openStatistics();
     mark('Metric, daily-chart and TLD case drilldowns have exact list counts and retain archived activity');
@@ -403,7 +407,7 @@ async function main() {
     assert.equal((await payload(fallback)).kpis.reported.count, f._expect.octoberReported);
     assert.equal(await fallback.locator('[data-activity-chart]').count(), 1);
     assert.ok(Number(await fallback.locator('[data-activity-chart]').getAttribute('data-chart-axis-max')) >= 500, 'SSR preserves the same shared scale');
-    for (const metric of ['reported', 'contacted', 'fixed']) {
+    for (const metric of chartMetrics) {
       assert.equal(await fallback.locator(`svg[data-activity-chart] > g[data-chart-series="${metric}"]`).isVisible(), true, `${metric} line remains visible without JavaScript`);
       assert.equal(await fallback.locator(`[data-series-path="${metric}"]`).getAttribute('d'), paths[metric], `${metric}: server-rendered path equals the enhanced shared path`);
     }
