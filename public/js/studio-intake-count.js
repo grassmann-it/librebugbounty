@@ -25,14 +25,23 @@
     window.LibreBugBountyIntakeCount = render;
   } else if (today) {
     let todayCount;
-    const renderToday = () => render(todayCount, 'today');
-    document.addEventListener('studio:review-shell-replaced', renderToday);
-    fetch('/api/intake/activity?view=today-count', { headers: { Accept: 'application/json' } })
-      .then(response => response.ok ? response.json() : null)
-      .then(data => {
-        todayCount = data?.count;
-        renderToday();
-      })
-      .catch(() => { /* Keep the server-rendered session default. */ });
+    let fetchedDay;
+    // The today count starts at midnight Europe/Berlin, matching the server.
+    const berlinDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
+    const loadToday = () => {
+      fetchedDay = berlinDay();
+      fetch('/api/intake/activity?view=today-count', { headers: { Accept: 'application/json' } })
+        .then(response => response.ok ? response.json() : null)
+        .then(data => {
+          todayCount = data?.count;
+          render(todayCount, 'today');
+        })
+        .catch(() => { /* Keep the server-rendered session default. */ });
+    };
+    document.addEventListener('studio:review-shell-replaced', () => {
+      if (fetchedDay !== berlinDay()) loadToday();
+      else render(todayCount, 'today');
+    });
+    loadToday();
   }
 })();

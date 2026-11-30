@@ -1,6 +1,6 @@
 # LibreBugBounty user guide
 
-This guide describes LibreBugBounty 2.2.0 “Cribrum” (candidate). Start with the
+This guide describes LibreBugBounty 2.2.1 “Cribrum”. Start with the
 [installation instructions](README.md#quick-start) if the application is not
 running yet. The workspace is intended for local, single-user use.
 Page and control names below use the default English UI; German is available
@@ -125,12 +125,12 @@ selection, dialogs, statistics controls and the remote browser retain their own
 keyboard handling. Keyboard help is available from the footer keyboard button;
 ordinary buttons and forms also work without JavaScript.
 
-**Immediately capture a pasted URL** is on by default. Pasting a single URL-like
-value into the Intake URL field or outside other text fields submits it through
-the normal intake path, with server validation and exact-URL deduplication. To
-review a pasted URL before saving it, turn off **Immediately capture a pasted
-URL** in **Settings** and save your preference. Other fields keep normal paste
-behavior. A pending save does not accept another auto-submit.
+**Submit on Ctrl+V** is on by default. Pasting a single URL-like value into the
+Intake URL field or outside other text fields submits it through the normal
+intake path, with server validation and exact-URL deduplication. To review a
+pasted URL before saving it, turn off **Submit on Ctrl+V** in **Settings** and
+save your preference. Other fields keep normal paste behavior. Submissions that
+cannot be saved right away wait in the browser and are retried automatically.
 
 ## Capture new images for missing-image cases
 
