@@ -53,17 +53,20 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     checks.push('Five next cards and screenshots are prefetched with no case mutation or trail navigation.');
 
     const gate = new Promise(resolve => { release = resolve; });
-    const posts = []; let active = 0, maxActive = 0;
+    const posts = [], replayPayloads = [];
+    let active = 0, maxActive = 0;
     await page.route('**/review/*/queued-assessment', async route => {
       const findingId = new URL(route.request().url()).pathname.split('/')[2];
       posts.push(findingId); active++; maxActive = Math.max(maxActive, active);
       try {
         if (findingId === f.main.id) await gate;
-        if (findingId === f.readyUnchecked.id) {
-          const response = await route.fetch(); assert.equal(response.status(), 200);
+        if (findingId === f.readyUnchecked.id) replayPayloads.push(route.request().postData());
+        const response = await route.fetch();
+        if (findingId === f.readyUnchecked.id && replayPayloads.length === 1) {
+          assert.equal(response.status(), 200);
           await route.abort('connectionreset');
         } else {
-          const response = await route.fetch(); await route.fulfill({ response });
+          await route.fulfill({ response });
         }
       } finally { active--; }
     });
@@ -85,19 +88,21 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     release();
     await page.waitForFunction(() => document.body.dataset.reviewPending === '0', null, { timeout: 60000 });
     assert.equal(maxActive, 1, 'Assessment writes are serialized');
-    assert.deepEqual(posts, [f.main.id, f.readyError.id, f.readyUnchecked.id, f.readyNoJsFixed.id], 'Failure never blocks subsequent queued writes');
+    assert.deepEqual(posts, [f.main.id, f.readyError.id, f.readyUnchecked.id, f.readyUnchecked.id, f.readyNoJsFixed.id], 'The outbox retries the interrupted receipt before processing later writes');
+    assert.ok(new URLSearchParams(replayPayloads[0]).get('operation_id'));
+    assert.equal(replayPayloads[0], replayPayloads[1], 'The replay preserves the original operation and payload');
     await page.waitForTimeout(350);
-    assert.equal(posts.length, 4, 'A lost response is never automatically retried');
-    assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /2.*nicht bestätigt/);
+    assert.equal(posts.length, 5, 'The replay stops after receipt confirmation');
+    assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /1 fehlgeschlagen/);
     const saved = (await snapshot()).snapshot;
     const assessment = findingId => saved.finding_assessment.filter(row => row.finding_id === findingId);
     assert.equal(assessment(f.main.id).at(-1)?.assessment, 'confirmed');
     assert.equal(assessment(f.readyError.id).length, 0, 'Rejected save leaves its case unassessed');
-    assert.equal(assessment(f.readyUnchecked.id).at(-1)?.assessment, 'confirmed', 'Lost receipt may follow a successful commit');
+    assert.deepEqual(assessment(f.readyUnchecked.id).map(row => row.assessment), ['confirmed'], 'Replaying a lost receipt keeps exactly one committed assessment');
     assert.equal(assessment(f.readyNoJsFixed.id).at(-1)?.assessment, 'fixed');
     const openCases = await page.request.get(origin + '/review?images=ready');
     assert.match(await openCases.text(), new RegExp(`data-current-id="${f.readyError.id}"`), 'Failed case stays in the authoritative review queue');
-    checks.push('Four rapid decisions advance before save, serialize strictly, continue after rejection, and never duplicate a lost-response commit.');
+    checks.push('Four rapid decisions advance before save, serialize strictly and replay a lost receipt without a duplicate commit.');
 
     await page.setViewportSize({ width: 720, height: 900 });
     const toast = await page.locator('[data-review-save-queue]').boundingBox();
@@ -117,11 +122,11 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     checks.push('Back drains and refreshes native trail credentials. The returned assessment stays effective until the reset is confirmed.');
 
     await page.reload();
-    assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /2.*nicht bestätigt/, 'Unconfirmed outcomes survive reload');
+    assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /1 fehlgeschlagen/, 'A rejected write stays visible across reload');
     assert.equal(await page.evaluate(() => {
       const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented;
     }), false, 'No leave warning remains after the queue drains');
-    await page.locator('[data-review-save-queue] button').click();
+    await page.locator('[data-review-save-queue] button[aria-label]').click();
     assert.equal(await page.locator('[data-review-save-queue]').isVisible(), false);
     checks.push('Unconfirmed outcomes remain visible across reload without replay; dismissed feedback does not block further review.');
 
@@ -134,10 +139,14 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     await page.locator('[data-review-defer-form] [name="reason"]').selectOption('evidence');
     await page.locator('[data-review-defer-form] [name="note"]').fill('Queued review defer fixture');
     await page.locator('[data-review-defer-form] [name="schedule"]').selectOption('manual');
-    const deferredRequest = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/defer'));
+    const deferredRequest = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/queued-defer'));
     await choose(page, '[data-review-defer-form] button[type="submit"]', f.readyTouchConfirm.id);
-    assert.match((await deferredRequest).postData(), /Queued review defer fixture/, 'Defer preserves the captured note while refreshing its own CSRF/trail fields');
-    checks.push('A fresh queue still saves after native Back, and Defer synchronizes its own credentials while retaining reason, note and schedule.');
+    const deferred = new URLSearchParams((await deferredRequest).postData());
+    assert.equal(deferred.get('reason'), 'evidence');
+    assert.equal(deferred.get('note'), 'Queued review defer fixture');
+    assert.equal(deferred.get('schedule'), 'manual');
+    await page.waitForFunction(() => document.body.dataset.reviewPending === '0');
+    checks.push('A fresh queue still saves after native Back, and queued Defer retains the captured reason, note and schedule.');
 
     const brokenContext = await context();
     page = await brokenContext.newPage();
@@ -146,18 +155,19 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     let brokenPosts = 0;
     await page.route('**/review/*/queued-assessment', async route => {
       brokenPosts++;
-      const operationId = route.request().postData().match(/name="operation_id"\r\n\r\n([^\r]+)/)?.[1];
+      const operationId = new URLSearchParams(route.request().postData()).get('operation_id');
       assert.ok(operationId);
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, id: new URL(route.request().url()).pathname.split('/')[2], operationId, outcome: 'saved' }) });
     });
     await page.evaluate(() => window.LibreReviewQueue.update(document.body, { advance: () => { throw new Error('Synthetic install failure'); } }));
     await page.locator('[data-review-confirm]').click();
-    await page.waitForFunction(() => document.querySelector('[data-review-confirm]').disabled);
+    await page.locator('[data-review-queue-next]').waitFor();
+    assert.equal(await page.locator('body').getAttribute('data-review-arriving'), 'true');
     await page.keyboard.press('ArrowRight');
     await page.evaluate(() => document.querySelector('[data-review-form]').requestSubmit(document.querySelector('[data-review-confirm]')));
     await page.waitForTimeout(350);
     assert.equal(brokenPosts, 1, 'Rendering failure blocks both buttons and keyboard from duplicating the original decision');
-    assert.equal(await page.locator('[data-review-save-queue-recovery]').isVisible(), true);
+    assert.equal(await page.locator('[data-review-queue-next]').isVisible(), true);
     checks.push('A failed next-card installation locks the original decision and exposes recovery without duplicate writes.');
     }
 
@@ -188,7 +198,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     assert.ok(mixedSaved.cribrum_review_selection.some(row => row.finding_id === f.claimSelection.id && row.option_key === 'component:sql_error_observation' && Number(row.selected) === 0), 'Queued write preserves the captured component deselection');
     assert.deepEqual(mixedSaved.finding_claim.filter(row => row.finding_id === f.claimSelectionKeyboard.id), mixedBefore.finding_claim.filter(row => row.finding_id === f.claimSelectionKeyboard.id), 'Stale revision leaves all claims of the rejected queued case unchanged');
     assert.equal(mixedSaved.finding_assessment.filter(row => row.finding_id === f.claimSelectionKeyboard.id).length, 0);
-    assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /1.*nicht bestätigt/);
+    assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /1 fehlgeschlagen/);
     const mixedOpen = await page.request.get(`${origin}/review?images=ready&after=${f.legacyManual.id}`);
     assert.match(await mixedOpen.text(), new RegExp(`data-current-id="${f.claimSelectionKeyboard.id}"`));
     checks.push('Queued claim selections are immutable snapshots; stale revisions leave claims unchanged and the case in the open review queue with feedback.');
@@ -226,7 +236,7 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
       release();
       await page.waitForFunction(() => document.body.dataset.reviewPending === '0');
       assert.deepEqual(skips, [f.noImage.id, f.missing.id]);
-      assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /1.*nicht bestätigt/);
+      assert.match(await page.locator('[data-review-save-queue-message]').innerText(), /1 fehlgeschlagen/);
       assert.equal(await page.locator('[data-review-save-queue-recovery]').isVisible(), true);
       await page.waitForFunction(() => document.body.dataset.reviewQueueReady === '1');
       await choose(page, '[data-review-back]', f.noImage.id);
@@ -239,7 +249,8 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
       await page.keyboard.press('d');
       await page.waitForFunction(id => document.body.dataset.currentId === id, f.missing.id);
       await idle(page);
-      assert.equal(requests.filter(r => r.path === '/review/' + f.noImage.id + '/defer' && r.method === 'POST').length, 1);
+      await page.waitForFunction(() => document.body.dataset.reviewPending === '0');
+      assert.equal(requests.filter(r => r.path === '/review/' + f.noImage.id + '/queued-defer' && r.method === 'POST').length, 1);
       checks.push('Enter and click advance on prepared cards before Skip saves, rejected skips use queue recovery, and Back retains the skip badge and D action.');
 
       await page.unroute('**/review/*/queued-skip');
