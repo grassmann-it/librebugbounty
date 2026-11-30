@@ -142,7 +142,8 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       assert.equal(await exportLink.getAttribute('href'), '/export');
       assert.equal(await exportLink.isVisible(), !mobile);
       assert.equal(await reviewLink.isVisible(), true);
-      if (mobile) assert.equal(await summary.locator('strong').innerText(), locale === 'de' ? 'Erfassen' : 'Intake');
+      // Pinned destinations show their own active state; the picker keeps its neutral label.
+      if (mobile) assert.equal((await summary.innerText()).trim(), locale === 'de' ? 'Bereiche' : 'Workspaces');
 
       const bounds = await bar.boundingBox();
       assert.equal(bounds.y + bounds.height, height);
@@ -189,7 +190,8 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       assert.ok((await reviewLink.getAttribute('title')).endsWith(localized));
       assert.equal(await reviewLink.getAttribute('aria-keyshortcuts'), 'Control+Shift+L');
       assert.equal(await reviewLink.getAttribute('aria-current'), 'true');
-      if (mobile) assert.equal(await summary.locator('strong').innerText(), locale === 'de' ? 'Prüfen' : 'Review');
+      // Pinned destinations show their own active state; the picker keeps its neutral label.
+      if (mobile) assert.equal((await summary.innerText()).trim(), locale === 'de' ? 'Bereiche' : 'Workspaces');
       assert.equal(await page.locator('[data-workspace-tabs] [data-shortcut-action="nav.review"]').count(), 0);
       assert.equal(await reviewLink.locator('[data-footer-count="review"]').getAttribute('data-studio-review-ready-count'), count);
       await page.locator('[data-shortcut-help]').click();

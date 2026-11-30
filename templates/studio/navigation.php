@@ -6,7 +6,8 @@ $intakeCountLabel = $intakeCount > 0 ? $t('nav.intake_session_count', ['count' =
 $activeProductGroup = $workspace === 'export' ? 'export' : $workspaceGroup;
 $desktopGroups = array_diff(array_keys($workspaceGroups), ['intake', 'export']);
 $pickerGroups = array_diff(array_keys($workspaceGroups), ['intake', 'review']);
-$pickerLabel = $workspaceGroups[$activeProductGroup][1] ?? $workspaceLabel;
+// Pinned destinations already show their own active state, so the picker falls back to its neutral label.
+$pickerLabel = in_array($activeProductGroup, $pickerGroups, true) ? ($workspaceGroups[$activeProductGroup][1] ?? $workspaceLabel) : '';
 $productLink = static function (string $group, string $class = '') use ($workspaceGroups, $workspace, $activeProductGroup, $reviewReadyCount, $intakeCount, $intakeCountLabel, $navigationShortcut, $escape, $icon, $t): void {
     [$href, $label, $glyph] = $workspaceGroups[$group];
     $shortcut = $workspaceGroups[$group][3] ?? null;
