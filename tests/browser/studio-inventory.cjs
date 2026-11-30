@@ -232,6 +232,7 @@ async function main() {
     await nativeSubmit(() => page.locator('[data-studio-notes] button[type="submit"]').click(), '/findings/' + mainId);
     assert.equal(new URL(page.url()).searchParams.get('return_to'), listReturn);
     assert.equal(await page.locator('#studio-case-notes').inputValue(), nextNote);
+    await page.locator('[data-case-tab=contacts]').click();
     await nativeSubmit(() => page.locator('form[action$="/mark-contacted"] button').click(), '/findings/' + mainId);
     assert.equal(new URL(page.url()).searchParams.get('return_to'), listReturn);
     await nativeSubmit(() => page.locator('#assessment-form button[value="fixed"]').click(), '/findings/' + mainId);
@@ -277,7 +278,8 @@ async function main() {
     await page.locator('.studio-workspace-nav [data-shortcut-action="nav.review"]').click();
     await page.locator('[data-workspace-tabs] a[href="/findings"]').click();
     assert.deepEqual(await storedDraft(), beforeNavigation, 'Inventory navigation must retain the tab-local intake draft');
-    await page.locator('.studio-workspace-nav a[href="/"]').click();
+    await page.locator('.lbb-product-bar [data-shortcut-action="nav.intake"]').click();
+    await page.waitForURL(base + '/#studio-url');
     assert.deepEqual(await storedDraft(), beforeNavigation, 'Returning to intake must not overwrite the stored draft');
     await page.waitForFunction((expected) => {
       const form = document.querySelector('#intake-form');

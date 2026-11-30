@@ -108,7 +108,11 @@ async function main() {
           await marker.focus();
           assert.equal(await marker.evaluate(element => element.matches(':focus-visible')), true);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
-          assert.equal(await catalog.locator('[aria-labelledby="catalog-icons"] svg.lbb-icon').count(), 15);
+          const icons = catalog.locator('[aria-labelledby="catalog-icons"] span[title]:has(> svg.lbb-icon)');
+          assert.deepEqual(await icons.evaluateAll(nodes => nodes.map(node => node.title)), [
+            'intake', 'download', 'calendar', 'review', 'send', 'activity', 'search', 'settings', 'keyboard',
+            'info', 'chev-down', 'external', 'refresh', 'check-circle', 'alert', 'plus', 'x',
+          ]);
 
           const name = `instrument-${colorScheme}-${viewport.width}.png`;
           if (baselineWidths.includes(viewport.width)) {
@@ -128,13 +132,21 @@ async function main() {
           const picker = footer.locator('[data-workspace-picker]');
           const navigation = viewport.width > 860 ? desktop : picker.locator('nav');
           if (viewport.width <= 860) await picker.locator('summary').click();
-          for (const href of ['/review', '/findings', '/statistics']) {
+          const destinations = ['/review', '/inbox', '/findings', '/statistics'];
+          assert.deepEqual(await navigation.locator('a').evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))), destinations);
+          for (const href of destinations) {
             const link = navigation.locator(`a[href="${href}"]`);
             assert.equal(await link.isVisible(), true);
             assert.equal(await link.locator('svg.lbb-icon').count(), 1);
           }
           assert.equal(await navigation.locator('[data-footer-count="review"]').count(), 1);
-          assert.equal(await navigation.locator('a').count(), 3);
+          const intake = footer.locator('a[href="/#studio-url"]');
+          assert.equal(await intake.isVisible(), true);
+          assert.equal(await intake.locator('svg.lbb-icon').count(), 1);
+          assert.equal(await footer.locator('a[href="/export"]').isVisible(), true);
+          await intake.click();
+          await page.waitForURL(base.origin + '/#studio-url');
+          await page.waitForFunction(() => document.activeElement?.id === 'studio-url');
           console.log(`PASS Instrument and product navigation at ${viewport.width}px in ${colorScheme}`);
         } finally {
           await context.close();

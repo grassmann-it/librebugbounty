@@ -296,8 +296,9 @@ async function main() {
     await page.waitForURL(base + '/findings');
     await page.locator('[data-studio-list]').waitFor();
     mark('A standalone detail returns to the canonical Studio inventory');
-    await page.locator('.studio-workspace-nav a[href="/"]').click();
-    await page.waitForURL(base + '/');
+    await page.locator('.lbb-product-bar [data-shortcut-action="nav.intake"]').click();
+    await page.waitForURL(base + '/#studio-url');
+    await page.waitForFunction(() => document.activeElement?.id === 'studio-url');
     assert.equal(await page.locator('#intake-form [name="url"]').inputValue(), nextDraft);
     assert.equal(await page.locator('[data-intake-entry]').count(), 1);
     mark('Opening a detail and navigating through inventory back to intake preserves the unsent next URL and tab history');
