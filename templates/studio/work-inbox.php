@@ -57,11 +57,13 @@ ob_start();
           <?= $escape($t('inbox.'.$key)) ?>
         </h2>
         <ul class="work-inbox-list" role="list">
-          <?php foreach ($rows as $row): ?>
+          <?php foreach ($rows as $row):
+            $detailUrl = WorkInbox::detailUrl($row['finding_id'], $row['source'], $returnToInbox);
+          ?>
             <li class="work-inbox-row" data-inbox-row>
-              <span class="work-inbox-source"><?= $inboxIcon('check-circle') ?><?= $escape($t('inbox.'.$row['source'])) ?></span>
+              <span class="work-inbox-source"><?= $inboxIcon('clipboard-list') ?><?= $escape($t('inbox.'.$row['source'])) ?></span>
               <div class="work-inbox-case">
-                <strong><?= $escape($row['hostname']) ?></strong>
+                <a href="<?= $escape($detailUrl) ?>"><?= $escape($row['hostname']) ?></a>
                 <span><?= $escape($row['title']) ?></span>
               </div>
               <span class="work-inbox-due">
@@ -73,8 +75,8 @@ ob_start();
                 <?php endif; ?>
               </span>
               <span class="work-inbox-step"><span class="lbb-visually-hidden"><?= $escape($t('Nächster Schritt')) ?> </span><?= $escape($row['next_step']) ?></span>
-              <a class="lbb-btn lbb-btn--small lbb-btn--ghost work-inbox-open" href="<?= $escape(WorkInbox::detailUrl($row['finding_id'], $row['source'], $returnToInbox)) ?>" aria-label="<?= $escape($t('Fall {domain} öffnen', ['domain' => $row['hostname']])) ?>">
-                <?= $escape($t('Fall öffnen')) ?><?= $inboxIcon('external') ?>
+              <a class="lbb-btn lbb-btn--small lbb-btn--ghost work-inbox-open" href="<?= $escape($detailUrl) ?>" aria-label="<?= $escape($t('Fall {domain} öffnen', ['domain' => $row['hostname']])) ?>">
+                <?= $escape($t('Fall öffnen')) ?>
               </a>
             </li>
           <?php endforeach; ?>

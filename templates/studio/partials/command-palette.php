@@ -10,7 +10,7 @@ $filteredInventory = match (true) {
     default => '/findings?scope=active',
 };
 $paletteActions = [
-    'intake' => ['/#studio-url', $t('Neuer Intake')],
+    'intake' => ['/#studio-url', $t('URL erfassen')],
     'review' => [$workspace === 'review' ? $view->restartPath : $reviewPath, $t('Review starten')],
     'inventory' => [$filteredInventory, $t('Bestand mit Filter öffnen')],
     'status' => ['/status', $t('Status'), $t('Dienste')],

@@ -9,7 +9,7 @@ use App\Value\RetestResult;
 /** @var callable $escape */
 $filter = $view->filter;
 $scopeLabels = ['active' => 'Aktiver Bestand', 'all' => 'Alle Fälle einschließlich Archiv', 'discarded' => 'Verworfen · Archiv', 'duplicates' => 'Duplikate · Archiv'];
-$eventLabels = ['reported' => 'Gemeldet (Ingest)', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals bestätigt', 'fixed' => 'Erstmals behoben'];
+$eventLabels = ['reported' => 'Erfasst', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals bestätigt', 'fixed' => 'Erstmals behoben'];
 $hasAdditionalFilters = $filter->claim !== '' || $filter->claimState !== '' || $filter->exactDomain || $filter->event !== '' || $filter->from !== '' || $filter->to !== '' || $filter->tld !== '' || $filter->type !== '' || $filter->severity !== '' || $filter->legacyStatus !== '' || $filter->legacyBucket !== '' || $filter->legacyReview !== '';
 $hasLegacyFilters = $filter->legacyStatus !== '' || $filter->legacyBucket !== '' || $filter->legacyReview !== '';
 $returnPath = $selectionReturn ?? $view->inventoryPath;
@@ -52,11 +52,6 @@ ob_start();
 <link rel="stylesheet" href="/css/studio-export.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-export.css'), 0, 16) ?>">
 <?php
 $pageHead = ob_get_clean();
-ob_start();
-?>
-<?php if ($encodedSelection === null): ?><a class="studio-header-link" href="<?= $escape($returnPath) ?>"><?= $escape($t('Bestand')) ?></a><?php endif; ?>
-<?php
-$pageTools = ob_get_clean();
 ob_start();
 ?>
     <main tabindex="-1" class="studio-export-main" id="export">

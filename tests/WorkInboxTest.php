@@ -87,7 +87,7 @@ final class WorkInboxTest extends DatabaseTestCase
         self::assertSame($empty, $this->inbox->page('', '', 1));
     }
 
-    public function testEachRenderedRowHasOneDetailLinkAndTheReturnPathIsSafe(): void
+    public function testEachRenderedRowLinksItsDomainAndActionToTheSameCase(): void
     {
         $workbasket = $this->reminder('');
         $session = new Session(new MockArraySessionStorage());
@@ -101,11 +101,12 @@ final class WorkInboxTest extends DatabaseTestCase
         $xpath = new \DOMXPath($html);
         self::assertStringStartsWith('Wiedervorlagen · ', $xpath->evaluate('string(//title)'));
         self::assertSame('Wiedervorlagen', $xpath->evaluate('string(//main//h1)'));
-        self::assertSame(1, $xpath->query('//*[@data-inbox-row and count(.//a)=1]')->length);
+        self::assertSame(1, $xpath->query('//*[@data-inbox-row and count(.//a)=2]')->length);
         self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]/a[@href="/inbox" and @aria-current="true"]')->length);
         self::assertSame('Wiedervorlagen', $xpath->evaluate('normalize-space(//nav[@class="studio-workspace-nav"]/a[@href="/inbox"])'));
-        $href = $xpath->evaluate('string(//*[@data-inbox-row]//a/@href)');
+        $href = $xpath->evaluate('string(//*[@data-inbox-row]//a[contains(@class, "work-inbox-open")]/@href)');
         self::assertSame('/findings/'.$workbasket.'?tab=disclosure&return_to=%2Finbox%3Fgroup%3Dundated#wiedervorlage', $href);
+        self::assertSame($href, $xpath->evaluate('string(//*[@data-inbox-row]//div[@class="work-inbox-case"]/a/@href)'));
 
         $detail = Request::create(strtok($href, '#'), cookies: ['lbb_locale' => 'de']);
         $detail->setSession($session);

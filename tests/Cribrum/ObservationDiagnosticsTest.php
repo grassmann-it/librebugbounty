@@ -72,7 +72,7 @@ final class ObservationDiagnosticsTest extends DatabaseTestCase
         $this->entityManager->flush();
         self::assertSame(404, $controller->show($other->getId(), Request::create('/?observation='.$observation->getId()))->getStatusCode());
         self::assertSame(404, $controller->show('missing', Request::create('/'))->getStatusCode());
-        self::assertStringContainsString('Observation-Diagnostik', self::$kernel->handle(Request::create('/findings/'.$other->getId()))->getContent());
+        self::assertStringContainsString('Beobachtungs-Diagnostik', self::$kernel->handle(Request::create('/findings/'.$other->getId()))->getContent());
     }
 
     private function observation(bool $context = true): HttpObservation

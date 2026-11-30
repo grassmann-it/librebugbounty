@@ -60,7 +60,7 @@ $workspaceTabsByGroup = [
         'errors' => ['/errors', $t('Fehler')],
     ],
 ];
-$workspaceTabs = $workspaceTabsByGroup[$workspaceGroup === 'review' ? 'cases' : $workspaceGroup] ?? [];
+$workspaceTabs = $workspaceTabsByGroup[$workspaceGroup] ?? [];
 $workspaceLabel = $workspaceGroups[$workspaceGroup][1] ?? $workspaceUtilityGroups[$workspaceGroup][1] ?? '';
 $bindings = ($request ?? null)?->attributes->get('studio_shortcuts', \App\Service\ShortcutSettings::DEFAULTS)
     ?? \App\Service\ShortcutSettings::DEFAULTS;

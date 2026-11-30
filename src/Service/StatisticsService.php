@@ -15,7 +15,7 @@ use App\Value\ManualAssessment;
 final class StatisticsService
 {
     private const ACTIVITY_METRICS = [
-        'reported' => 'Gemeldet',
+        'reported' => 'Erfasst',
         'contacted' => 'Kontaktiert',
         'fixed' => 'Behoben',
     ];

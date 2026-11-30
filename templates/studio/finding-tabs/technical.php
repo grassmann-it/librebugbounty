@@ -1,7 +1,7 @@
 <section class="studio-inspector-section" aria-labelledby="studio-technical-actions-title">
   <h2 id="studio-technical-actions-title"><?= $escape($t('Technik')) ?></h2>
   <div class="studio-case-actions">
-    <a class="lbb-btn" id="diagnose" href="<?= $escape($diagnosticsUrl) ?>"><?= $escape($t('Observation-Diagnostik')) ?></a>
+    <a class="lbb-btn" id="diagnose" href="<?= $escape($diagnosticsUrl) ?>"><?= $escape($t('Beobachtungs-Diagnostik')) ?></a>
     <?php if (!$finding->isDiscarded() && !$workState['checksBlocked']): ?>
       <form method="post" action="<?= $escape($findingPath) ?>/screenshots" data-studio-screenshot-action aria-describedby="studio-screenshot-action-hint">
         <?= $csrfField('finding_screenshot_'.$finding->getId()) ?>

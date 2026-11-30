@@ -5,7 +5,7 @@
 /** @var bool $pasteSubmitEnabled */
 /** @var callable $escape */
 
-$pageTitle = $t('Eingang').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
+$pageTitle = $t('URL erfassen').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
 $activeWorkspace = 'intake';
 $shellClass = 'studio-intake-shell';
 ob_start();

@@ -1,6 +1,6 @@
 <?php
 
-$pageTitle = $t('Observation-Diagnostik');
+$pageTitle = $t('Beobachtungs-Diagnostik');
 $activeWorkspace = 'finding';
 $languageReturnPath = $request->getRequestUri();
 ob_start();
@@ -12,7 +12,7 @@ ob_start();
 ?>
 <main tabindex="-1" id="main" class="lbb-diagnostics">
 <a href="<?= $escape($findingBack) ?>"><?= $escape($t('Zurück zum Fall')) ?></a>
-<h1><?= $escape($t('Observation-Diagnostik')) ?></h1>
+<h1><?= $escape($t('Beobachtungs-Diagnostik')) ?></h1>
 <p><?= $escape($t('Nur lokale Artefakte und gespeicherter Aufnahmekontext. Die Diagnose ändert keine Claims oder gespeicherten Ergebnisse.')) ?></p>
 <nav aria-label="<?= $escape($t('Technische Beobachtungen')) ?>"><ul>
 <?php foreach ($observations as $item): ?><li><a href="?<?= $escape(http_build_query(array_filter(['observation' => $item->getId(), 'return_to' => $returnTo]), '', '&', PHP_QUERY_RFC3986)) ?>"><?= $escape($item->getCreatedAt()->format('Y-m-d H:i:s').' · '.$item->getId()) ?></a></li><?php endforeach; ?>

@@ -230,7 +230,7 @@ ob_start();
 
           <?php if (($view['cribrum']['items'] ?? []) !== []): ?>
           <section class="stat-card" aria-labelledby="statistics-cribrum-title" data-cribrum-statistics>
-            <div class="stat-card-heading"><div><h2 id="statistics-cribrum-title"><?= $escape($locale === 'de' ? 'Cribrum-Erkenntnisse' : 'Cribrum findings') ?></h2><p><?= $escape($view['cribrum']['countLabel'] ?? ($locale === 'de' ? 'Aktive Fälle · aktuelle Erkenntnisse · unabhängig vom Zeitraum' : 'Active cases · current findings · independent of period')) ?></p></div></div>
+            <div class="stat-card-heading"><div><h2 id="statistics-cribrum-title"><?= $escape($locale === 'de' ? 'Cribrum-Erkenntnisse' : 'Cribrum findings') ?></h2><p><?= $escape($t($view['cribrum']['countLabel'] ?? ($locale === 'de' ? 'Aktive Fälle · aktuelle Erkenntnisse · unabhängig vom Zeitraum' : 'Active cases · current findings · independent of period'))) ?></p></div></div>
             <p class="stat-overlap-note"><?= $escape($t('Ein Fall kann in mehreren Befundgruppen erscheinen. Die Gruppen werden nicht zu einer Fallzahl addiert.')) ?></p>
             <ul class="stat-snapshot-list"><?php foreach ($view['cribrum']['items'] as $row): ?><li><a data-cribrum-code="<?= $escape($row['code']) ?>" data-count="<?= $escape($row['count']) ?>" href="<?= $escape($row['url']) ?>"><span class="stat-row-label cribrum-badge"><?= $escape(\App\Value\CribrumBadgeCatalog::entry($row['code'], $locale)['label']) ?></span><strong class="stat-row-count"><?= $escape($formatNumber($row['count'])) ?></strong></a></li><?php endforeach; ?></ul>
           </section>

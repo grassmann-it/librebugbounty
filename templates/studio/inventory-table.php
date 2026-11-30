@@ -98,7 +98,7 @@ $inventoryToday = new \DateTimeImmutable('today', $inventoryTimeZone);
         <a class="lbb-btn lbb-btn--small lbb-btn--ghost<?= $nextLabel === 'Im Review prüfen' ? ' inventory-review-action' : '' ?>"
            href="<?= $escape($nextHref) ?>" title="<?= $escape($t($nextLabel)) ?>">
           <?php if ($nextLabel === 'Im Review prüfen'): ?>
-            <?= $inventoryIcon('review') ?><span class="lbb-visually-hidden"><?= $escape($t($nextLabel)) ?></span><span class="inventory-mobile-review" aria-hidden="true"><?= $escape($t('Prüfen')) ?></span>
+            <?= $inventoryIcon('check-circle') ?><span class="lbb-visually-hidden"><?= $escape($t($nextLabel)) ?></span><span aria-hidden="true"><?= $escape($t('Prüfen')) ?></span>
           <?php else: ?>
             <span class="inventory-next-label"><?= $escape($t($nextLabel)) ?></span>
           <?php endif; ?>

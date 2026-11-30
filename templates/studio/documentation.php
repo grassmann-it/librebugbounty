@@ -4,7 +4,6 @@
 /** @var callable $escape */
 
 $pageTitle = $t($page['title']).' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
-$activeWorkspace = 'settings';
 $bodyAttributes = ['data-documentation' => true];
 ob_start();
 ?>

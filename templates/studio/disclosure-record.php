@@ -86,7 +86,7 @@ if (($activityError['field'] ?? null) === 'entry_id' || !\Symfony\Component\Uid\
           <?php $showFormError($reminderError, 'reminder-step', 'next_step'); ?>
           <button type="submit" class="studio-detail-button"><?= $escape($t('Wiedervorlage speichern')) ?></button>
         </form>
-        <p><a href="/findings?reminder=today"><?= $escape($t('Heute')) ?></a> · <a href="/findings?reminder=overdue"><?= $escape($t('Überfällig')) ?></a></p>
+        <p><a href="/inbox?group=today"><?= $escape($t('Wiedervorlagen für heute')) ?></a> · <a href="/inbox?group=overdue"><?= $escape($t('Überfällige Wiedervorlagen')) ?></a></p>
       </div>
     </div>
     <h3><?= $escape($t('Meldeverlauf')) ?></h3>

@@ -141,7 +141,7 @@ final class InventoryViewService
             'legacy_review' => ['Frühere Review-Markierung', ['confirmed_fixed' => 'Als behoben markiert', 'manually_checked' => 'Als geprüft markiert']],
             'type' => ['Typ', null], 'severity' => ['Schweregrad', array_combine(FindingSeverity::values(), FindingSeverity::values())],
             'exact_domain' => ['Domainvergleich', ['1' => 'Entspricht dem Domainfilter exakt']],
-            'event' => ['Ereignis', ['reported' => 'Gemeldet (Ingest)', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals bestätigt', 'fixed' => 'Erstmals behoben']],
+            'event' => ['Ereignis', ['reported' => 'Erfasst', 'sent' => 'Erstmals versendet', 'contacted' => 'Als kontaktiert markiert', 'confirmed' => 'Erstmals bestätigt', 'fixed' => 'Erstmals behoben']],
             'from' => ['Vom Tag', null], 'to' => ['Bis einschließlich', null], 'tld' => ['TLD', null],
             'sent' => ['Versand', ['yes' => 'Versand erfasst', 'no' => 'Kein Versand erfasst']],
             'reminder' => ['Wiedervorlage', ['today' => 'Heute', 'overdue' => 'Überfällig', 'open' => 'Alle offenen Wiedervorlagen']],

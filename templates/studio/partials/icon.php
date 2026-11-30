@@ -8,6 +8,8 @@ $icons = [
     'download' => '<path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/>',
     'calendar' => '<rect width="18" height="18" x="3" y="4" rx="2"/>'
         .'<path d="M16 2v4M8 2v4M3 10h18"/>',
+    'clipboard-list' => '<rect width="8" height="4" x="8" y="2" rx="1"/>'
+        .'<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2m2 8h6m-6 5h6M8 12h.01M8 17h.01"/>',
     'review' => '<rect width="18" height="18" x="3" y="3" rx="2"/>'
         .'<path d="m16 9-5.5 5.5L8 12"/>',
     'send' => '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/>'
