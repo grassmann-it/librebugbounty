@@ -23,6 +23,15 @@ async function main() {
     const state = async () => (await (await context.request.get(base + '/__studio_acceptance_diagnostics_state')).json()).result.snapshot;
     const before = await state();
     const query = '/errors?kind=missing&q=Recovered&pageSize=10';
+    const filtered = page.locator('[data-recovery-filtered]');
+    const group = page.locator('details[data-error-cause]').filter({ has: filtered });
+    const openGroup = async () => {
+      if (!await group.evaluate(details => details.open)) await group.locator(':scope > summary').click();
+    };
+    const recoverFiltered = async () => {
+      await openGroup();
+      await Promise.all([page.waitForNavigation(), filtered.locator('button').click()]);
+    };
     assert.equal((await page.goto(base + query)).status(), 200);
     assert.equal(await page.locator('[data-error-case]').count(), 1);
     assert.equal(await page.locator('[data-error-case]').getAttribute('data-error-case'), fixture.recovered);
@@ -31,14 +40,16 @@ async function main() {
     const csrf = await context.request.post(base + '/errors/missing-images/recover', { form: { kind: 'missing' } });
     assert.equal(csrf.status(), 403);
     assert.deepEqual(await state(), before);
+    await openGroup();
+    await page.locator('[data-error-case] > summary').click();
     await Promise.all([page.waitForNavigation(), page.locator('[data-recovery-one] button').click()]);
     assert.equal(new URL(page.url()).searchParams.get('q'), 'Recovered');
     assert.match(await page.locator('[data-recovery-result]').textContent(), /Neu eingereiht: 1/);
     assert.equal(await page.locator('[data-error-case]').count(), 1, 'Enqueue is not recovery');
-    await Promise.all([page.waitForNavigation(), page.locator('[data-recovery-filtered] button').click()]);
+    await recoverFiltered();
     assert.match(await page.locator('[data-recovery-result]').textContent(), /Bereits aktiv: 1/);
     await page.goto(base + '/errors?kind=missing');
-    await Promise.all([page.waitForNavigation(), page.locator('[data-recovery-filtered] button').click()]);
+    await recoverFiltered();
     assert.match(await page.locator('[data-recovery-result]').textContent(), /Übersprungen: 1/);
     const after = await state();
     assert.equal(after.screenshot_job.length, before.screenshot_job.length + 1);
