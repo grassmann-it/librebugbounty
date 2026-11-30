@@ -41,6 +41,19 @@ final class ReviewDispositionService
         return self::available($connection) && (bool) $connection->fetchOne("SELECT 1 FROM finding_review_disposition WHERE finding_id = ? AND state = 'deferred'", [$id]);
     }
 
+    /** Close an existing disposition inside the caller's assessment transaction. */
+    public static function markReviewed(Connection $connection, string $id, \DateTimeImmutable $now): bool
+    {
+        return self::available($connection) && $connection->executeStatement(
+            "UPDATE finding_review_disposition
+             SET state = 'reviewed', due_at = NULL, changed_at = ?, revision = revision + 1,
+                 retry_state = CASE WHEN retry_state IN ('pending', 'running') THEN 'cancelled' ELSE retry_state END,
+                 retry_token = NULL
+             WHERE finding_id = ? AND state IN ('active', 'deferred')",
+            [$now->format('Y-m-d H:i:s'), $id],
+        ) === 1;
+    }
+
     public function get(string $id): ?array
     {
         $connection = $this->entityManager->getConnection();

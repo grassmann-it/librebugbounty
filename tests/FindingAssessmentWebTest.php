@@ -85,6 +85,43 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    public function testDetailAssessmentCompletesTheDispositionAndCancelsRecovery(): void
+    {
+        $db = $this->entityManager->getConnection();
+        foreach ([
+            ['deferred', 'pending', 'fixed'],
+            ['deferred', 'running', 'confirmed'],
+            ['active', 'completed', 'discarded'],
+        ] as [$state, $retry, $assessment]) {
+            $finding = $this->finding($state.'-'.$assessment);
+            $id = $finding->getId();
+            $due = new \DateTimeImmutable('+1 day');
+            $finding->setNextDueAt($due);
+            $this->entityManager->flush();
+            $db->insert('finding_review_disposition', [
+                'finding_id' => $id,
+                'revision' => 2,
+                'state' => $state,
+                'reason' => 'protection',
+                'due_at' => $due->format('Y-m-d H:i:s'),
+                'changed_at' => '2026-10-01 08:00:00',
+                'retry_state' => $retry,
+                'retry_token' => $retry === 'running' ? 'in-flight' : null,
+            ]);
+
+            self::assertSame(302, $this->assess($finding, $assessment)->getStatusCode());
+            $disposition = $db->fetchAssociative('SELECT * FROM finding_review_disposition WHERE finding_id = ?', [$id]);
+            self::assertSame('reviewed', $disposition['state']);
+            self::assertSame(3, $disposition['revision']);
+            self::assertNull($disposition['due_at']);
+            self::assertNull($disposition['retry_token']);
+            self::assertSame($retry === 'completed' ? 'completed' : 'cancelled', $disposition['retry_state']);
+            self::assertSame($assessment, $this->reload($finding)->getManualAssessment());
+            self::assertNull($db->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$id]));
+        }
+        self::assertSame([], $this->browser->browserCalls);
+    }
+
     public function testDiscardedDuplicateRetainsNotesAndEvidenceAndBlocksNormalRechecks(): void
     {
         $finding = $this->finding('duplicate');

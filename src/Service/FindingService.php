@@ -568,7 +568,11 @@ final class FindingService
             ManualAssessment::FIXED => ReviewState::CONFIRMED_FIXED,
             ManualAssessment::DISCARDED => null,
         });
-        if ($finding->getNextDueAt() === null) {
+        if ($locked && ReviewDispositionService::markReviewed($connection, $finding->getId(), $assessedAt)) {
+            $finding->setNextDueAt(null);
+            // The managed entity may predate a scheduling update by a worker.
+            $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$finding->getId()]);
+        } else {
             $this->recheckPolicy?->ensureNextDue($finding, $assessedAt);
         }
         $this->entityManager->persist($history);
