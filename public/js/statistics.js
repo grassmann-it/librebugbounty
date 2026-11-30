@@ -240,6 +240,7 @@
   }
   if (heatmap) {
     heatmap.setAttribute('tabindex', '0');
+    heatmap.closest('.stat-heatmap-wrap').removeAttribute('tabindex');
     heatmap.setAttribute('role', 'group');
     heatmap.setAttribute('aria-roledescription', t('interaktiver Jahreskalender'));
     const hovered = event => {

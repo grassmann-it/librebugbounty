@@ -9,7 +9,7 @@ $cribrumFiltersActive = ($filter->cribrumCodes ?? []) !== [] || ($filter->extraF
   <summary><?php if (isset($cribrumDisclosureCount)): ?>
     <?= $escape($t('Cribrum-Codes')) ?><?= $cribrumDisclosureCount ? ' ('.$escape($formatNumber($cribrumDisclosureCount)).')' : '' ?>
   <?php else: ?>
-    <?= $escape($cribrumFilterCopy['title']) ?><?= $cribrumFiltersActive ? ' · '. $escape($locale === 'de' ? 'Filter aktiv' : 'Filters active') : '' ?><span><?= $escape($locale === 'de' ? 'Codes, Aktualität und Reihenfolge' : 'Codes, freshness and order') ?></span>
+    <?= $escape($cribrumFilterCopy['title']) ?><?= $cribrumFiltersActive ? ' · '. $escape($locale === 'de' ? 'Filter aktiv' : 'Filters active') : '' ?> · <span><?= $escape($locale === 'de' ? 'Codes, Aktualität und Reihenfolge' : 'Codes, freshness and order') ?></span>
   <?php endif; ?></summary>
 <fieldset class="cribrum-filters" data-cribrum-filters>
   <legend><?= $escape($cribrumFilterCopy['title']) ?></legend>

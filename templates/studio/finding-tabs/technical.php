@@ -6,7 +6,7 @@
       <form method="post" action="<?= $escape($findingPath) ?>/screenshots" data-studio-screenshot-action aria-describedby="studio-screenshot-action-hint">
         <?= $csrfField('finding_screenshot_'.$finding->getId()) ?>
         <?= $returnField ?>
-        <button class="studio-detail-button" type="submit"><?= $escape($t('Screenshot einreihen')) ?></button>
+        <button class="lbb-btn" type="submit"><?= $escape($t('Screenshot einreihen')) ?></button>
         <p class="studio-detail-hint" id="studio-screenshot-action-hint"><?= $escape($t('Reiht eine neue Aufnahme im Hintergrund ein. Die Bewertung bleibt unverändert.')) ?></p>
       </form>
     <?php endif; ?>

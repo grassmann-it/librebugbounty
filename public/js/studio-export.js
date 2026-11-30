@@ -24,5 +24,6 @@
   preview.id = 'export-preview-state';
   form.addEventListener('input', refresh);
   form.addEventListener('change', refresh);
+  window.addEventListener('pageshow', refresh);
   refresh();
 })();

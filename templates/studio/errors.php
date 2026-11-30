@@ -114,7 +114,8 @@ ob_start();
                   <pre><?= $escape($causeLabels[$problem['message']] ?? $t($problem['message'])) ?></pre>
                 </details>
                 <?php else: ?><p><?= $escape($t('Keine Fehlermeldung aufgezeichnet.')) ?></p><?php endif; ?>
-                <a href="<?= $escape($detailPath.'#verlauf') ?>"><?= $escape($t('Verlauf öffnen')) ?></a>
+                <?php $historyAnchor = $kind === 'technical' ? '#studio-observation-history-title' : '#studio-job-history-title'; ?>
+                <a href="<?= $escape($detailPath.$historyAnchor) ?>"><?= $escape($t('Verlauf öffnen')) ?></a>
                 <?php endif; ?>
               </li>
               <?php endforeach; ?>

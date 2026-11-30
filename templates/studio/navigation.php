@@ -64,5 +64,5 @@ $productLink = static function (string $group) use ($workspaceGroups, $workspace
   <?php endforeach; ?>
     <div><dt><?= $escape($t('Befehlspalette')) ?></dt><dd><kbd data-shortcut-hint="palette.open"></kbd></dd></div>
   </dl>
-  <a href="/settings"><?= $escape($t('Tastenkürzel konfigurieren')) ?></a>
+  <a href="/settings#settings-shortcuts"><?= $escape($t('Tastenkürzel konfigurieren')) ?></a>
 </dialog></template>

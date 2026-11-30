@@ -22,6 +22,14 @@
   const selectedTab = root.querySelector('[data-case-selected]')?.dataset.casePanel;
   const syncNavigation = () => {
     const target = root.querySelector(':target');
+    let opened = false;
+    for (let fold = target?.parentElement?.closest('details'); fold; fold = fold.parentElement?.closest('details')) {
+      if (fold.open) continue;
+      fold.open = true;
+      opened = true;
+    }
+    if (opened) target.scrollIntoView();
+
     const activeTab = target?.dataset.caseAnchor ?? target?.closest('[data-case-panel]')?.dataset.casePanel ?? selectedTab;
     tabs.forEach(tab => {
       if (tab.dataset.caseTab === activeTab) tab.setAttribute('aria-current', 'page');

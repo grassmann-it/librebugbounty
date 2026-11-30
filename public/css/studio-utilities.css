@@ -63,7 +63,7 @@
 .studio-about-history-entries h4 { margin: 0 0 7px; color: var(--c-text); font-size: 14px; font-weight: 600; }
 .studio-about-history-entries h4 span { margin-left: 8px; color: var(--c-muted); font-weight: 400; }
 .studio-about-panel .studio-about-history-entries p { font-size: 13px; line-height: 1.6; }
-.studio-about-sidebar { padding-left: 24px; border-left: 1px solid var(--line); }
+.studio-utility-dialog .studio-about-sidebar { padding-inline-start: 24px; border-inline-start: 1px solid var(--line); }
 .studio-about-panel .studio-about-facts { display: grid; grid-template-columns: 1fr; gap: 0; }
 .studio-about-panel .studio-about-facts > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 10px 0; border: 0; }
 .studio-about-panel .studio-about-facts dt { font-size: 11px; text-transform: none; letter-spacing: 0; }
@@ -76,7 +76,7 @@
 .studio-about-panel .studio-about-vibe { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
 @media (max-width: 760px) {
   .studio-about-columns { grid-template-columns: 1fr; gap: 28px; }
-  .studio-about-sidebar { padding: 24px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .studio-utility-dialog .studio-about-sidebar { padding: 24px 0 0; border-inline-start: 0; border-block-start: 1px solid var(--line); }
   .studio-about-identity { grid-template-columns: 48px minmax(0, 1fr); gap: 14px; }
   .studio-about-identity .studio-about-logo { width: 48px; height: 48px; }
   .studio-about-identity .studio-about-version { grid-column: 2; justify-self: start; }
