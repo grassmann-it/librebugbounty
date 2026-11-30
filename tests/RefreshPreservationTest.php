@@ -23,10 +23,10 @@ final class RefreshPreservationTest extends DatabaseTestCase
     public function testRefreshPreservesOldRecordsFilesAndMetadataEvenOnFailure(): void
     {
         $domain = new Domain();
-        $domain->setHostname('localhost')->setScheme('http');
+        $domain->setHostname('fixture.localhost')->setScheme('http');
         $finding = new Finding();
         $date = new \DateTimeImmutable('2026-01-02');
-        $finding->setDomain($domain)->setTitle('Local fixture')->setType('other')->setUrl('http://localhost/fixture')
+        $finding->setDomain($domain)->setTitle('Local fixture')->setType('other')->setUrl('http://fixture.localhost/fixture')
             ->setPrivateNotes('keep this note')->setContactedAt($date)->setReportedAt($date)->setNotifiedOwnerAt($date);
         $storage = self::getContainer()->get(EvidenceStorageInterface::class);
         $file = $storage->storeContents($finding, 'historical image', 'old.png');

@@ -154,6 +154,29 @@ final class StudioReviewTest extends DatabaseTestCase
     private Session $session;
     private int $sequence = 0;
 
+    public function testLegacyInteractiveStartExplainsInvalidStoredTarget(): void
+    {
+        $finding = $this->finding('invalid interactive target')->setUrl('https://elsewhere.example/poc');
+        $image = $this->image($finding);
+        $job = (new ScreenshotJob())->setFinding($finding)->setUrl($finding->getUrl())->setStatus('available')
+            ->setCapturedAt(new \DateTimeImmutable('2026-01-02 12:00:01'))
+            ->setScreenshotPath($image->getFilePath())
+            ->setCaptureMetadata(['challengeDetected' => true, 'challengeCleared' => false]);
+        $this->entityManager->persist($job);
+        $this->entityManager->flush();
+        $client = $this->createMock(BrowserInteractiveClientInterface::class);
+        $client->expects(self::never())->method('startInteractive');
+        self::getContainer()->set(BrowserInteractiveClientInterface::class, $client);
+
+        $response = $this->request('/review/'.$finding->getId().'/interactive-session/start', 'POST', [
+            '_token' => $this->interactiveToken($finding),
+            'return_query' => http_build_query(['evidence' => $image->getId()]),
+        ]);
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertStringContainsString(\App\Service\ValidationService::FINDING_BROWSER_URL_ERROR, $response->getContent());
+    }
+
     public function testInteractiveChallengeSessionCanBeResumedAndSavedAsProvenanceMarkedEvidence(): void
     {
         $finding = $this->finding('interactive challenge');
@@ -1021,13 +1044,13 @@ final class StudioReviewTest extends DatabaseTestCase
 
     private function finding(string $label): Finding
     {
-        $domain = $this->entityManager->getRepository(Domain::class)->findOneBy(['hostname' => 'localhost']);
+        $domain = $this->entityManager->getRepository(Domain::class)->findOneBy(['hostname' => 'fixture.localhost']);
         if (!$domain instanceof Domain) {
-            $domain = (new Domain())->setHostname('localhost')->setScheme('http');
+            $domain = (new Domain())->setHostname('fixture.localhost')->setScheme('http');
             $this->entityManager->persist($domain);
         }
         $finding = (new Finding())->setDomain($domain)->setTitle($label)->setType('other')->setSeverity('medium')
-            ->setUrl('http://localhost/fixture/'.rawurlencode($label))->setMethod('GET')->setStatus('new')->setPrivateNotes('fixture private note');
+            ->setUrl('http://fixture.localhost/fixture/'.rawurlencode($label))->setMethod('GET')->setStatus('new')->setPrivateNotes('fixture private note');
         $this->entityManager->persist($finding);
         $this->entityManager->flush();
         $this->entityManager->getConnection()->executeStatement('UPDATE finding SET created_at = ? WHERE id = ?', [sprintf('2026-01-%02d 12:00:00', ++$this->sequence), $finding->getId()]);

@@ -851,15 +851,15 @@ final class ReviewController
                         throw new HttpException(409, 'Der Fall oder die auslösende Aufnahme hat sich geändert. Bitte im Review neu starten.');
                     }
                 }
-            } catch (FindingFormException $error) {
-                $this->invalidateInteractiveSession($request, $id);
-                throw new HttpException(409, $error->getMessage(), $error);
             } catch (HttpExceptionInterface $error) {
                 $this->invalidateInteractiveSession($request, $id);
                 throw $error;
             }
 
             return $operation($detail, $record);
+        } catch (FindingFormException $error) {
+            $this->invalidateInteractiveSession($request, $id);
+            return $this->interactiveError($request, $error->getMessage(), Response::HTTP_CONFLICT, $transport);
         } catch (HttpExceptionInterface $error) {
             return $this->interactiveError($request, $error->getMessage(), $error->getStatusCode(), $transport);
         } catch (\Throwable $error) {
