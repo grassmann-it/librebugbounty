@@ -134,7 +134,8 @@ async function main() {
   async function historyCount(page, count, locale = 'de') {
     const title = locale === 'en' ? 'History' : 'Verlauf';
     await page.waitForFunction(({ title, count }) => document.querySelector('[data-intake-history-title]')?.textContent.trim() === title
-      && document.querySelector('[data-intake-count]')?.textContent.trim() === (count ? String(count) : ''), { title, count });
+      && document.querySelector('[data-intake-count]')?.textContent.trim() === String(count), { title, count });
+    assert.equal(await page.locator('[data-intake-count]').isVisible(), count > 0);
     assert.equal(await page.locator(historyRows).count(), count);
     assert.equal(await page.locator('[data-intake-local-pending], [data-intake-local-list]').count(), 0, 'Only one shared history region may exist');
     const scrollers = await page.locator('#intake-history').evaluate((history) => [...history.querySelectorAll('*')]

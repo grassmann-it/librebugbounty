@@ -57,7 +57,8 @@ async function main() {
   };
   const mark = (message) => { checks.push(message); console.log('PASS ' + message); };
   const expectHistoryCount = async (target, count) => {
-    await target.waitForFunction((count) => document.querySelector('[data-intake-count]')?.textContent.trim() === (count ? String(count) : ''), count);
+    await target.waitForFunction((count) => document.querySelector('[data-intake-count]')?.textContent.trim() === String(count), count);
+    assert.equal(await target.locator('[data-intake-count]').isVisible(), count > 0);
     assert.equal(await target.locator('#intake-history-list [data-intake-entry]').count(), count);
     assert.equal(await target.locator('[data-intake-local-pending], [data-intake-local-list]').count(), 0, 'History must have no second local-review region');
   };
