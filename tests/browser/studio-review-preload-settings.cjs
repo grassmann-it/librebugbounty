@@ -240,9 +240,10 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     assert.equal(disabledRequests.filter(req => req.path === '/review/preview').length, 0, 'Zero disables card speculation');
     assert.equal(await disabled.evaluate(() => window.__preloadDecoded.length), 0, 'Zero disables speculative image decoding');
     await choose(disabled, order[4]);
-    assert.equal(disabledRequests.filter(req => req.method === 'POST' && req.path.endsWith('/assessment')).length, 1, 'Disabled preload keeps the native assessment path');
-    assert.equal(disabledRequests.filter(req => req.path.endsWith('/queued-assessment')).length, 0);
-    checks.push('Zero disables card/image speculation while native assessment still saves and advances.');
+    await disabled.waitForFunction(() => document.body.dataset.reviewPending === '0');
+    assert.equal(disabledRequests.filter(req => req.method === 'POST' && req.path.endsWith('/queued-assessment')).length, 1);
+    assert.equal(disabledRequests.filter(req => req.path === '/review/preview').length, 1, 'Only the explicit decision requests a next card');
+    checks.push('Zero disables card and image speculation while the outbox saves and loads the next card on demand.');
     await closeContext(disabledContext);
 
     await saveCount(page, 30);
