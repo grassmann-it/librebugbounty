@@ -20,8 +20,17 @@
   const tabs = root.querySelectorAll('[data-case-tab]');
   const pickers = root.querySelectorAll('[data-shot-select]');
   const selectedTab = root.querySelector('[data-case-selected]')?.dataset.casePanel;
+  const fragmentTarget = () => {
+    // A deferred script can run before the browser applies :target on first load.
+    try {
+      const target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+      return root.contains(target) ? target : null;
+    } catch {
+      return null;
+    }
+  };
   const syncNavigation = () => {
-    const target = root.querySelector(':target');
+    const target = root.querySelector(':target') ?? fragmentTarget();
     let opened = false;
     for (let fold = target?.parentElement?.closest('details'); fold; fold = fold.parentElement?.closest('details')) {
       if (fold.open) continue;

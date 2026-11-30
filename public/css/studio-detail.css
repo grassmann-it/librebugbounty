@@ -221,6 +221,8 @@
 
 @media (max-width: 390px) {
   .studio-case-actions > .lbb-btn,
+  .studio-case-actions > form,
+  .studio-case-actions > form > .lbb-btn,
   .studio-case-section .lbb-stepper .lbb-btn { inline-size: 100%; }
 }
 
