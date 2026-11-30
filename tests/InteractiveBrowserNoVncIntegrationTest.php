@@ -103,6 +103,22 @@ final class InteractiveBrowserNoVncIntegrationTest extends DatabaseTestCase
         foreach (['noImage', 'normal', 'missing', 'queued', 'failed', 'olderReadable'] as $name) yield $name => [$name];
     }
 
+    public function testLegacyUrlsCannotReachTheWorkerWithAnAmbiguousOrUnboundHost(): void
+    {
+        $db = $this->entityManager->getConnection();
+        foreach ([
+            'http://internal:3000\@allowed.example',
+            'https://user@allowed.example/fixture',
+            '//allowed.example/fixture',
+            'https://allowed.example:0/fixture',
+            'https://other.example/fixture',
+        ] as $url) {
+            $db->update('finding', ['poc_url' => $url], ['id' => $this->id('noImage')]);
+            self::assertSame(409, $this->post('noImage', 'lease/acquire', self::A, 0)->getStatusCode(), $url);
+        }
+        self::assertSame([], $this->worker->state['calls']);
+    }
+
     public function testSameCookieTwoTabsRequireExplicitTakeoverAndOldControlIsRevoked(): void
     {
         $first = $this->json($this->post('noImage', 'lease/acquire', self::A, 0), 200);

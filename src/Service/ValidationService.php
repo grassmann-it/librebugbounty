@@ -73,6 +73,38 @@ final class ValidationService
         ]));
     }
 
+    /** @return array{scheme: string, hostname: string} */
+    public function parseHttpUrl(string $url): array
+    {
+        if (preg_match('/[\x00-\x20\x7f\\\\]/', $url)
+            || !preg_match('~\A(https?)://([^:/?#@%]+)(?::([0-9]{1,5}))?(?=[/?#]|\z)~i', $url, $parts)
+            || (isset($parts[3]) && ((int) $parts[3] < 1 || (int) $parts[3] > 65535))) {
+            throw new \InvalidArgumentException('An absolute HTTP(S) URL without credentials and with a valid port is required.');
+        }
+
+        $host = str_ends_with($parts[2], '.') ? substr($parts[2], 0, -1) : $parts[2];
+        if (str_starts_with($host, '.') || str_ends_with($host, '.')) {
+            throw new \InvalidArgumentException('The URL hostname is not valid.');
+        }
+        $hostname = $this->normalizeHostname($host);
+        // Chromium uses non-transitional IDNA. Reject labels that would bind to
+        // a different host than the one already used by the domain policy.
+        if (function_exists('idn_to_ascii')) {
+            $compatibilityForm = \Normalizer::normalize($host, \Normalizer::FORM_KC);
+            if ($compatibilityForm === false || preg_match('/[\x{00df}\x{03c2}\x{200c}\x{200d}]/u', $compatibilityForm)
+                || idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46) !== $hostname) {
+                throw new \InvalidArgumentException('Use an unambiguous URL hostname.');
+            }
+        }
+        // Browsers can interpret decimal and hexadecimal labels as an IPv4 address.
+        if (preg_match('/(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)\z/i', $hostname)
+            && filter_var($hostname, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            throw new \InvalidArgumentException('The URL hostname is not valid.');
+        }
+
+        return ['scheme' => strtolower($parts[1]), 'hostname' => $hostname];
+    }
+
     public function assertScheme(string $scheme): void
     {
         $this->assertChoice(strtolower(trim($scheme)), ['http', 'https'], 'scheme');

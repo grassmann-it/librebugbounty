@@ -190,7 +190,7 @@ final class FindingIntakeApiController
 
     private function intakeInput(array $parameters): array
     {
-        $url = trim($this->stringParameter($parameters, 'url', required: true));
+        $url = $this->stringParameter($parameters, 'url', required: true);
         $payload = trim($this->stringParameter($parameters, 'payload'));
         $notes = $this->stringParameter($parameters, 'annotate');
         $declaredType = $this->stringParameter($parameters, 'declaredType');

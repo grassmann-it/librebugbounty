@@ -85,7 +85,7 @@ final class WebController
         try {
             $payload = trim($request->request->getString('payload'));
             $result = $this->findingService->createIntakeFinding(
-                url: trim($request->request->getString('url')),
+                url: $request->request->getString('url'),
                 expectedEvidence: $payload !== '' ? $payload : null,
                 privateNotes: $request->request->getString('annotate') ?: null,
                 declaredType: $request->request->getString('declaredType') ?: null,

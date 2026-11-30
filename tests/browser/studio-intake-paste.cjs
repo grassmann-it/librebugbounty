@@ -127,7 +127,6 @@ async function main() {
     const fieldReview = page.locator('#studio-url');
     for (const [selector, value, expected] of [
       ['body', 'www.paste.example:65535/no-scheme', 'https://www.paste.example:65535/no-scheme'],
-      ['#studio-url', 'paste.example:0/no-scheme', 'https://paste.example:0/no-scheme'],
       ['body', 'paste.example/no-scheme?case=Exact%2f', 'https://paste.example/no-scheme?case=Exact%2f'],
       ['body', 'paste.example/?value=a@b', 'https://paste.example/?value=a@b'],
       ['body', 'example.test/@team', 'https://example.test/@team'],
@@ -159,7 +158,7 @@ async function main() {
       await page.locator('#studio-url').fill('');
     }
     for (const value of ['kontakt@paste.example', 'user@host', 'user:password@paste.example', 'ftp://paste.example/file',
-      'https://paste.example:65536/invalid',
+      'https://paste.example:0/invalid', 'https://paste.example:65536/invalid',
       'https://paste.example:99999/invalid', 'https://paste.example:80foo/invalid',
       'https://localhost/invalid', 'https://bad_host.example/invalid', 'https://paste.example/' + 'x'.repeat(4096)]) {
       assert.equal(await paste(page, 'body', value), false, value);

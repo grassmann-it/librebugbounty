@@ -205,24 +205,15 @@ final class FindingService
         ?callable $aroundCreate = null,
         bool $intake = false,
     ): FindingCreateResult {
-        $url = trim($url);
+        $url = trim($url, ' ');
         $this->validation->assertSeverity($severity);
         $this->validation->assertStatus($status);
         $this->validation->assertUrl($url);
         $this->validation->assertHttpMethod($method);
 
-        $parsedUrl = parse_url($url);
-        $resolvedHostname = $hostname !== null && $hostname !== ''
-            ? $this->validation->normalizeHostname($hostname)
-            : (isset($parsedUrl['host']) ? $this->validation->normalizeHostname((string) $parsedUrl['host']) : null);
-
-        if ($resolvedHostname === null) {
-            throw new FindingFormException('Der Domain-Hostname konnte nicht aus der URL ermittelt werden.');
-        }
-
-        $scheme = isset($parsedUrl['scheme']) && is_string($parsedUrl['scheme']) ? strtolower($parsedUrl['scheme']) : 'https';
-        if ($scheme !== '' && $scheme !== 'http' && $scheme !== 'https') {
-            throw new FindingFormException('Nicht unterstütztes URL-Schema.');
+        ['scheme' => $scheme, 'hostname' => $resolvedHostname] = $this->validation->parseHttpUrl($url);
+        if ($hostname !== null && $hostname !== '' && $this->validation->normalizeHostname($hostname) !== $resolvedHostname) {
+            throw new FindingFormException('Die URL oder ihre Domain ist ungültig.');
         }
 
         $createOrFind = function () use (

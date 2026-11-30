@@ -18,6 +18,18 @@ const url = 'https://example.test/path';
 const other = 'http://other.example.test/path';
 const nbspQuery = 'https://list.example.test/?q=one\u00a0two.example.test/review';
 const commaQuery = 'https://compare.example.test/?sources=https://one.example.test/r5,https://two.example.test/r5';
+const invalidAuthorities = [
+  'http://internal:3000\\@allowed.example',
+  'https://allowed.example:0/path',
+  'https://allowed.example:80foo/path',
+  'https://allowed.example:/path',
+  'https://user@allowed.example/path',
+  'https://allowed.example/\ta',
+  'https://allowed.example/a b',
+  'https://.allowed.example/path',
+  'https://0x7f.0.0.0x01/path',
+  'https://faß.example/path',
+];
 const inputs = [
   '', ' ', '\t\r\n', '\u00a0', 'ordinary clipboard text', 'invalid URL',
   url, other, 'HtTpS://EXAMPLE.TEST/Exact?case=%2f#Exact', 'HTTPS://example.test',
@@ -49,6 +61,7 @@ const inputs = [
   'https://example.test/?q=one\ufefftwo.example.test/review', 'https://example.test/?q=one\u2028two.example.test/review',
   'https://example.test/?q=one\ttwo.example.test/review', 'https://example.test/?q=one two.example.test/review',
   'https://example.test/a\u0000b', 'https://example.test/a\u007fb', 'https://example.test/a\u000bb',
+  ...invalidAuthorities,
   'https://' + 'a'.repeat(64) + '.example.test/', 'https://example.test/' + 'a'.repeat(4096),
   `  ${url}  `, `\t${url}\t`, `\u00a0${url}\u00a0`, `\ufeff${url}`, `\n${url}\r\n`,
   `${url}\n${other}`, `${url}\r\n${other}\rhttps://third.example.test/`,
@@ -114,4 +127,18 @@ test('keeps exact URLs and downgrades whole pastes that need review', () => {
       assert.equal(classifyIntakeText(value, source).reject.length, 1, `${source}: ${value}`);
     }
   }
+});
+
+test('rejects ambiguous URLs on entry, approval and retry', () => {
+  for (const value of invalidAuthorities) {
+    for (const source of ['form', 'field-paste', 'background-paste', 'batch-release', 'retry']) {
+      const classified = classifyIntakeText(value, source);
+      assert.deepEqual(classified.submit, [], source + ': ' + value);
+      assert.deepEqual(classified.review, [], source + ': ' + value);
+      assert.equal(classified.reject.length, 1, source + ': ' + value);
+    }
+  }
+  const relative = classifyIntakeText('//allowed.example/path', 'form');
+  assert.deepEqual(relative.submit, []);
+  assert.deepEqual(urls(relative.review), ['https://allowed.example/path']);
 });

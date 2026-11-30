@@ -12,17 +12,17 @@
       const trimmed = value.trim();
       const explicit = absoluteScheme.test(trimmed);
       const url = explicit ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
-      if (/[\x00-\x1f\x7f\\]/.test(url) || Array.from(url).length > maxUrlLength) return null;
-      // The existing form lets the server report unsupported schemes.
-      if (!httpScheme.test(url) && source !== 'form') return null;
+      if (!httpScheme.test(url) || /[\x00-\x20\x7f\\]/.test(url) || Array.from(url).length > maxUrlLength) return null;
       const authority = url.replace(absoluteScheme, '').split(/[/?#]/, 1)[0];
       const address = /^([^:@%]+)(?::([0-9]{1,5}))?$/.exec(authority);
-      if (!address || Number(address[2]) > 65535) return null;
+      if (!address || Number(address[2]) === 0 || Number(address[2]) > 65535) return null;
 
       const host = address[1];
-      const plainHost = host.replace(/^\.+|\.+$/g, '');
+      const plainHost = host.replace(/\.$/, '');
+      if (plainHost.startsWith('.') || plainHost.endsWith('.')) return null;
       const idn = /[^\x00-\x7f]/.test(host);
-      if (idn && !allowIdn && source === 'batch-release') return null;
+      // These IDNA deviations can map to a different domain in the server policy.
+      if (idn && ((!allowIdn && source === 'batch-release') || /[\u00df\u03c2\u200c\u200d]/u.test(host.normalize('NFKC')))) return null;
       try {
         const parsed = new URL(url);
         const asciiHost = idn ? new URL('https://' + plainHost).hostname : plainHost;
@@ -30,7 +30,7 @@
         if (/^[0-9.]+$/.test(plainHost) || ipv4.test(parsed.hostname)) {
           if (!ipv4.test(plainHost) || plainHost.split('.').some((part) => Number(part) > 255)) return null;
         }
-        return { url, unchanged: url === value, immediate: explicit && httpScheme.test(url)
+        return { url, unchanged: url === value, immediate: explicit
           && host === plainHost && !idn && !whitespace.test(value) };
       } catch (_) {
         return null;

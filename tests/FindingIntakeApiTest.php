@@ -191,17 +191,27 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         }
     }
 
-    public function testIntakeRejectsInvalidIpv4HostsInSingleAndBatchRequests(): void
+    public function testIntakeRejectsAmbiguousUrlsInSingleAndBatchRequests(): void
     {
         $token = $this->intakeToken();
         $invalid = [
             $this->batchEntry('https://192.0.2.999/fixture'),
             $this->batchEntry('https://192.0.42/fixture'),
             $this->batchEntry('https://192.0.2.42.1/fixture'),
+            $this->batchEntry('http://internal:3000\@allowed.example'),
+            $this->batchEntry('https://@allowed.example/fixture'),
+            $this->batchEntry('https://allowed.example:0/fixture'),
+            $this->batchEntry('https://allowed.example:80foo/fixture'),
+            $this->batchEntry('https://allowed.example:/fixture'),
+            $this->batchEntry('https://allowed.example/a b'),
+            $this->batchEntry("https://allowed.example/fixture\0"),
+            $this->batchEntry('//allowed.example/fixture'),
+            $this->batchEntry('https://0x7f.0.0.0x01/fixture'),
+            $this->batchEntry('https://faß.example/fixture'),
         ];
         foreach ($invalid as $entry) {
             $response = $this->jsonRequest('/api/findings', ['_token' => $token, 'url' => $entry['url']]);
-            self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
+            self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode(), $entry['url']);
             self::assertSame('Die URL oder ihre Domain ist ungültig.', $this->json($response)['errorKey']);
         }
         self::assertSame(0, $this->entityManager->getRepository(Finding::class)->count([]));
@@ -210,11 +220,11 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         $response = $this->jsonRequest('/api/findings/batch', ['_token' => $token, 'entries' => [...$invalid, $valid]]);
         self::assertSame(Response::HTTP_OK, $response->getStatusCode());
         $results = $this->json($response)['results'];
-        self::assertSame(['invalid', 'invalid', 'invalid', 'created'], array_column($results, 'outcome'));
+        self::assertSame([...array_fill(0, count($invalid), 'invalid'), 'created'], array_column($results, 'outcome'));
         foreach (array_slice($results, 0, count($invalid)) as $result) {
             self::assertSame('Die URL oder ihre Domain ist ungültig.', $result['errorKey']);
         }
-        self::assertSame($valid['url'], $results[3]['finding']['url']);
+        self::assertSame($valid['url'], $results[count($invalid)]['finding']['url']);
         self::assertSame(1, $this->entityManager->getRepository(Finding::class)->count([]));
     }
 

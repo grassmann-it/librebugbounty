@@ -16,6 +16,7 @@ final class InteractiveBrowserCoordinator
         private readonly InteractiveCaptureService $captures,
         private readonly Connection $connection,
         private readonly SettingsService $settings,
+        private readonly ValidationService $validation,
     ) {}
 
     public function status(Finding $finding, string $owner, ?string $channel): array
@@ -188,14 +189,14 @@ final class InteractiveBrowserCoordinator
 
     public function assertAllowed(string $findingId, string $url, ?int $pocRevision = null): void
     {
-        $parts = parse_url($url);
-        if (!is_array($parts) || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
-            || ($parts['host'] ?? '') === '' || preg_match('/[\x00-\x20\x7f]/', str_replace(' ', '%20', $url))) {
-            throw new \RuntimeException('Unsupported interactive URL.', 409);
+        try {
+            ['hostname' => $hostname] = $this->validation->parseHttpUrl($url);
+        } catch (\InvalidArgumentException $error) {
+            throw new \RuntimeException('Unsupported interactive URL.', 409, $error);
         }
-        $row = $this->connection->fetchAssociative('SELECT COALESCE(poc_url, url) AS active_url, poc_revision, method, status, manual_assessment, '
-            .FindingWorkPolicy::checksAllowedSql($this->connection, 'finding').' AS checks_allowed FROM finding WHERE id = ?', [$findingId]);
-        if (!$row || $row['active_url'] !== $url || ($pocRevision !== null && (int) $row['poc_revision'] !== $pocRevision)
+        $row = $this->connection->fetchAssociative('SELECT COALESCE(poc_url, url) AS active_url, poc_revision, method, status, manual_assessment, d.hostname, '
+            .FindingWorkPolicy::checksAllowedSql($this->connection, 'f').' AS checks_allowed FROM finding f JOIN domain d ON d.id = f.domain_id WHERE f.id = ?', [$findingId]);
+        if (!$row || strtolower($row['hostname']) !== $hostname || $row['active_url'] !== $url || ($pocRevision !== null && (int) $row['poc_revision'] !== $pocRevision)
             || strtoupper($row['method']) !== 'GET' || in_array($row['status'], ['discarded', 'duplicate'], true)
             || $row['manual_assessment'] === 'discarded' || !(bool) $row['checks_allowed']) {
             throw new \RuntimeException('Interactive checks are not allowed or the finding changed.', 409);
