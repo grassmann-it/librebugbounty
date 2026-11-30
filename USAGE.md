@@ -125,11 +125,12 @@ selection, dialogs, statistics controls and the remote browser retain their own
 keyboard handling. Keyboard help is available from the footer keyboard button;
 ordinary buttons and forms also work without JavaScript.
 
-In **Settings**, **Immediately capture a pasted URL** is optional and off by
-default. When enabled, pasting a single URL-like value into the Intake URL field
-or outside other text fields submits through the normal intake path. There is no
-preliminary target request; server validation and exact-URL deduplication still apply. Other fields
-keep normal paste behavior. A pending save does not accept another auto-submit.
+**Immediately capture a pasted URL** is on by default. Pasting a single URL-like
+value into the Intake URL field or outside other text fields submits it through
+the normal intake path, with server validation and exact-URL deduplication. To
+review a pasted URL before saving it, turn off **Immediately capture a pasted
+URL** in **Settings** and save your preference. Other fields keep normal paste
+behavior. A pending save does not accept another auto-submit.
 
 ## Capture new images for missing-image cases
 
