@@ -91,6 +91,7 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
         foreach ([
             ['deferred', 'pending', 'fixed'],
             ['deferred', 'running', 'confirmed'],
+            ['active', 'completed', 'confirmed'],
             ['active', 'completed', 'discarded'],
         ] as [$state, $retry, $assessment]) {
             $finding = $this->finding($state.'-'.$assessment);
@@ -98,6 +99,10 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
             $due = new \DateTimeImmutable('+1 day');
             $finding->setNextDueAt($due);
             $this->entityManager->flush();
+            if ($state === 'deferred' && $assessment === 'confirmed') {
+                // Deferral clears the persisted slot while an existing entity can still hold it.
+                $db->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$id]);
+            }
             $db->insert('finding_review_disposition', [
                 'finding_id' => $id,
                 'revision' => 2,
@@ -117,7 +122,12 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
             self::assertNull($disposition['retry_token']);
             self::assertSame($retry === 'completed' ? 'completed' : 'cancelled', $disposition['retry_state']);
             self::assertSame($assessment, $this->reload($finding)->getManualAssessment());
-            self::assertNull($db->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$id]));
+            $expectedDue = match (true) {
+                $assessment !== 'confirmed' => null,
+                $state === 'active' => $due,
+                default => $finding->getCreatedAt()->modify('+'.\App\Service\RecheckPolicy::INTERVAL_DAYS.' days'),
+            };
+            self::assertSame($expectedDue?->format('Y-m-d H:i:s'), $db->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$id]));
         }
         self::assertSame([], $this->browser->browserCalls);
     }
@@ -326,13 +336,13 @@ final class FindingAssessmentWebTest extends DatabaseTestCase
 
     private function finding(string $label): Finding
     {
-        $domain = $this->entityManager->getRepository(Domain::class)->findOneBy(['hostname' => 'localhost']);
+        $domain = $this->entityManager->getRepository(Domain::class)->findOneBy(['hostname' => 'fixture.localhost']);
         if (!$domain instanceof Domain) {
-            $domain = (new Domain())->setHostname('localhost')->setScheme('http')->setAuthorized(true);
+            $domain = (new Domain())->setHostname('fixture.localhost')->setScheme('http')->setAuthorized(true);
             $this->entityManager->persist($domain);
         }
         $finding = (new Finding())->setDomain($domain)->setTitle($label)->setType('other')
-            ->setUrl('http://localhost/fixture/'.$label)->setStatus('new')->setMethod('GET')
+            ->setUrl('http://fixture.localhost/fixture/'.$label)->setStatus('new')->setMethod('GET')
             ->setPrivateNotes('fixture private note');
         $this->entityManager->persist($finding);
         $this->entityManager->flush();

@@ -485,7 +485,7 @@ final class FindingService
                 throw new \UnexpectedValueException('Der Fall ist nicht mehr vorhanden.');
             }
             // A retest can open a review window after this case was loaded.
-            $stored = $connection->fetchAssociative('SELECT fixed_review_due_at, fixed_review_observation_id, COALESCE(poc_url, url) AS effective_poc_url, poc_revision, expected_marker_revision FROM finding WHERE id = ?', [$finding->getId()]);
+            $stored = $connection->fetchAssociative('SELECT fixed_review_due_at, fixed_review_observation_id, COALESCE(poc_url, url) AS effective_poc_url, poc_revision, expected_marker_revision, next_due_at FROM finding WHERE id = ?', [$finding->getId()]);
             if ($managed && ($stored['fixed_review_due_at'] !== $finding->getFixedReviewDueAt()?->format('Y-m-d H:i:s')
                 || $stored['fixed_review_observation_id'] !== $finding->getFixedReviewObservationId()
                 || $stored['effective_poc_url'] !== $finding->getPocUrl()
@@ -569,11 +569,15 @@ final class FindingService
             ManualAssessment::FIXED => ReviewState::CONFIRMED_FIXED,
             ManualAssessment::DISCARDED => null,
         });
-        if ($locked && ReviewDispositionService::markReviewed($connection, $finding->getId(), $assessedAt)) {
+        $closedDisposition = $locked && ReviewDispositionService::markReviewed($connection, $finding->getId(), $assessedAt);
+        if ($closedDisposition && $assessment !== ManualAssessment::CONFIRMED) {
             $finding->setNextDueAt(null);
             // The managed entity may predate a scheduling update by a worker.
             $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$finding->getId()]);
         } else {
+            if ($closedDisposition && $stored['next_due_at'] !== $finding->getNextDueAt()?->format('Y-m-d H:i:s')) {
+                $finding->setNextDueAt($stored['next_due_at'] === null ? null : new \DateTimeImmutable($stored['next_due_at']));
+            }
             $this->recheckPolicy?->ensureNextDue($finding, $assessedAt);
         }
         $this->entityManager->persist($history);
