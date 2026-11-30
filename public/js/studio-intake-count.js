@@ -1,12 +1,11 @@
 (() => {
   'use strict';
-  const badge = document.querySelector('[data-footer-count="intake"]');
-  const label = document.querySelector('[data-footer-count-label="intake"]');
-  if (!badge || !label) return;
-
   const format = new Intl.NumberFormat(document.documentElement.lang);
   function render(count, period) {
     if (!Number.isInteger(count) || count < 0) return;
+    const badge = document.querySelector('[data-footer-count="intake"]');
+    const label = document.querySelector('[data-footer-count-label="intake"]');
+    if (!badge || !label) return;
     const visible = count > 0;
     const template = period === 'today' ? label.dataset.todayLabel : label.dataset.sessionLabel;
     const description = visible ? template.replace('{count}', format.format(count)) : '';
@@ -25,9 +24,15 @@
   if (document.querySelector('[data-intake]')) {
     window.LibreBugBountyIntakeCount = render;
   } else if (today) {
+    let todayCount;
+    const renderToday = () => render(todayCount, 'today');
+    document.addEventListener('studio:review-shell-replaced', renderToday);
     fetch('/api/intake/activity?view=today-count', { headers: { Accept: 'application/json' } })
       .then(response => response.ok ? response.json() : null)
-      .then(data => render(data?.count, 'today'))
+      .then(data => {
+        todayCount = data?.count;
+        renderToday();
+      })
       .catch(() => { /* Keep the server-rendered session default. */ });
   }
 })();

@@ -334,6 +334,7 @@
       if (!nextShell || !nextRoot) throw new Error('Invalid review response');
       lifecycle.abort();
       root.querySelector('[data-review-shell]').replaceWith(nextShell);
+      document.dispatchEvent(new Event('studio:review-shell-replaced'));
       ['reviewTrail', 'reviewDecisionDelay', 'reviewPreloadCount', 'total', 'remaining', 'currentId', 'reviewHost', 'reviewSkipRank', 'reviewCursorRank'].forEach((key) => { root.dataset[key] = nextRoot.dataset[key] || ''; });
       window.LibreBugBountyShortcuts?.update(page);
       document.title = page.title;

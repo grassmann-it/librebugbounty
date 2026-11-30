@@ -20,7 +20,8 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
     if (new URL(route.request().url()).origin !== new URL(base).origin) { external.push(route.request().url()); return route.abort(); }
     // This suite verifies native submission and binding refresh; queued saves
     // have their own acceptance suite.
-    if (new URL(route.request().url()).pathname === '/review/preview') return route.abort();
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/review/preview' || pathname === '/js/studio-review-queue.js') return route.abort();
     if (/\/interactive\/status$/.test(new URL(route.request().url()).pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'available', revision: 0, reconnect: false }) });
     return route.continue();
   });
@@ -63,6 +64,13 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       await page.keyboard.press('A');
       assert.equal(await binding('review.fixed').inputValue(), 'A');
       await binding('review.confirmed').fill('D');
+      const [conflict] = await save();
+      assert.equal(conflict.status(), 422);
+      assert.equal(await binding('review.confirmed').getAttribute('aria-invalid'), 'true');
+      assert.equal(await binding('review.quick_defer').getAttribute('aria-invalid'), 'true');
+      assert.equal(await binding('review.fixed').getAttribute('aria-invalid'), null);
+      assert.equal(await binding('review.confirmed').getAttribute('data-saved-value'), 'ArrowRight');
+      await binding('review.confirmed').fill('V');
       await binding('review.focus').fill('Alt+Shift+F');
       await binding('nav.inventory').fill('Alt+Shift+B');
       await binding('nav.review').fill('Alt+Shift+R');
@@ -75,7 +83,8 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       assert.equal(await binding('nav.inventory').inputValue(), 'Alt+Shift+B');
       assert.equal(await page.locator('[name=paste_submit]').isChecked(), true);
       await page.keyboard.press('Alt+Shift+E');
-      await page.waitForURL(base + '/');
+      await page.waitForURL(base + '/#studio-url');
+      await page.waitForFunction(() => document.activeElement?.id === 'studio-url');
       assert.equal(await page.locator('[data-intake]').getAttribute('data-intake-paste-submit'), '1');
       await page.locator('#studio-url').fill('ordinary text');
       await page.keyboard.press('Alt+Shift+B');
@@ -83,7 +92,7 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       await page.locator('#studio-url').evaluate(node => node.blur());
       await page.keyboard.press('Alt+Shift+B');
       await page.waitForURL(/\/findings/);
-      assert.equal(await page.locator('[data-shortcut-action="nav.inventory"] kbd').textContent(), 'Alt+Shift+B');
+      assert.equal(await page.locator('.studio-workspace-nav [data-shortcut-action="nav.inventory"]').getAttribute('aria-keyshortcuts'), 'Alt+Shift+B');
       await page.keyboard.press('Control+Shift+Digit1');
       await page.waitForURL(/\/export/);
       await page.evaluate(() => sessionStorage.removeItem('lbb.review.focus'));
@@ -91,7 +100,7 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       await page.waitForURL(/\/review/);
       await page.locator('[data-studio-review][data-review-enhanced=true]').waitFor();
       assert.equal(await page.locator('[data-review-fixed] kbd').textContent(), 'A');
-      assert.equal(await page.locator('[data-review-confirm] kbd').textContent(), 'D');
+      assert.equal(await page.locator('[data-review-confirm] kbd').textContent(), 'V');
       await idleFocus();
       await page.keyboard.press('f');
       assert.notEqual(await page.locator('[data-studio-review]').getAttribute('data-review-density'), 'compact', 'Replaced focus key is inactive');
@@ -112,9 +121,34 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       await page.keyboard.press('A');
       assert.equal(new URL(page.url()).pathname, '/review', 'Remote-browser panel owns navigation keys');
       assert.equal(assessments.length, before, 'Remote-browser panel owns decision keys');
+      // Let Skip replace the footer before the day's total can arrive.
+      const todayUrl = base + '/api/intake/activity?view=today-count';
+      let finishToday;
+      const readyToRespond = new Promise(resolve => { finishToday = resolve; });
+      let todayRequests = 0;
+      const delayToday = async route => {
+        todayRequests++;
+        await readyToRespond;
+        await route.fulfill({ json: { count: 73 } });
+      };
+      await page.route(todayUrl, delayToday);
+      await page.evaluate(() => localStorage.setItem('librebugbounty.intake.preferences.v1', JSON.stringify({ period: 'today' })));
       assert.equal((await page.goto(base + '/review')).status(), 200);
       await page.locator('[data-studio-review][data-review-enhanced=true]').waitFor();
       assert.equal(await page.locator('[data-studio-review]').getAttribute('data-current-id'), reviewedId);
+      const skipped = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/skip'));
+      await page.locator('[data-review-skip]').click();
+      assert.equal((await skipped).status(), 303);
+      await page.waitForFunction(id => document.querySelector('[data-studio-review]')?.dataset.currentId !== id, reviewedId);
+      const assessedId = await page.locator('[data-studio-review]').getAttribute('data-current-id');
+      const badge = page.locator('[data-footer-count="intake"]');
+      const badgeLabel = page.locator('[data-footer-count-label="intake"]');
+      assert.equal(await badge.isVisible(), false, 'The browser session has no captured cases');
+      finishToday();
+      await badge.filter({ hasText: /^73$/ }).waitFor();
+      const todayLabel = locale === 'de' ? '73 heute' : '73 today';
+      assert.equal(await badgeLabel.textContent(), todayLabel);
+      assert.equal(await badge.getAttribute('title'), todayLabel);
       await idleFocus();
       await page.locator('[data-shortcut-help]').click();
       await page.locator('[data-shortcut-dialog][open]').waitFor();
@@ -143,9 +177,16 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       await page.waitForFunction(() => !document.querySelector('[data-review-submitting="true"]'));
       assert.equal(assessments.length, before + 1);
       const fixture = await (await context.request.get(base + '/__studio_review_fixture')).json();
-      assert.equal(fixture.snapshot.finding.find(row => row.id === reviewedId).manual_assessment, 'fixed');
+      assert.equal(fixture.snapshot.finding.find(row => row.id === assessedId).manual_assessment, 'fixed');
+      assert.equal(await badge.isVisible(), true);
+      assert.equal(await badge.textContent(), '73');
+      assert.equal(await badgeLabel.textContent(), todayLabel);
+      assert.equal(await badge.getAttribute('title'), todayLabel);
+      assert.equal(todayRequests, 1);
+      await page.unroute(todayUrl, delayToday);
+      await page.evaluate(() => localStorage.removeItem('librebugbounty.intake.preferences.v1'));
       // AJAX review replacement must retain the configured hint and dispatcher.
-      assert.equal(await page.locator('[data-review-fixed] kbd').textContent(), 'X');
+      assert.equal(await page.locator('[data-review-fixed] kbd').textContent(), 'A');
       assert.equal(await page.locator('[data-review-density-toggle] kbd').textContent(), 'Space');
       await idleFocus();
       await page.keyboard.press('A');
@@ -160,7 +201,7 @@ assert.ok(base && ['127.0.0.1', 'localhost', 'web'].includes(new URL(base).hostn
       await page.goto(base + '/settings');
       await page.locator('.studio-shortcut-editor summary').click();
       await binding('review.fixed').fill('');
-      await binding('review.skip').fill('S');
+      await binding('review.skip').fill('J');
       await binding('review.focus').fill('Enter');
       await save();
       await page.goto(base + '/review');
