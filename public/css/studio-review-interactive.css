@@ -68,11 +68,11 @@
 .interactive-actions form { margin: 0; min-width: 0; }
 .interactive-actions > form:first-child { display: grid; gap: 6px; justify-items: start; }
 /* This standalone page does not load the Review workspace stylesheet. */
-.interactive-shell button { min-height: 40px; padding: 8px 12px; border: 1px solid #4a5769; border-radius: 5px; background: #283241; color: #dce6f4; cursor: pointer; }
-.interactive-shell button:hover { border-color: #8096b6; background: #334155; }
+.interactive-shell button { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line-field); border-radius: 5px; background: var(--c-raised); color: var(--c-text); cursor: pointer; }
+.interactive-shell button:hover { border-color: var(--c-accent); background: var(--c-hover); }
 .interactive-shell button:disabled { opacity: .5; cursor: default; }
-.interactive-shell .review-button-primary { background: #88d2ae; border-color: #87c9ac; color: #122d20; }
-.interactive-shell .review-button-primary:hover { background: #a0e0c1; }
+.interactive-shell .review-button-primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.interactive-shell .review-button-primary:hover { background: var(--c-accent-hover); }
 .review-key { min-width: 40px; }
 
 @media (max-width: 760px) {
@@ -109,13 +109,13 @@
 .novnc-panel[data-state="busy"] .novnc-badge,
 .novnc-panel[data-capture-locked="true"] .novnc-badge { border-color: var(--studio-amber); color: var(--studio-amber); }
 .novnc-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.novnc-panel button { padding: 9px 13px; min-height: 42px; max-width: 100%; border: 1px solid #546176; border-radius: 6px; background: #283241; color: var(--studio-text); cursor: pointer; font: inherit; }
-.novnc-panel button:hover { background: #334155; border-color: #8096b6; }
+.novnc-panel button { padding: 9px 13px; min-height: 42px; max-width: 100%; border: 1px solid var(--line-field); border-radius: 6px; background: var(--c-raised); color: var(--c-text); cursor: pointer; font: inherit; }
+.novnc-panel button:hover { background: var(--c-hover); border-color: var(--c-accent); }
 .novnc-panel button:disabled { opacity: .5; cursor: default; }
-.novnc-panel button.novnc-primary { background: #88d2ae; color: #122d20; border-color: #87c9ac; font-weight: 600; }
-.novnc-panel button.novnc-primary:hover { background: #a0e0c1; }
+.novnc-panel button.novnc-primary { background: var(--c-accent); color: var(--c-on-accent); border-color: var(--c-accent); font-weight: 600; }
+.novnc-panel button.novnc-primary:hover { background: var(--c-accent-hover); }
 .novnc-expiry { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
-.novnc-viewport { position: relative; min-height: 260px; height: clamp(280px, 52vh, 800px); width: 100%; overflow: hidden; background: #090c10; border: 1px solid var(--studio-line); border-radius: 8px; }
+.novnc-viewport { position: relative; min-height: 260px; height: clamp(280px, 52vh, 800px); width: 100%; overflow: hidden; background: var(--c-stage); border: 1px solid var(--studio-line); border-radius: 8px; }
 .novnc-placeholder { min-height: 100%; padding: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: var(--studio-muted); }
 .novnc-placeholder strong { color: var(--studio-text); font-size: 18px; }
 .novnc-placeholder-icon { font-size: 40px; color: var(--studio-blue); }
@@ -124,8 +124,8 @@
 .novnc-screen canvas { outline-offset: -3px; }
 .novnc-last-frame { margin: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .novnc-last-frame canvas { min-height: 0; max-height: calc(100% - 48px); max-width: 100%; object-fit: contain; }
-.novnc-last-frame figcaption { padding: 8px; font-size: 12px; color: var(--studio-amber); text-align: center; }
-.novnc-notice, .novnc-confirm, .novnc-dialog { padding: 12px; border: 1px solid var(--studio-amber); border-radius: 6px; background: #30291e; }
+.novnc-last-frame figcaption { padding: 8px; font-size: 12px; color: var(--c-warn); text-align: center; }
+.novnc-notice, .novnc-confirm, .novnc-dialog { padding: 12px; border: 1px solid var(--c-warn); border-radius: 6px; background: var(--c-warn-surface); color: var(--c-text); }
 .novnc-confirm p { margin-bottom: 10px; }
 .novnc-confirm button + button { margin-inline-start: 8px; }
 .novnc-poc { min-width: 0; margin: 0 0 12px; padding: 12px; border: 1px solid var(--studio-line); border-radius: 6px; }
@@ -150,7 +150,7 @@
 .novnc-capture-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .novnc-panel[data-dialog-capture-state="captured"] .novnc-capture { border-color: var(--studio-green); }
 .novnc-panel[data-dialog-capture-state="failed"] .novnc-capture,
-.novnc-panel[data-dialog-capture-state="exhausted"] .novnc-capture { border-color: var(--studio-amber); background: #30291e; }
+.novnc-panel[data-dialog-capture-state="exhausted"] .novnc-capture { border-color: var(--c-warn); background: var(--c-warn-surface); color: var(--c-text); }
 .novnc-shell { width: min(1800px, 100%); margin: 0 auto; }
 .novnc-shell .novnc-viewport { height: clamp(280px, 64vh, 1000px); }
 /* Fullscreen keeps local controls reachable; the remote framebuffer takes the
@@ -158,7 +158,7 @@
 .novnc-panel[data-fullscreen="true"] {
   position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100dvh;
   max-width: none; margin: 0; min-height: 0; padding: 10px; border: 0;
-  border-radius: 0; gap: 8px; overflow: auto; background: #11161d;
+  border-radius: 0; gap: 8px; overflow: auto; background: var(--c-panel);
 }
 .novnc-panel[data-fullscreen="true"] .novnc-heading { align-items: center; }
 .novnc-panel[data-fullscreen="true"] .novnc-heading strong { font-size: 16px; }
@@ -175,10 +175,10 @@
   .novnc-viewport { height: 46vh; min-height: 240px; }
   .novnc-toolbar button { flex: 1 1 140px; }
 }
-.novnc-retained { border: 1px solid #486b50; border-radius: 8px; padding: 12px; }
+.novnc-retained { border: 1px solid var(--c-ok); border-radius: 8px; padding: 12px; }
 .novnc-retained p { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 13px; }
 .novnc-preview:not([hidden]) {
-  position: fixed; inset: 0; z-index: 120; background: #11161d;
+  position: fixed; inset: 0; z-index: 120; background: var(--c-overlay);
   padding: 16px; overflow: auto; display: flex; flex-direction: column; gap: 12px;
 }
 .novnc-preview img { width: 100%; height: auto; object-fit: contain; min-height: 0; flex: 1; }

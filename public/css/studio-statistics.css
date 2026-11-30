@@ -138,6 +138,15 @@ a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #2
 .stat-aging-list .stat-row-count { font-size: 23px; }
 .stat-aging-list li:last-child a { border-color: #625342; background: #29272a; }
 .stat-aging-list li:last-child .stat-row-count { color: #e8c48c; }
+[data-follow-up-statistics] { color: var(--c-text); border-color: var(--line); background: var(--c-panel); }
+[data-follow-up-statistics] .stat-card-heading h2,
+[data-follow-up-statistics] .stat-aging-list li .stat-row-count { color: var(--c-text); }
+[data-follow-up-statistics] :is(.stat-card-heading p, .stat-card-note, .stat-row-label) { color: var(--c-muted); }
+[data-follow-up-statistics] .stat-card-eyebrow { color: var(--c-muted) !important; }
+[data-follow-up-statistics] h3 { margin: 18px 0 10px; font-size: var(--fs-data); font-weight: var(--fw-semibold); }
+[data-follow-up-statistics] .stat-aging-list li a { border-color: var(--line-field); background: var(--c-raised); }
+[data-follow-up-statistics] .stat-aging-list li a:hover { border-color: var(--c-accent); background: var(--c-hover); }
+[data-follow-up-statistics] .stat-aging-list a:hover .stat-row-label { color: var(--c-text); }
 .stat-heatmap-svg { display: block; width: 100%; height: auto; min-height: 108px; }
 .stat-heatmap-wrap { min-width: 0; }
 .stat-heatmap-scroll-hint { display: none; }
