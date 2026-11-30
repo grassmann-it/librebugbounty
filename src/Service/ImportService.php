@@ -4,14 +4,11 @@ namespace App\Service;
 
 use App\Dto\ImportResult;
 use App\Value\FindingStatus;
-use Symfony\Component\Filesystem\Filesystem;
 
 final class ImportService
 {
     public function __construct(
-        private readonly DomainService $domainService,
         private readonly FindingService $findingService,
-        private readonly Filesystem $filesystem = new Filesystem(),
     ) {
     }
 
@@ -40,12 +37,8 @@ final class ImportService
             [$hostname, $type, $severity, $url, $payload, $expectedEvidence] = array_pad($parts, 6, null);
 
             try {
-                $domainResult = $this->domainService->upsertDomain($hostname, 'https', true);
-                if ($domainResult->created) {
-                    $result->domainsCreated++;
-                }
-
-                $this->findingService->createFinding(
+                // Finding creation validates URL and hostname before the domain upsert.
+                $created = $this->findingService->createFindingResult(
                     hostname: $hostname,
                     title: sprintf('%s from imported TXT list', $type),
                     type: $type,
@@ -58,6 +51,9 @@ final class ImportService
                     status: FindingStatus::NEW,
                     allowUnauthorizedStore: true,
                 );
+                if ($created->domainCreated) {
+                    $result->domainsCreated++;
+                }
                 $result->findingsCreated++;
             } catch (\Throwable $exception) {
                 $result->skipped++;

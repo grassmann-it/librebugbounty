@@ -9,11 +9,14 @@ use App\Service\ValidationService;
 
 final class ImportServiceTest extends UnitTestCase
 {
-    public function testImportTxtCreatesDomainsAndFindings(): void
+    public function testImportTxtValidatesUrlBeforeCreatingOrAuthorizingDomains(): void
     {
         $tmp = tempnam(APP_TEST_ROOT, 'import-');
         file_put_contents($tmp, <<<TXT
 # comment
+mismatch.example | reflected_xss | medium | https://other.example/search | token | token
+existing.example | reflected_xss | medium | https://other.example/search | token | token
+malformed.example | reflected_xss | medium | https://malformed.example:invalid/search | token | token
 example.com | reflected_xss | medium | https://example.com/search?q=token | token | token
 TXT);
 
@@ -21,21 +24,15 @@ TXT);
         $entityManager = $this->createEntityManagerMock();
         $this->wirePersistCallbacks($entityManager, $repos['domains'], $repos['evidence'], $repos['findings'], $repos['retestRuns']);
 
+        $validation = new ValidationService($this->createValidator());
+        $domains = new DomainService($repos['domains'], $entityManager, $validation);
+        $existing = $domains->upsertDomain('existing.example')->domain;
         $service = new ImportService(
-            new DomainService(
-                $repos['domains'],
-                $entityManager,
-                new ValidationService($this->createValidator()),
-            ),
             new FindingService(
-                new DomainService(
-                    $repos['domains'],
-                    $entityManager,
-                    new ValidationService($this->createValidator()),
-                ),
+                $domains,
                 $repos['findings'],
                 $entityManager,
-                new ValidationService($this->createValidator()),
+                $validation,
                 $this->storage,
             ),
         );
@@ -44,8 +41,10 @@ TXT);
 
         self::assertSame(1, $result->domainsCreated);
         self::assertSame(1, $result->findingsCreated);
-        self::assertSame(0, $result->skipped);
-        self::assertCount(1, $repos['domains']->findAllOrdered());
+        self::assertSame(3, $result->skipped);
+        self::assertCount(3, $result->errors);
+        self::assertCount(2, $repos['domains']->findAllOrdered());
+        self::assertFalse($existing->isAuthorized());
         self::assertCount(1, $repos['findings']->findByDomainAndStatus());
     }
 }

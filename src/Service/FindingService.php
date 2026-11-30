@@ -184,7 +184,7 @@ final class FindingService
         });
     }
 
-    private function createFindingResult(
+    public function createFindingResult(
         string $url,
         ?string $hostname = null,
         ?string $title = null,
@@ -243,7 +243,8 @@ final class FindingService
                     throw new FindingFormException('Unbekannte Fundart.');
                 }
             }
-            $domain = $this->domainService->upsertDomain($resolvedHostname, $scheme, true)->domain;
+            $domainResult = $this->domainService->upsertDomain($resolvedHostname, $scheme, true);
+            $domain = $domainResult->domain;
             $existing = $this->findings->findOneByDomainAndUrl($domain, $url);
             if ($existing instanceof Finding) {
                 return new FindingCreateResult($existing, false);
@@ -298,7 +299,7 @@ final class FindingService
                 ]);
             }
 
-            return new FindingCreateResult($finding, true);
+            return new FindingCreateResult($finding, true, domainCreated: $domainResult->created);
         };
 
         // Browser intake may append its confirmed contribution in the same

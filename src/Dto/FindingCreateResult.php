@@ -10,6 +10,7 @@ final readonly class FindingCreateResult
         public Finding $finding,
         public bool $created,
         public bool $replayed = false,
+        public bool $domainCreated = false,
     ) {
     }
 }
