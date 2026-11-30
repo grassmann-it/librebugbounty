@@ -2185,8 +2185,11 @@
       const shortcut = pasteShortcut;
       if (shortcut) {
         shortcut.submit = submit;
-        // Some platforms omit the V keyup while the modifier is held.
-        shortcut.timer = setTimeout(() => finishPasteShortcut(shortcut), 200);
+        // Some platforms omit both keyups. Release only this shortcut when it times out.
+        shortcut.timer = setTimeout(() => {
+          if (pasteShortcut === shortcut) pasteShortcut = undefined;
+          finishPasteShortcut(shortcut);
+        }, 200);
       } else setTimeout(submit, 150);
     }
 

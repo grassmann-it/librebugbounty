@@ -466,12 +466,23 @@ async function main() {
     const metaResult = await metaPost;
     assert.equal(metaResult.status(), 201);
     assert.equal(new URLSearchParams(metaResult.request().postData()).get('url'), metaUrl);
-    await direct.keyboard.up('Meta');
-    await direct.keyboard.up('v');
     await idle(direct);
     assert.equal(posts.length, directPosts + 4);
     stored++;
-    mark('Meta+V submits once when the paste event arrives without a V keyup');
+
+    const afterTimeoutUrl = 'https://paste.example/context-after-timeout';
+    const afterTimeoutPost = direct.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
+    assert.equal(await paste(direct, '#studio-url', afterTimeoutUrl), true);
+    await direct.clock.runFor(150);
+    const afterTimeoutResult = await afterTimeoutPost;
+    assert.equal(afterTimeoutResult.status(), 201);
+    assert.equal(new URLSearchParams(afterTimeoutResult.request().postData()).get('url'), afterTimeoutUrl);
+    await direct.keyboard.up('Meta');
+    await direct.keyboard.up('v');
+    await idle(direct);
+    assert.equal(posts.length, directPosts + 5);
+    stored++;
+    mark('Meta+V submits once without either keyup and the next context-menu paste still submits');
 
     assert.ok(posts.every(post => ['/api/findings', '/api/findings/batch'].includes(new URL(post.url).pathname)));
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
