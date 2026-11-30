@@ -34,7 +34,16 @@ $productLink = static function (string $group) use ($workspaceGroups, $workspace
     </nav>
     <details class="lbb-workspace-picker" data-workspace-picker>
       <summary>
-        <span><?= $escape($t('Bereiche')) ?><?php if (in_array($activeProductGroup, $pickerGroups, true) || $workspaceGroup === 'services'): ?> <strong><?= $escape($workspaceLabel) ?></strong><?php endif; ?></span>
+        <span>
+          <?php if ($activeProductGroup === 'inbox'): ?>
+            <span class="lbb-visually-hidden"><?= $escape($t('Bereiche')) ?></span>
+          <?php else: ?>
+            <?= $escape($t('Bereiche')) ?>
+          <?php endif; ?>
+          <?php if (in_array($activeProductGroup, $pickerGroups, true) || $workspaceGroup === 'services'): ?>
+            <strong><?= $escape($workspaceLabel) ?></strong>
+          <?php endif; ?>
+        </span>
         <?= $icon('chev-down') ?>
       </summary>
       <nav aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">

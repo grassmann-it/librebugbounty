@@ -157,6 +157,11 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       assert.equal(await page.locator('main h1').innerText(), inboxLabel);
       assert.ok((await page.title()).startsWith(inboxLabel + ' · '));
       assert.equal((await productNav.locator('a[href="/inbox"]').textContent()).trim(), inboxLabel);
+      if (mobile) {
+        const current = picker.locator('summary > span');
+        assert.equal(await current.locator('strong').innerText(), inboxLabel);
+        assert.equal(await current.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+      }
       assert.equal(await productNav.locator('a[href="/inbox"]').getAttribute('aria-current'), 'true');
       assert.deepEqual(await page.locator('[data-inbox-count]').allTextContents(), ['1', '1', '1', '1']);
       assert.equal(await page.locator('[data-inbox-row]').count(), 4);
