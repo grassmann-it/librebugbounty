@@ -2,7 +2,10 @@
 namespace App\Tests;
 
 use App\Entity\Domain;
+use App\Entity\Evidence;
 use App\Entity\Finding;
+use App\Entity\FindingReviewAcknowledgement;
+use App\Entity\RetestRun;
 use App\Service\EvidenceStorageInterface;
 use App\Service\FindingDetailService;
 use App\Service\FindingService;
@@ -13,6 +16,52 @@ use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
 final class SemanticReviewTransitionTest extends DatabaseTestCase
 {
+    public function testClassificationAcknowledgementKeepsRetestNoticeEvidenceAndActiveDisposition(): void
+    {
+        $db = $this->entityManager->getConnection();
+        $findings = self::getContainer()->get(FindingService::class);
+        $finding = $findings->createFinding('https://semantic.test/assessment');
+        $id = $finding->getId();
+        $findings->assess($finding, 'confirmed');
+        $notices = self::getContainer()->get(ReviewNoticeService::class);
+        $decisionKey = $notices->get($id)->decisionKey;
+        $evidence = (new Evidence())->setFinding($finding)->setKind('note')->setValue('Previously selected evidence');
+        $prior = new FindingReviewAcknowledgement($finding, $decisionKey, 'confirmed', [], [], evidenceId: $evidence->getId());
+        $run = (new RetestRun())->setFinding($finding)->setMode('browser')->setResult('fixed')->setFinishedAt(new \DateTimeImmutable());
+        foreach ([$evidence, $prior, $run] as $record) {
+            $this->entityManager->persist($record);
+        }
+        $this->entityManager->flush();
+        $db->insert('finding_review_disposition', [
+            'finding_id' => $id, 'revision' => 1, 'state' => 'active', 'reason' => 'other', 'changed_at' => '2026-10-01 08:00:00',
+        ]);
+        $db->executeStatement('CREATE TABLE finding_report_revision (finding_id TEXT, revision INTEGER, snapshot_json TEXT)');
+        $db->executeStatement('CREATE VIEW finding_report_current AS SELECT * FROM finding_report_revision WHERE revision = 2');
+        foreach ([1 => ['internal_information_exposed'], 2 => ['coverage_limited']] as $revision => $tags) {
+            $db->insert('finding_report_revision', [
+                'finding_id' => $id,
+                'revision' => $revision,
+                'snapshot_json' => json_encode([
+                    'decisionRevision' => $revision, 'tags' => $tags,
+                    'decidedAt' => $finding->getAssessedAt()->modify('-1 second')->format(DATE_ATOM),
+                ], JSON_THROW_ON_ERROR),
+            ]);
+        }
+        self::assertEqualsCanonicalizing(['classification_changed', 'contradiction'], array_column($notices->get($id)->observations, 'reason'));
+
+        $csrf = $this->createMock(CsrfTokenManagerInterface::class);
+        $csrf->method('getToken')->willReturn(new CsrfToken('fixture', 'signed'));
+        $csrf->method('isTokenValid')->willReturn(true);
+        $queue = new ReviewQueueService($this->entityManager, self::getContainer()->get(EvidenceStorageInterface::class), self::getContainer()->get(FindingDetailService::class), $findings, $csrf, $notices);
+        $queue->assess($id, 'acknowledge_change', null, null, null, $queue->contextToken($id, $queue->fingerprint($id)), true);
+
+        self::assertSame([$run->getId()], array_column($notices->get($id)->observations, 'id'));
+        self::assertSame('active', $db->fetchOne('SELECT state FROM finding_review_disposition WHERE finding_id = ?', [$id]));
+        self::assertSame($evidence->getId(), $db->fetchOne('SELECT evidence_id FROM finding_review_acknowledgement WHERE finding_id = ? AND decision_key = ? ORDER BY rowid DESC LIMIT 1', [$id, $decisionKey]));
+        $states = $db->fetchOne('SELECT known_observation_states FROM finding_review_acknowledgement WHERE finding_id = ? AND decision_key = ?', [$id, 'semantic:'.$id]);
+        self::assertSame(['__report_semantic'], array_keys(json_decode($states, true, flags: JSON_THROW_ON_ERROR)));
+    }
+
     public function testClaimFreeChangeEntersQueueAndExplicitAckKeepsVerdictEmptyAndDeduplicates(): void
     {
         $db=$this->entityManager->getConnection();

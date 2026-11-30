@@ -562,19 +562,27 @@ final class ReviewQueueService
                     throw new \UnexpectedValueException('Der gewählte Screenshot ist inzwischen nicht mehr lesbar. Bitte die Bewertungsgrundlage erneut prüfen.');
                 }
             }
-            if ($assessment === 'acknowledge_change') {
-                $notice = $this->notices->get($id);
-                if (!array_filter($notice?->observations ?? [], static fn(array $entry): bool => ($entry['reason'] ?? null) === 'classification_changed')) throw new \InvalidArgumentException('Kein offener Klassifikationshinweis vorhanden.');
-                $ack = new FindingReviewAcknowledgement($finding, $notice->decisionKey, $finding->getManualAssessment() ?? 'observed', $this->notices->states($id), array_column($notice->observations, 'id'));
-                $this->entityManager->persist($ack);
-                $this->entityManager->flush();
-            } elseif ($assessment === 'acknowledge_waf_block') {
-                $notice = $this->notices->get($id);
-                $this->acknowledgeWafNotices($finding, $notice?->observations ?? [], true);
-                if (array_filter($notice?->observations ?? [], static fn(array $entry): bool => ($entry['reason'] ?? null) === 'classification_changed')) {
-                    $ack = new FindingReviewAcknowledgement($finding, $notice->decisionKey, $finding->getManualAssessment() ?? 'observed', $this->notices->states($id), array_column($notice->observations, 'id'));
+            if (in_array($assessment, ['acknowledge_change', 'acknowledge_waf_block'], true)) {
+                $observations = $this->notices->get($id)?->observations ?? [];
+                if ($assessment === 'acknowledge_waf_block') {
+                    $this->acknowledgeWafNotices($finding, $observations, true);
+                }
+                $classificationChanges = array_values(array_filter($observations, static fn (array $entry): bool => $entry['reason'] === 'classification_changed'));
+                $semantic = $classificationChanges[0] ?? null;
+                if ($semantic !== null) {
+                    // Semantic acknowledgements must never replace the retest
+                    // baseline or the evidence reference of a keep decision.
+                    $ack = new FindingReviewAcknowledgement(
+                        $finding,
+                        'semantic:'.$id,
+                        $finding->getManualAssessment() ?? 'observed',
+                        ['__report_semantic' => json_encode($semantic['after'], JSON_THROW_ON_ERROR)],
+                        [$semantic['id']],
+                    );
                     $this->entityManager->persist($ack);
                     $this->entityManager->flush();
+                } elseif ($assessment === 'acknowledge_change') {
+                    throw new \InvalidArgumentException('Kein offener Klassifikationshinweis vorhanden.');
                 }
             } elseif ($assessment === 'keep') {
                 $notice = $this->notices->get($id);
@@ -611,7 +619,7 @@ final class ReviewQueueService
                 }
                 else $this->applyClaimDecisions($finding, $assessment, $claimDecisions);
             }
-            if (ReviewDispositionService::available($connection)) {
+            if (in_array($assessment, ['confirmed', 'fixed', 'discarded', 'keep'], true) && ReviewDispositionService::available($connection)) {
                 $connection->executeStatement("UPDATE finding_review_disposition SET state = 'reviewed', revision = revision + 1, changed_at = ? WHERE finding_id = ? AND state = 'active'", [(new \DateTimeImmutable())->format('Y-m-d H:i:s'), $id]);
             }
             if ($selectionPlan !== null && $this->reports?->available()) {
