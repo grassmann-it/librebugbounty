@@ -3,18 +3,20 @@
 The release history of LibreBugBounty. Historical dates below follow the
 repository's tagged commits.
 
-## 2.2.1 — Cribrum (unreleased)
+## 2.2.1 — Cribrum (2026-11-30)
 
-Reworked UI in preparation for the 2.3.0 release.
+A UI and UX retouch that prepares Studio for the larger LibreBugBounty 2.3.0
+release with AI support.
 
 - Studio has a refreshed layout, System, Light and Dark themes, a command
-  palette, and a dock for Add, Review, Inbox, Cases, Statistics and Export.
+  palette, and a dock for Intake, Review, Follow-ups, Cases, Statistics and Export.
+  Intake shows how many cases you added in this session or today.
   Review shows how many cases have readable screenshots.
 - Paste one URL or a list into Intake. A checklist flags duplicates and invalid
   entries. Pending submissions survive a reload. Recent activity and session
   progress make it easier to resume or merge earlier work.
 - Review puts evidence beside the case and its decision controls. Pending
-  verdicts, skips and deferrals can be retried after an interruption. The Inbox
+  verdicts, skips and deferrals can be retried after an interruption. Follow-ups
   brings together open workbasket reminders.
 - Findings shows evidence and status in each row. Select across pages to defer,
   reclassify locally or export the selected cases.
