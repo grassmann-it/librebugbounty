@@ -107,7 +107,7 @@ async function main() {
       : ['full, reproducible URL', 'does not add a payload', 'does not strictly determine', 'in the background', 'No report is sent', '2 hr 30 min without intake', 'Opening the page and reviewing cases do not extend it', 'exact same URL', 'marker, note, evidence, and decisions remain unchanged', `${interval} days`, `${backoff} days`, 'queue', 'Fixed and discarded']) {
       assert.ok(text.includes(expected), `${locale}: Missing help content: ${expected}`);
     }
-    assert.equal(await content.locator('a[href="/settings"]').count(), 1);
+    assert.equal(await content.locator('a[href="/settings#settings-recheck-interval"]').count(), 1);
   }
 
   async function layout(page, locale, width) {

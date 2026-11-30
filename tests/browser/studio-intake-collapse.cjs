@@ -246,14 +246,15 @@ async function main() {
     assert.equal(await notice.textContent(), '');
     assert.equal(await previous.isVisible(), true);
 
-    const desktop = page.locator('.lbb-product-bar > .studio-workspace-nav');
+    const dock = page.locator('.lbb-product-bar');
+    const desktop = dock.locator(':scope > .studio-workspace-nav');
     const picker = page.locator('[data-workspace-picker]');
     for (const width of [700, 701, 820, 860, 861, 960, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       assert.equal(await desktop.isVisible(), width > 860, `${width}px desktop navigation`);
       assert.equal(await picker.isVisible(), width <= 860, `${width}px workspace picker`);
       if (width > 860) {
-        const boxes = await desktop.locator('a').evaluateAll(links => links.map(link => {
+        const boxes = await dock.locator(':scope > a:visible, :scope > nav > a:visible').evaluateAll(links => links.map(link => {
           const { left, right } = link.getBoundingClientRect();
           return { left, right, scroll: link.scrollWidth, client: link.clientWidth };
         }));
@@ -262,9 +263,11 @@ async function main() {
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('[data-workspace-picker] > summary').click();
-    const mobileReview = page.getByRole('link', { name: 'Prüfen Bildbereite Fälle: 8' });
+    const mobileReview = dock.locator(':scope > a.lbb-product-mobile[data-footer-review-count]');
+    assert.equal(await mobileReview.isVisible(), true);
     assert.equal(await mobileReview.getAttribute('href'), '/review');
+    assert.match(await mobileReview.innerText(), /Prüfen/);
+    assert.equal(await picker.locator('[data-footer-review-count]').count(), 0);
     await page.close();
     mark('Live Review badge in both footers, stale and recovery states, milestone announcement and previous-session summary');
   }
