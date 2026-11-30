@@ -4,14 +4,16 @@ $reviewReadyCount = $workspace === 'review' && ($view ?? null) instanceof \App\D
 $intakeCount = ($request ?? null)?->attributes->get('studio_intake_session_count')?->__invoke() ?? 0;
 $intakeCountLabel = $intakeCount > 0 ? $t('nav.intake_session_count', ['count' => $intakeCount]) : '';
 $activeProductGroup = $workspace === 'export' ? 'export' : $workspaceGroup;
-$pickerGroups = array_diff(array_keys($workspaceGroups), ['intake', 'export']);
-$productLink = static function (string $group) use ($workspaceGroups, $workspace, $activeProductGroup, $reviewReadyCount, $intakeCount, $intakeCountLabel, $navigationShortcut, $escape, $icon, $t): void {
+$desktopGroups = array_diff(array_keys($workspaceGroups), ['intake', 'export']);
+$pickerGroups = array_diff(array_keys($workspaceGroups), ['intake', 'review']);
+$pickerLabel = $workspaceGroups[$activeProductGroup][1] ?? $workspaceLabel;
+$productLink = static function (string $group, string $class = '') use ($workspaceGroups, $workspace, $activeProductGroup, $reviewReadyCount, $intakeCount, $intakeCountLabel, $navigationShortcut, $escape, $icon, $t): void {
     [$href, $label, $glyph] = $workspaceGroups[$group];
     $shortcut = $workspaceGroups[$group][3] ?? null;
     $filteredExport = $group === 'export' && $workspace === 'inventory';
     $shortcutLabel = $filteredExport ? $t('Filter exportieren') : $label;
     ?>
-      <a href="<?= $escape($href) ?>"<?= $shortcut === null ? '' : $navigationShortcut($shortcut, $shortcutLabel) ?><?= $activeProductGroup === $group ? ' aria-current="true"' : '' ?><?= $group === 'review' ? ' data-footer-review-count' : '' ?><?php if ($filteredExport): ?> data-export-selection aria-label="<?= $escape($shortcutLabel) ?>"<?php endif; ?>>
+      <a href="<?= $escape($href) ?>"<?php if ($class !== ''): ?> class="<?= $escape($class) ?>"<?php endif; ?><?= $shortcut === null ? '' : $navigationShortcut($shortcut, $shortcutLabel) ?><?= $activeProductGroup === $group ? ' aria-current="true"' : '' ?><?= $group === 'review' ? ' data-footer-review-count' : '' ?><?php if ($filteredExport): ?> data-export-selection aria-label="<?= $escape($shortcutLabel) ?>"<?php endif; ?>>
         <?= $icon($glyph) ?>
         <span class="lbb-product-label"><?= $escape($label) ?>
         <?php if ($group === 'review'): ?>
@@ -30,27 +32,24 @@ $productLink = static function (string $group) use ($workspaceGroups, $workspace
   <div class="lbb-product-bar">
     <?php $productLink('intake'); ?>
     <nav class="studio-workspace-nav" aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">
-      <?php foreach ($pickerGroups as $group) $productLink($group); ?>
+      <?php foreach ($desktopGroups as $group) $productLink($group); ?>
     </nav>
+    <?php $productLink('export', 'lbb-product-desktop'); ?>
+    <?php $productLink('review', 'lbb-product-mobile'); ?>
     <details class="lbb-workspace-picker" data-workspace-picker>
-      <summary>
-        <span>
-          <?php if ($activeProductGroup === 'inbox'): ?>
-            <span class="lbb-visually-hidden"><?= $escape($t('Bereiche')) ?></span>
-          <?php else: ?>
-            <?= $escape($t('Bereiche')) ?>
-          <?php endif; ?>
-          <?php if (in_array($activeProductGroup, $pickerGroups, true) || $workspaceGroup === 'services'): ?>
-            <strong><?= $escape($workspaceLabel) ?></strong>
-          <?php endif; ?>
-        </span>
+      <summary<?= in_array($activeProductGroup, $pickerGroups, true) ? ' data-current-workspace' : '' ?>>
+        <?php if ($pickerLabel !== ''): ?>
+          <span class="lbb-visually-hidden"><?= $escape($t('Bereiche')) ?></span>
+          <strong><?= $escape($pickerLabel) ?></strong>
+        <?php else: ?>
+          <span><?= $escape($t('Bereiche')) ?></span>
+        <?php endif; ?>
         <?= $icon('chev-down') ?>
       </summary>
       <nav aria-label="<?= $escape($t('Arbeitsbereiche')) ?>">
         <?php foreach ($pickerGroups as $group) $productLink($group); ?>
       </nav>
     </details>
-    <?php $productLink('export'); ?>
   </div>
 </footer>
 <template data-shortcut-links>

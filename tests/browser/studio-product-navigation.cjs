@@ -106,12 +106,17 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       const bar = page.locator('.lbb-product-bar');
       const desktop = bar.locator('.studio-workspace-nav');
       const picker = bar.locator('[data-workspace-picker]');
+      const summary = picker.locator('summary');
       const productNav = mobile ? picker.locator('nav') : desktop;
       const chooseWorkspace = async path => {
-        if (mobile) await picker.locator('summary').click();
+        if (mobile) await summary.click();
         await productNav.locator('a[href="' + path + '"]').click();
         await page.waitForURL(new URL(path, base).href);
       };
+      const reviewLink = (mobile ? bar.locator(':scope > a') : desktop.locator('a'))
+        .filter({ has: page.locator('[data-footer-count="review"]') });
+      const exportLink = (mobile ? productNav.locator('a') : bar.locator(':scope > a'))
+        .and(page.locator('[data-shortcut-action="nav.export"]'));
 
       await open('/settings');
       const binding = page.locator('[name="shortcut_bindings[nav.review]"]');
@@ -133,15 +138,19 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       assert.equal(await page.locator('[data-studio-header] [data-shortcut-action="nav.intake"]').count(), 0);
       assert.equal(await intakeLink.getAttribute('href'), '/#studio-url');
       assert.equal((await intakeLink.innerText()).trim(), locale === 'de' ? 'Erfassen' : 'Intake');
-      assert.equal(await bar.locator('[data-shortcut-action="nav.export"]').getAttribute('href'), '/export');
+      assert.equal(await intakeLink.getAttribute('aria-current'), 'true');
+      assert.equal(await exportLink.getAttribute('href'), '/export');
+      assert.equal(await exportLink.isVisible(), !mobile);
+      assert.equal(await reviewLink.isVisible(), true);
+      if (mobile) assert.equal(await summary.locator('strong').innerText(), locale === 'de' ? 'Erfassen' : 'Intake');
 
       const bounds = await bar.boundingBox();
       assert.equal(bounds.y + bounds.height, height);
       assert.equal(bounds.height, 60);
       assert.equal(await bar.evaluate(node => node.scrollWidth), width);
       const targets = await productNav.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')));
-      assert.deepEqual(targets, ['/review', '/inbox', '/findings', '/statistics']);
-      const count = await productNav.locator('[data-footer-count="review"]').getAttribute('data-studio-review-ready-count');
+      assert.deepEqual(targets, mobile ? ['/inbox', '/findings', '/statistics', '/export'] : ['/review', '/inbox', '/findings', '/statistics']);
+      const count = await reviewLink.locator('[data-footer-count="review"]').getAttribute('data-studio-review-ready-count');
       assert.ok(Number(count) > 0);
       if (!mobile) {
         const aboveLabel = await productNav.locator('a').evaluateAll(links => links.every(link => {
@@ -158,8 +167,8 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       assert.ok((await page.title()).startsWith(inboxLabel + ' · '));
       assert.equal((await productNav.locator('a[href="/inbox"]').textContent()).trim(), inboxLabel);
       if (mobile) {
-        const current = picker.locator('summary > span');
-        assert.equal(await current.locator('strong').innerText(), inboxLabel);
+        const current = summary.locator('strong');
+        assert.equal(await current.innerText(), inboxLabel);
         assert.equal(await current.evaluate(node => node.scrollWidth <= node.clientWidth), true);
       }
       assert.equal(await productNav.locator('a[href="/inbox"]').getAttribute('aria-current'), 'true');
@@ -177,9 +186,10 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
 
       await open('/review?after=' + reviewId);
       const localized = (locale === 'de' ? 'Strg' : 'Ctrl') + '+Shift+L';
-      const reviewLink = productNav.locator('[data-shortcut-action="nav.review"]');
       assert.ok((await reviewLink.getAttribute('title')).endsWith(localized));
       assert.equal(await reviewLink.getAttribute('aria-keyshortcuts'), 'Control+Shift+L');
+      assert.equal(await reviewLink.getAttribute('aria-current'), 'true');
+      if (mobile) assert.equal(await summary.locator('strong').innerText(), locale === 'de' ? 'Prüfen' : 'Review');
       assert.equal(await page.locator('[data-workspace-tabs] [data-shortcut-action="nav.review"]').count(), 0);
       assert.equal(await reviewLink.locator('[data-footer-count="review"]').getAttribute('data-studio-review-ready-count'), count);
       await page.locator('[data-shortcut-help]').click();
@@ -233,6 +243,21 @@ async function verifyIntakeCounter(page, open, width, locale, colorScheme) {
       await page.keyboard.press('Escape');
       assert.equal(await status.evaluate(node => node === document.activeElement), true);
       await verifyIntakeCounter(page, open, width, locale, colorScheme);
+      if (mobile) {
+        await page.setViewportSize({ width: 320, height });
+        await chooseWorkspace('/export');
+        assert.equal(await summary.locator('strong').innerText(), 'Export');
+        assert.equal(await summary.getAttribute('data-current-workspace'), '');
+        assert.equal(await exportLink.getAttribute('aria-current'), 'true');
+        assert.equal(await exportLink.isVisible(), false);
+        assert.equal(await reviewLink.isVisible(), true);
+        assert.equal((await bar.boundingBox()).height, 60);
+        assert.equal(await bar.evaluate(node => node.scrollWidth), 320);
+        await summary.click();
+        assert.equal(await exportLink.isVisible(), true);
+        const menu = await productNav.boundingBox();
+        assert.ok(menu.x >= 0 && menu.x + menu.width <= 320);
+      }
       assert.deepEqual(errors, []);
       await context.close();
       console.log('PASS Studio navigation, inbox and shortcuts at ' + width + ' px in ' + colorScheme + ' (' + locale + ')');

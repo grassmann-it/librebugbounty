@@ -130,20 +130,23 @@ async function main() {
           const footer = page.locator('footer .lbb-product-bar');
           const desktop = footer.locator('.studio-workspace-nav');
           const picker = footer.locator('[data-workspace-picker]');
-          const navigation = viewport.width > 860 ? desktop : picker.locator('nav');
-          if (viewport.width <= 860) await picker.locator('summary').click();
-          const destinations = ['/review', '/inbox', '/findings', '/statistics'];
+          const mobile = viewport.width <= 860;
+          const navigation = mobile ? picker.locator('nav') : desktop;
+          const review = (mobile ? footer.locator(':scope > a') : desktop.locator('a'))
+            .filter({ has: page.locator('[data-footer-count="review"]') });
+          if (mobile) await picker.locator('summary').click();
+          const destinations = mobile ? ['/inbox', '/findings', '/statistics', '/export'] : ['/review', '/inbox', '/findings', '/statistics'];
           assert.deepEqual(await navigation.locator('a').evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))), destinations);
           for (const href of destinations) {
             const link = navigation.locator(`a[href="${href}"]`);
             assert.equal(await link.isVisible(), true);
             assert.equal(await link.locator('svg.lbb-icon').count(), 1);
           }
-          assert.equal(await navigation.locator('[data-footer-count="review"]').count(), 1);
+          assert.equal(await review.isVisible(), true);
           const intake = footer.locator('a[href="/#studio-url"]');
           assert.equal(await intake.isVisible(), true);
           assert.equal(await intake.locator('svg.lbb-icon').count(), 1);
-          assert.equal(await footer.locator('a[href="/export"]').isVisible(), true);
+          assert.equal(await footer.locator('a[href="/export"]:visible').count(), 1);
           await intake.click();
           await page.waitForURL(base.origin + '/#studio-url');
           await page.waitForFunction(() => document.activeElement?.id === 'studio-url');

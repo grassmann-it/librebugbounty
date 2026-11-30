@@ -151,7 +151,9 @@ final class StudioInventoryTest extends DatabaseTestCase
         $this->assertIds([$case->getId()], $html);
         $xpath = $this->xpath($html);
         self::assertSame(1, $xpath->query('//*[@data-status-stage="Maschine"]//*[normalize-space(text())="Offen"]')->length);
-        self::assertSame(1, $xpath->query('//footer//a[@data-shortcut-action="nav.export" and @data-export-selection]')->length);
+        $exportLinks = $xpath->query('//footer//a[@data-shortcut-action="nav.export" and @data-export-selection]/@href');
+        self::assertSame(2, $exportLinks->length);
+        self::assertSame($exportLinks->item(0)->value, $exportLinks->item(1)->value);
         self::assertSame(0, $xpath->query('//header//a[@data-shortcut-action="nav.intake" or @data-shortcut-action="nav.review" or @data-shortcut-action="nav.export"]')->length);
         $export = $xpath->evaluate('string(//a[@data-export-selection]/@href)');
         self::assertStringContainsString('machine=open', $export);
