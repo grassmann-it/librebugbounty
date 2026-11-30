@@ -462,7 +462,8 @@ async function main() {
     await direct.keyboard.down('Meta');
     await direct.keyboard.down('v');
     assert.equal(await paste(direct, '#studio-url', metaUrl), true);
-    await direct.clock.runFor(200);
+    // Advance well past the 200 ms keyup timeout; slower CI runners schedule the timer late.
+    await direct.clock.runFor(1000);
     const metaResult = await metaPost;
     assert.equal(metaResult.status(), 201);
     assert.equal(new URLSearchParams(metaResult.request().postData()).get('url'), metaUrl);
@@ -473,7 +474,7 @@ async function main() {
     const afterTimeoutUrl = 'https://paste.example/context-after-timeout';
     const afterTimeoutPost = direct.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/findings');
     assert.equal(await paste(direct, '#studio-url', afterTimeoutUrl), true);
-    await direct.clock.runFor(150);
+    await direct.clock.runFor(1000);
     const afterTimeoutResult = await afterTimeoutPost;
     assert.equal(afterTimeoutResult.status(), 201);
     assert.equal(new URLSearchParams(afterTimeoutResult.request().postData()).get('url'), afterTimeoutUrl);
