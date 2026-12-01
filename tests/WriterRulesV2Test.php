@@ -595,7 +595,8 @@ final class WriterRulesV2Test extends TestCase
             'host'=>self::HOST, 'components'=>$components, 'writerRules'=>WriterRules::VERSION,
             'caseMembers'=>$members, 'bundleSections'=>$bundle['sections'], 'bundleSites'=>$hosts,
             'technical'=>$bundle['technical'], 'sharedBlocks'=>$rendered['sharedBlocks'],
-            'languageDecision'=>['language'=>'de'], 'expectedSalutation'=>'Guten Tag,', 'expectedReason'=>'', 'needsForwarding'=>false,
+            'languageDecision'=>['language'=>'de'], 'expectedSalutation'=>'Guten Tag,', 'expectedReason'=>'', 'needsForwarding'=>$rendered['expectedForwarding'],
+            'requireOperatorForwarding'=>!empty($rendered['requireOperatorForwarding']),
         ]];
     }
 

@@ -1,10 +1,10 @@
 # Roadmap
 
-This tracks the 2.3.0 “Officina” candidate and future directions. Candidate work
+This tracks the 2.3 “Incus” line and future directions. Candidate work
 is still subject to release acceptance; future items have no delivery date.
 Scope and order will develop through use and feedback.
 
-## 2.3.0 — Officina candidate
+## 2.3 — Incus
 
 The candidate adds optional AI assistance for writing and reviewing disclosure
 emails, contact research, Gmail draft creation (drafts only, never sent

@@ -1,4 +1,4 @@
-# LibreBugBounty 2.3.0 “Officina”
+# LibreBugBounty 2.3.1 “Incus”
 
 **A self-hosted bug bounty workspace for reflected XSS research — an
 open-source, local-first OpenBugBounty alternative.**
@@ -28,7 +28,7 @@ OpenBugBounty.
 LibreBugBounty currently concentrates on reflected XSS triage. It does not send
 disclosure emails or submit reports for you.
 
-## What's new in Officina
+## What's new in Incus
 
 Studio brings contact research, report preparation and draft review into one
 workflow. Compare AI drafts, revise the selected text and optionally create a

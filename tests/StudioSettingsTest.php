@@ -96,7 +96,18 @@ final class StudioSettingsTest extends DatabaseTestCase
             static fn (\DOMElement $option): string => $option->getAttribute('value'),
             iterator_to_array($page->query('//select[@id="settings-theme"]/option')),
         ));
-        self::assertSame('system', $page->evaluate('string(/html/@data-theme)'));
+        self::assertSame('dark', $page->evaluate('string(/html/@data-theme)'));
+        self::assertSame('/theme/light?return=%2Fsettings', $page->evaluate('string(//*[@data-theme-switcher]//a[@data-theme-target="light"]/@href)'));
+        self::assertSame(1, $page->query('//*[@data-theme-switcher]//a[@data-theme-target="dark"]')->length);
+
+        self::assertSame(403, $this->request('/theme/light')->getStatusCode());
+        $switch = Request::create('/theme/light?return=%2Ffindings');
+        $switch->headers->set('Sec-Fetch-Site', 'same-origin');
+        $switch->setSession($this->session);
+        $switched = self::$kernel->handle($switch);
+        self::assertSame(303, $switched->getStatusCode());
+        self::assertSame('/findings', $switched->headers->get('Location'));
+        self::assertSame('light', $this->xpath($this->request('/')->getContent())->evaluate('string(/html/@data-theme)'));
 
         $core = ['default_payload' => 'FIXTURE', 'review_timeout_ms' => '45000'];
         foreach (['light' => '#f4f5f6', 'dark' => '#0d0f11'] as $theme => $color) {
@@ -224,7 +235,7 @@ final class StudioSettingsTest extends DatabaseTestCase
         self::assertSame(3, $xpath->query('//*[@data-release-notes]/ul/li')->length);
         $history = $xpath->query('//*[@data-release-history]//*[@data-release-entry]/h4');
         self::assertSame(6, $history->length);
-        self::assertSame('2.3.0 Officina', trim($history->item(0)->textContent));
+        self::assertSame('2.3.0 Incus', trim($history->item(0)->textContent));
         self::assertSame('2.2.0 Cribrum', trim($history->item(1)->textContent));
         self::assertSame('2.1.0 Moneta (Conatus)', trim($history->item(2)->textContent));
         foreach ([AppInfo::HOMEPAGE, AppInfo::FLICKR_URL, AppInfo::OPENBUGBOUNTY_URL, AppInfo::REPOSITORY] as $href) {

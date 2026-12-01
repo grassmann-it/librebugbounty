@@ -3,7 +3,22 @@
 The release history of LibreBugBounty. Historical dates below follow the
 repository's tagged commits.
 
-## 2.3.0 — Officina (2026-12-01)
+## 2.3.1 — Incus (2026-12-01)
+
+- Studio starts in dark mode by default. A sun and moon switch in the header
+  changes between light and dark mode with one click; the choice is saved like
+  the theme setting. Workspaces that already chose a theme keep it.
+- The 2.3 release line is named Incus.
+- The platform domain list ships empty; known platforms are configured in
+  Settings and stored in the database.
+- README screenshots show 2.3 in dark mode; the screenshot capture no longer
+  waits for network idle on pages that keep polling.
+- Test fixes for the SQLite driver setup, cross-TLD bundle fixtures and the
+  forwarding expectation in bundle drafts.
+
+[Release notes](https://github.com/grassmann-it/librebugbounty/blob/v2.3.1/.github/releases/v2.3.1.md)
+
+## 2.3.0 — Incus (2026-12-01)
 
 - Cribrum recognizes multiline SQL queries emitted before the HTML document and
   locates quote-bearing request input retained in repeated LIKE operands.

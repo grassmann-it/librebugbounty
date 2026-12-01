@@ -415,3 +415,14 @@ a.cribrum-badge:hover, a.cribrum-badge:focus-visible { text-decoration: underlin
 }
 
 @media (max-width: 700px) { .studio-language a { min-inline-size: var(--h-control); min-block-size: var(--h-touch); } }
+
+/* Theme switch: the sun leads to light mode, the moon to dark mode. Only the way out of the current mode is shown. */
+.studio-theme { display: inline-flex; align-items: center; }
+.studio-theme a { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; min-height: 30px; border-radius: var(--r-control); color: var(--studio-muted) !important; }
+.studio-theme a:hover { background: var(--c-hover); color: var(--studio-text) !important; }
+.studio-theme a:focus-visible { outline: 2px solid var(--studio-blue); outline-offset: 2px; }
+.studio-theme .lbb-icon { width: 18px; height: 18px; }
+:root[data-theme="dark"] .studio-theme [data-theme-target="dark"],
+:root[data-theme="light"] .studio-theme [data-theme-target="light"] { display: none; }
+@media (prefers-color-scheme: dark) { :root[data-theme="system"] .studio-theme [data-theme-target="dark"] { display: none; } }
+@media not (prefers-color-scheme: dark) { :root[data-theme="system"] .studio-theme [data-theme-target="light"] { display: none; } }

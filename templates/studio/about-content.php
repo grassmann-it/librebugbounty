@@ -60,8 +60,8 @@
         <h3 id="release-history-title"><?= $escape($t('Versionsgeschichte')) ?></h3>
         <div class="studio-about-history-entries">
           <article data-release-entry>
-            <h4>2.3.0 <span>Officina</span></h4>
-            <p><?= $escape($t('Officina ist die römische Münzwerkstatt, in der jeder Arbeitsschritt der Reihe nach abläuft.')) ?></p>
+            <h4>2.3.0 <span>Incus</span></h4>
+            <p><?= $escape($t('Incus ist der Amboss der Münzwerkstatt: Kontaktrecherche, Berichtsvorbereitung und geprüfte Entwürfe kommen in Studio zusammen.')) ?></p>
           </article>
           <article data-release-entry>
             <h4>2.2.0 <span>Cribrum</span></h4>

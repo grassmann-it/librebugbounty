@@ -1,6 +1,6 @@
 # LibreBugBounty user guide
 
-This guide describes LibreBugBounty 2.3.0 “Officina” (candidate). Start with the
+This guide describes LibreBugBounty 2.3.1 “Incus”. Start with the
 [installation instructions](README.md#quick-start) if the application is not
 running yet. The workspace is intended for local, single-user use.
 Page and control names below use the default English UI; German is available
@@ -991,7 +991,7 @@ change the saved defaults. Private notes must be selected for each export and
 cannot be enabled through a global default.
 
 The About page shows the current version and release name, release highlights,
-credits, project links and license. **Release history** starts with Officina
+credits, project links and license. **Release history** starts with Incus
 and lists earlier milestones below it. The [changelog](CHANGELOG.md) lists the
 changes in each release.
 

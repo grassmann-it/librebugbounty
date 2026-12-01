@@ -12,7 +12,7 @@ if (!($standalone ?? false)) {
     $icon = require __DIR__.'/partials/icon.php';
     require __DIR__.'/workspace-navigation.php';
 }
-$theme = ($request ?? null)?->attributes->get('studio_theme', 'system') ?? 'system';
+$theme = ($request ?? null)?->attributes->get('studio_theme', 'dark') ?? 'dark';
 $themeColors = ['light' => '#f4f5f6', 'dark' => '#0d0f11'];
 ?>
 <!doctype html>
@@ -49,6 +49,7 @@ $themeColors = ['light' => '#f4f5f6', 'dark' => '#0d0f11'];
           <div class="studio-header-tools" data-command-palette-slot>
             <?= $pageTools ?? '' ?>
             <?php require __DIR__.'/utility-navigation.php'; ?>
+            <?php require __DIR__.'/theme.php'; ?>
             <?php require __DIR__.'/language.php'; ?>
           </div>
           <div class="lbb-header-actions">

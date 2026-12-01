@@ -3748,7 +3748,7 @@ final class DisclosureStageQueueTest extends DatabaseTestCase
         $logger = $this->createMock(\Psr\Log\LoggerInterface::class);
         $logger->method('debug')->willReturnCallback($listener);
         $logging = new \Doctrine\DBAL\Logging\Middleware($logger);
-        $observed = new \App\Doctrine\SqliteDriver($logging->wrap(new \Doctrine\DBAL\Driver\PDO\SQLite\Driver()), 1000, true, new NullLogger());
+        $observed = new \App\Doctrine\SqliteDriver($logging->wrap(new \Doctrine\DBAL\Driver\PDO\SQLite\Driver()), 1000, true, new NullLogger(), false);
         $driver = new \ReflectionProperty(Connection::class, 'driver');
         $original = $this->db->getDriver();
         $this->db->close();
@@ -3944,7 +3944,7 @@ final class DisclosureStageQueueTest extends DatabaseTestCase
         $settings = $container->get(SettingsService::class);
         $settings->save(['ai.round.writer'=>'dry-run']);
         $root = 'confirmed-mix.org';
-        $lead = $this->finding('other-operator.example.net');
+        $lead = $this->finding('other-operator.example.org');
         $member = $this->finding('borough-one.'.$root);
         $route = $container->get(ContactRouteService::class);
         foreach ([$lead, $member] as $finding) {
@@ -3960,7 +3960,7 @@ final class DisclosureStageQueueTest extends DatabaseTestCase
         $settings->save(['stages.platform_domains'=>$root]);
         self::assertNull($container->get(ReportRoundWorker::class)->claim());
         $preview = $this->queue->bundleMailboxesPreview();
-        self::assertEqualsCanonicalizing(['other-operator.example.net', 'borough-one.'.$root], $preview['mixed'][$run['id']]);
+        self::assertEqualsCanonicalizing(['other-operator.example.org', 'borough-one.'.$root], $preview['mixed'][$run['id']]);
         self::assertSame([], $preview['groups']);
         $this->queue->once();
         self::assertSame($members, $this->state($lead, 3, 'waiting', 'platform_mixed_group')['details']['members']);
@@ -3981,7 +3981,7 @@ final class DisclosureStageQueueTest extends DatabaseTestCase
         $command = new \App\Command\DisclosureBundleMailboxesCommand($this->queue);
         $app->add($command);
         $test = new CommandTester($command);
-        $filter = ['--host'=>['other-operator.example.net', 'shop.independent-bundle.example.org']];
+        $filter = ['--host'=>['other-operator.example.org', 'shop.independent-bundle.example.org']];
         self::assertSame(0, $test->execute($filter + ['--dry-run'=>true]));
         self::assertStringContainsString('Plattform-Mischgruppen: 1', $test->getDisplay());
         self::assertStringContainsString('Lead ', $test->getDisplay());

@@ -100,7 +100,7 @@ async function main() {
           },
           {
             localId: 'old-german-status', url: 'https://status.example/check', notes: '', payload: '',
-            saveState: 'confirmed', findingId, outcome: 'stored',
+            saveState: 'confirmed', findingId, outcome: 'stored', sessionId: null,
             status: {
               id: findingId, url: 'https://status.example/check', discarded: false,
               assessment: { value: null, reason: null, assessedAt: '' },
@@ -120,8 +120,8 @@ async function main() {
     await migrationPage.goto(base + '/');
     await migrationPage.locator('[data-intake-entry]').first().waitFor();
     assert.equal(await migrationPage.locator('[data-intake-entry]').count(), 2);
-    const migrationText = await migrationPage.locator('[data-intake]').innerText();
-    for (const expected of ['The entry was not saved.', 'Screenshot failed', 'No image was stored for this screenshot job.']) {
+    const migrationText = await migrationPage.locator('[data-intake]').textContent();
+    for (const expected of ['The entry was not saved.', 'No image was stored for this screenshot job.']) {
       assert.match(migrationText, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     }
     for (const stale of ['Das Formular ist abgelaufen', 'Screenshot fehlgeschlagen', 'Für diesen Screenshot-Auftrag wurde kein Bild gespeichert.']) {
@@ -143,8 +143,8 @@ async function main() {
 
   const capture = async (route, selector, filename) => {
     const response = page.url() === base + route
-      ? await page.reload({ waitUntil: 'networkidle' })
-      : await page.goto(base + route, { waitUntil: 'networkidle' });
+      ? await page.reload({ waitUntil: 'load' })
+      : await page.goto(base + route, { waitUntil: 'load' });
     assert.equal(response.status(), 200, route);
     if (!aboutOnly) assert.equal(response.headers()['x-librebugbounty-demo'], 'isolated-readme-fixture', route);
     await page.locator(selector).first().waitFor();

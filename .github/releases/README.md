@@ -2,7 +2,7 @@
 
 Release notes are stored here so the published GitHub text can be reviewed
 alongside the code. For this release, use tag `v2.3.0`, title
-`Officina - v2.3.0`, and the body in `v2.3.0.md`. Publication requires
+`Incus - v2.3.0`, and the body in `v2.3.0.md`. Publication requires
 maintainer approval and passing release checks and CI for the publishing commit.
 
 ## Classifier release decision for v2.2.0
@@ -191,7 +191,7 @@ creating duplicate release records. Do not create or push the tag at this stage.
 gh release create v2.3.0 \
   --draft \
   --target "$(git rev-parse HEAD)" \
-  --title 'Officina - v2.3.0' \
+  --title 'Incus - v2.3.0' \
   --notes-file .github/releases/v2.3.0.md
 ```
 
@@ -210,14 +210,14 @@ the release approval for `APPROVED_RELEASE_SHA` and use the reviewed notes file.
 
 ```bash
 release_sha=APPROVED_RELEASE_SHA
-git tag -a v2.3.0 "$release_sha" -m 'Officina - v2.3.0'
+git tag -a v2.3.0 "$release_sha" -m 'Incus - v2.3.0'
 git push origin v2.3.0
 gh release edit v2.3.0 \
   --draft=false \
   --verify-tag \
   --latest \
   --target "$release_sha" \
-  --title 'Officina - v2.3.0' \
+  --title 'Incus - v2.3.0' \
   --notes-file .github/releases/v2.3.0.md
 ```
 

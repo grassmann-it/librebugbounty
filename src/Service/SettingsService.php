@@ -46,7 +46,7 @@ final class SettingsService
     ];
 
     public const DEFAULTS = [
-        'ui.theme' => 'system',
+        'ui.theme' => 'dark',
         'intake.default_payload' => 'OPENBUGBOUNTY',
         'intake.paste_submit' => '1',
         'review.scan_timeout_ms' => '45000',
