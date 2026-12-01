@@ -5,6 +5,7 @@ namespace App\Tests;
 use App\Entity\Domain;
 use App\Entity\Evidence;
 use App\Entity\Finding;
+use App\Entity\HttpObservation;
 use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
 use App\Dto\BrowserInteractiveSessionResult;
@@ -53,6 +54,58 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame(303, $response->getStatusCode());
         self::assertSame('confirmed', $this->state($finding)['manual_assessment']);
         self::assertSame($before, $this->entityManager->getConnection()->fetchAssociative('SELECT * FROM finding_claim WHERE finding_id=? AND claim=?', [$finding->getId(), 'sql_injection']));
+    }
+
+    public function testInvalidAssessmentTokenPreservesTheActiveReviewTrail(): void
+    {
+        $finding = $this->finding('invalid-assessment-token');
+        $this->image($finding);
+        $page = $this->request('/review');
+        $form = $this->form($page->getContent());
+        $trails = $this->session->get('studio_review_trails');
+
+        $response = $this->submit($finding, array_replace($form, [
+            '_token' => 'invalid',
+            'trail_id' => '',
+            'assessment' => 'confirmed',
+        ]));
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame($trails, $this->session->get('studio_review_trails'));
+        self::assertNull($this->state($finding)['manual_assessment']);
+    }
+
+    public function testReloadedReviewSavesWithOnlyALegacyClassification(): void
+    {
+        $finding = $this->finding('legacy observation');
+        $this->image($finding);
+        $observation = new HttpObservation($finding, $finding->getPocRevision(), 200, $finding->getPocUrl(), 'text/html', 0, false, 0, false,
+            ['requestUrl' => $finding->getPocUrl()]);
+        $claims = self::getContainer()->get(\App\Service\CribrumClaimService::class);
+        $claims->attachClassification($observation, ['classifierVersion' => 'cribrum-1.3.1', 'suggestions' => []]);
+        $claims->apply($finding, 'xss', 'observed', false, 'classifier', observationId: $observation->getId());
+
+        $response = $this->request('/review');
+        self::assertSame(200, $response->getStatusCode());
+        $trail = $this->form($response->getContent())['trail_id'];
+        $reloaded = $this->request('/review?trail='.$trail);
+        self::assertSame(200, $reloaded->getStatusCode());
+        $html = $reloaded->getContent();
+        $xpath = $this->xpath($html);
+        $fields = $this->form($html);
+        self::assertSame(1, $xpath->query('//input[@name="claim_selection[xss][selected]"][@disabled and not(@checked)]')->length);
+        $revision = $xpath->evaluate('string(//input[@name="claim_selection[xss][revision]"]/@value)');
+
+        $db = $this->entityManager->getConnection();
+        $before = $db->fetchAssociative('SELECT * FROM finding_claim WHERE finding_id=?', [$finding->getId()]);
+        $saved = $this->submit($finding, $fields + [
+            'assessment' => 'confirmed',
+            'claim_selection' => ['xss' => ['revision' => $revision]],
+        ]);
+        self::assertSame(303, $saved->getStatusCode());
+        self::assertSame('', $fields['claim_selection_observation']);
+        self::assertSame('confirmed', $this->state($finding)['manual_assessment']);
+        self::assertSame($before, $db->fetchAssociative('SELECT * FROM finding_claim WHERE finding_id=?', [$finding->getId()]));
     }
 
     public function testReviewRendersEvidenceAndDecisionsBesideOneCaseIdentity(): void
@@ -167,6 +220,11 @@ final class StudioReviewTest extends DatabaseTestCase
         $client = $this->createMock(BrowserInteractiveClientInterface::class);
         $client->expects(self::never())->method('startInteractive');
         self::getContainer()->set(BrowserInteractiveClientInterface::class, $client);
+
+        $review = $this->request('/review?images=ready');
+        self::assertSame(200, $review->getStatusCode());
+        self::assertStringNotContainsString('data-review-poc-open', $review->getContent());
+        self::assertStringNotContainsString('data-review-interactive-entry', $review->getContent());
 
         $response = $this->request('/review/'.$finding->getId().'/interactive-session/start', 'POST', [
             '_token' => $this->interactiveToken($finding),
@@ -341,14 +399,21 @@ final class StudioReviewTest extends DatabaseTestCase
         self::assertSame($before, $this->snapshot());
     }
 
-    public function testFooterShowsTheReviewSupplyOnFindingsAndReview(): void
+    public function testFooterTracksReviewSupplyBeforeTheRevisionMigration(): void
     {
+        self::assertFalse($this->entityManager->getConnection()->fetchOne("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'review_supply_revision'"));
         $image = $this->image($this->finding('footer review count'));
-        $footerCount = 'string(//*[@data-studio-review-ready-count]/@data-studio-review-ready-count)';
-        self::assertSame('1', $this->xpath($this->request('/findings')->getContent())->evaluate($footerCount));
+        $footerCount = 'string((//a[@data-footer-review-count]//span[@data-footer-count="review"])[1]/@data-studio-review-ready-count)';
+        $response = $this->request('/findings');
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('1', $this->xpath($response->getContent())->evaluate($footerCount));
+
         self::getContainer()->get(EvidenceStorageInterface::class)->deleteFile($image->getFilePath());
-        self::assertSame('0', $this->xpath($this->request('/review')->getContent())->evaluate($footerCount));
-        self::assertSame('0', $this->xpath($this->request('/findings')->getContent())->evaluate($footerCount));
+        foreach (['/findings', '/review'] as $path) {
+            $response = $this->request($path);
+            self::assertSame(200, $response->getStatusCode());
+            self::assertSame('0', $this->xpath($response->getContent())->evaluate($footerCount));
+        }
     }
 
     public function testGetAndSkipAreNeutralAndPoCIsEscapedWithUnknownCaptureTime(): void
@@ -565,7 +630,7 @@ final class StudioReviewTest extends DatabaseTestCase
         $due = (new \DateTimeImmutable('today 09:00', new \DateTimeZone('Europe/Berlin')))->modify('+'.$days.' days')
             ->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
         $disposition = $db->fetchAssociative('SELECT state, reason, due_at, retry_state, note FROM finding_review_disposition WHERE finding_id = ?', [$first->getId()]);
-        self::assertSame(['state' => 'deferred', 'reason' => 'unreachable', 'due_at' => $due, 'retry_state' => null, 'note' => 'Keep the maintenance note'], $disposition);
+        self::assertSame(['state' => 'deferred', 'reason' => 'unreachable', 'due_at' => $due, 'retry_state' => 'pending', 'note' => 'Keep the maintenance note'], $disposition);
         self::assertSame($recheck, $db->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$first->getId()]));
         self::assertNull($this->state($first)['manual_assessment']);
         $next = $this->request($response->headers->get('Location'));
@@ -709,7 +774,11 @@ final class StudioReviewTest extends DatabaseTestCase
             $response = $this->submit($finding, array_replace($parameters, $override));
             self::assertSame($status, $response->getStatusCode());
             self::assertNull($response->headers->get('Location'));
-            self::assertStringContainsString('/review/'.$finding->getId().'/assessment', $response->getContent());
+            if ($status === 403) {
+                self::assertStringContainsString('Formular bitte neu laden.', $response->getContent());
+            } else {
+                self::assertStringContainsString('/review/'.$finding->getId().'/assessment', $response->getContent());
+            }
             self::assertSame($before, $this->snapshot());
         }
     }

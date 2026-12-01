@@ -52,7 +52,7 @@ final class ClaimStateProjection
 
     public static function rowsSql(Connection $connection): string
     {
-        $rows = self::currentRowsSql($connection);
+        $rows = self::currentRowsSql($connection, distinctManual: true);
         $codes = self::claimCodesSql();
         $states = "'rejected', 'resolved', 'stale'";
         $rank = EvidenceState::rankSql('state');
@@ -112,12 +112,12 @@ final class ClaimStateProjection
             ) WHERE position = 1)";
     }
 
-    private static function currentRowsSql(Connection $connection, bool $machineOnly = false): string
+    private static function currentRowsSql(Connection $connection, bool $machineOnly = false, bool $distinctManual = false): string
     {
         $reports = (bool) $connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'finding_report_current'");
         $observations = (bool) $connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'http_observation'");
 
-        return CribrumFindingQuery::badgeRows('f', $reports, observationsAvailable: $observations, machineOnly: $machineOnly);
+        return CribrumFindingQuery::badgeRows('f', $reports, observationsAvailable: $observations, machineOnly: $machineOnly, distinctManual: $distinctManual);
     }
 
     private static function claimCodesSql(): string

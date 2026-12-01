@@ -1,0 +1,25 @@
+.cost-table { overflow-x: auto; }
+.cost-table table { inline-size: 100%; border-collapse: collapse; }
+.cost-table :is(th, td) {
+  padding: var(--s-2) var(--s-3);
+  border-block-end: var(--stroke) solid var(--c-line);
+  vertical-align: top;
+}
+.cost-table th { text-align: start; }
+.cost-table a { text-decoration: underline; }
+.cost-table .cost-amount,
+.cost-amount { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cost-amount small { display: block; color: var(--c-muted); font-size: var(--fs-meta); }
+.cost-groups { padding-block: var(--s-2); }
+.cost-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-3);
+  align-items: baseline;
+  padding-block: var(--s-2);
+  overflow-wrap: anywhere;
+}
+.cost-provider { margin-inline-start: var(--s-3); }
+.cost-models { padding-inline-start: var(--s-5); }
+.cost-purpose { padding-inline-start: var(--s-3); }
+.cost-unassigned { border-block-start: var(--stroke) solid var(--c-line); }

@@ -5,6 +5,7 @@
     const panels = panel.closest('[data-cribrum-proof-panels]');
     if (!panels) return;
     panels.querySelectorAll(':scope > [data-cribrum-proof]').forEach(item => {
+      item.dataset.active = String(item === panel);
       item.hidden = item !== panel;
       item.open = item === panel;
     });
@@ -48,7 +49,7 @@
     if (url.origin !== location.origin || url.pathname !== location.pathname || url.search !== location.search || !url.hash) return;
     if (!document.getElementById(url.hash.slice(1))) return;
     event.preventDefault();
-    if (location.hash !== url.hash) history.pushState(history.state, '', url.hash);
+    if (location.hash !== url.hash) history.replaceState(history.state, '', url.hash);
     reveal();
   });
   window.addEventListener('hashchange', () => reveal());

@@ -48,7 +48,7 @@ final class IntakeActivityService
      * @param callable $create Receives the activity recorder and, for keyed requests, a wrapper for the write.
      * @return array{result: FindingCreateResult, sessionId?: string, generation?: int}
      */
-    public function capture(?string $browserId, callable $create, ?\DateTimeImmutable $now = null, ?string $clientId = null): array
+    public function capture(?string $browserId, callable $create, ?\DateTimeImmutable $now = null, ?string $clientId = null, ?string $requestHash = null): array
     {
         $fixedTimestamp = $now?->getTimestamp();
         $receipt = [];
@@ -97,11 +97,15 @@ final class IntakeActivityService
         if ($clientId === null) {
             $result = $create($record);
         } else {
-            $result = $create($record, function (callable $write) use ($clientId, $browserId, $fixedTimestamp, &$receipt): FindingCreateResult {
+            $result = $create($record, function (callable $write) use ($clientId, $browserId, $fixedTimestamp, $requestHash, &$receipt): FindingCreateResult {
                 $timestamp = $fixedTimestamp ?? time();
                 $previous = $this->connection->fetchAssociative('SELECT * FROM intake_request_receipt WHERE id = ? AND recorded_at > ?',
                     [$clientId, $timestamp - self::RECEIPT_SECONDS]);
                 if ($previous !== false) {
+                    // Receipts issued before the migration have no recoverable payload.
+                    if ($previous['request_hash'] !== null && $previous['request_hash'] !== $requestHash) {
+                        throw new IntakeReceiptConflict();
+                    }
                     $finding = $this->findings->find($previous['finding_id']);
                     if (!$finding instanceof Finding) {
                         throw new IntakeReceiptGone();
@@ -114,13 +118,13 @@ final class IntakeActivityService
 
                 $result = $write();
                 $this->connection->executeStatement(
-                    'INSERT INTO intake_request_receipt (id, finding_id, stored, recorded_at, browser_id, session_id, generation)
-                     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+                    'INSERT INTO intake_request_receipt (id, finding_id, stored, recorded_at, browser_id, session_id, generation, request_hash)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
                         finding_id=excluded.finding_id, stored=excluded.stored, recorded_at=excluded.recorded_at,
-                        browser_id=excluded.browser_id, session_id=excluded.session_id, generation=excluded.generation
+                        browser_id=excluded.browser_id, session_id=excluded.session_id, generation=excluded.generation, request_hash=excluded.request_hash
                      WHERE intake_request_receipt.recorded_at <= ?',
                     [$clientId, $result->finding->getId(), (int) $result->created, $timestamp, $browserId,
-                        $receipt['sessionId'] ?? null, $receipt['generation'] ?? null, $timestamp - self::RECEIPT_SECONDS],
+                        $receipt['sessionId'] ?? null, $receipt['generation'] ?? null, $requestHash, $timestamp - self::RECEIPT_SECONDS],
                 );
                 return $result;
             });
@@ -260,23 +264,27 @@ final class IntakeActivityService
         return $apply ? $this->connection->transactional($split) : SqliteConnection::readTransactional($this->connection, $split);
     }
 
-    public function activeSessionCount(?string $browserId): int
+    public function footerActivity(?string $browserId): array
     {
-        if ($browserId === null) {
-            return 0;
-        }
         $timestamp = time();
 
-        return SqliteConnection::readTransactional($this->connection, function () use ($browserId, $timestamp): int {
-            $session = $this->current($this->browser($browserId));
-            return $session === null || $session['ended_at'] !== null || $this->idle($session, $timestamp)
-                ? 0 : $this->sessionCount($session['id']);
+        return SqliteConnection::readTransactional($this->connection, function () use ($browserId, $timestamp): array {
+            $session = $browserId === null ? null : $this->current($this->browser($browserId));
+            $active = $session !== null && $session['ended_at'] === null && !$this->idle($session, $timestamp);
+
+            return $active
+                ? ['count' => $this->sessionCount($session['id']), 'duration' => max(0, $timestamp - (int) $session['started_at'])]
+                : ['count' => $this->todayCountAt($timestamp), 'duration' => null];
         });
     }
 
     public function todayCount(): int
     {
-        $timestamp = time();
+        return $this->todayCountAt(time());
+    }
+
+    private function todayCountAt(int $timestamp): int
+    {
         $dayStart = $this->dayStart($timestamp);
 
         return $this->globalCounts($dayStart, $dayStart, $dayStart, $dayStart, $timestamp)[0];
@@ -295,6 +303,7 @@ final class IntakeActivityService
             $browser = $browserId !== null ? $this->browser($browserId) : null;
             [$active, $resumable] = $this->sessions($browser, $timestamp);
             $display = $active ?? $resumable;
+            $stats = $this->stats($browserId, $display, $period, $minutes, $timestamp, $dayStart);
             return [
                 'now' => $this->date($timestamp), 'timezone' => 'Europe/Berlin',
                 'sessionGeneration' => (int) ($browser['generation'] ?? 0),
@@ -302,7 +311,8 @@ final class IntakeActivityService
                 'activeSession' => $active !== null ? $this->sessionView($active, $timestamp) : null,
                 'resumableSession' => $resumable !== null ? $this->sessionView($resumable, $timestamp) : null,
                 'personalTodayCount' => $browser === null ? 0 : $this->count('browser_id = ?', [$browserId], $dayStart, $timestamp, true),
-                'stats' => $this->stats($browserId, $display, $period, $minutes, $timestamp, $dayStart),
+                'stats' => $stats,
+                'footerTodayCount' => $active === null ? ($period === 'today' ? $stats['count'] : $this->todayCountAt($timestamp)) : null,
                 'history' => [
                     'scope' => $history,
                     'findings' => $this->history($history, $display),

@@ -69,7 +69,7 @@ final class SqlSuspicionPolicyMatrixTest extends TestCase
 
     public static function policyMatrix(): iterable
     {
-        $native = static fn (string $fragment): string => 'SQLSTATE[42000]: Syntax error or access violation: 1064 '
+        $native = static fn (string $fragment, bool $wrapped = true): string => ($wrapped ? 'SQLSTATE[42000]: Syntax error or access violation: 1064 ' : '')
             ."You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '".$fragment."' at line 1";
         $nativeUrl = 'https://fixture.invalid/jobs?jobs%5B%5D='.rawurlencode(self::VALUE);
         $query = static fn (array $values): string => 'SELECT f.fixture_id FROM fixture_items f WHERE f.fixture_kind IN('
@@ -93,7 +93,15 @@ final class SqlSuspicionPolicyMatrixTest extends TestCase
         $blockBody = '<!DOCTYPE html><html lang="en"><body><div class="md:flex"><div class="max-w-sm"><div class="font-black">Debug output</div>'
             .'<p class="leading-normal">'."\n".$blockQuery."\n".'</p>'."\n\n".'</div></div></body></html>';
 
+        $shortValue = 'fixture-parameter\'"marker';
+        $shortError = htmlspecialchars($native(addslashes($shortValue), false), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $fixtures = [
+            'wrapperless native diagnostic with escaped prefix' => [
+                ['url' => 'https://fixture.invalid/search?q='.rawurlencode($shortValue.' remaining'),
+                    'rawHtml' => $shortError."\n<html><body>Fixture response</body></html>"],
+                'builtin/mysql-syntax-input-suffix', ['error_disclosure' => 'observed', 'xss' => 'observed'],
+                ['sql_error_observed'], true,
+            ],
             'native full value' => [
                 ['url' => $nativeUrl, 'rawHtml' => '<div class="error">'.$native(self::VALUE.'))').'</div>'],
                 'builtin/mysql-syntax-input-suffix', ['error_disclosure' => 'observed', 'xss' => 'observed'],
@@ -135,13 +143,13 @@ final class SqlSuspicionPolicyMatrixTest extends TestCase
                         ."\nStack trace:\n#0 /srv/fixture/search.php(42): mysqli_fetch_array()\n#1 {main}\n"
                         .'  thrown in <b>/srv/fixture/search.php</b> on line <b>42</b><br>'],
                 null, ['error_disclosure' => 'observed', 'information_disclosure' => 'observed', 'xss' => 'observed'],
-                ['error_response', 'internal_information_exposed'], null,
+                ['error_response', 'internal_information_exposed', 'sql_error_observed'], true,
             ],
             'PHP database result warning without native SQL diagnosis' => [
                 ['url' => 'https://fixture.invalid/search?q='.rawurlencode(rawurlencode(self::VALUE)),
                     'rawHtml' => '<html><body><p>'.self::VALUE.'</p><b>Warning</b>: mysqli_num_rows() expects parameter 1 to be mysqli_result, bool given in <b>D:\\fixture\\search.php</b> on line <b>59</b>'],
                 null, ['error_disclosure' => 'observed', 'information_disclosure' => 'observed', 'xss' => 'observed'],
-                ['error_response', 'internal_information_exposed'], null,
+                ['error_response', 'internal_information_exposed', 'sql_error_observed'], true,
             ],
             'serialized native diagnostic with unique request operand' => [
                 ['url' => 'https://fixture.invalid/search?q='.rawurlencode(self::VALUE), 'rawHtml' => $alertBody],

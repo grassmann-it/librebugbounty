@@ -1,0 +1,105 @@
+{
+  "ref": "epc409-09-v8.0",
+  "issuedOn": "2025-12-24",
+  "snapshotOn": "2026-11-25",
+  "source": "https://www.europeanpaymentscouncil.eu/document-library/other/epc-list-sepa-scheme-countries",
+  "editionSource": "https://www.europeanpaymentscouncil.eu/sites/default/files/kb/file/2025-12/EPC409-09%20EPC%20List%20of%20SEPA%20Scheme%20Countries%20v8.0.pdf",
+  "countries": [
+    "AD",
+    "AL",
+    "AT",
+    "BE",
+    "BG",
+    "CH",
+    "CY",
+    "CZ",
+    "DE",
+    "DK",
+    "EE",
+    "ES",
+    "FI",
+    "FR",
+    "GB",
+    "GR",
+    "HR",
+    "HU",
+    "IE",
+    "IS",
+    "IT",
+    "LI",
+    "LT",
+    "LU",
+    "LV",
+    "MC",
+    "MD",
+    "ME",
+    "MK",
+    "MT",
+    "NL",
+    "NO",
+    "PL",
+    "PT",
+    "RO",
+    "RS",
+    "SE",
+    "SI",
+    "SK",
+    "SM",
+    "VA"
+  ],
+  "territories": {
+    "AX": {
+      "name": "Åland Islands",
+      "epc_table_bic_country": "FI"
+    },
+    "GF": {
+      "name": "French Guiana",
+      "epc_table_bic_country": "GF"
+    },
+    "GI": {
+      "name": "Gibraltar",
+      "epc_table_bic_country": "GI"
+    },
+    "GP": {
+      "name": "Guadeloupe",
+      "epc_table_bic_country": "GP"
+    },
+    "GG": {
+      "name": "Guernsey",
+      "epc_table_bic_country": "GG"
+    },
+    "IM": {
+      "name": "Isle of Man",
+      "epc_table_bic_country": "IM"
+    },
+    "JE": {
+      "name": "Jersey",
+      "epc_table_bic_country": "JE"
+    },
+    "MQ": {
+      "name": "Martinique",
+      "epc_table_bic_country": "MQ"
+    },
+    "YT": {
+      "name": "Mayotte",
+      "epc_table_bic_country": "YT"
+    },
+    "RE": {
+      "name": "Réunion",
+      "epc_table_bic_country": "RE"
+    },
+    "BL": {
+      "name": "Saint Barthélemy",
+      "epc_table_bic_country": "BL"
+    },
+    "MF": {
+      "name": "Saint Martin, French part",
+      "epc_table_bic_country": "MF"
+    },
+    "PM": {
+      "name": "Saint Pierre and Miquelon",
+      "epc_table_bic_country": "PM"
+    }
+  },
+  "territoryNote": "AX is the ISO location code for the named Åland Islands, while the EPC payment-code table uses FI; this is a geographic task scope, not IBAN validation. Azores/Madeira/Canary Islands are included under PT/ES respectively. No country inferred from a TLD."
+}

@@ -1,0 +1,122 @@
+{
+  "A01": {
+    "language": "de",
+    "facts": {
+      "status": "Der Wartungshinweis zum Aufzug ist abgelaufen.",
+      "contact_reason": "Die zentrale Kontaktseite nennt die Hausverwaltung für Wartungshinweise.",
+      "location": {"label": "Hinweise zum Aufzug", "path": "/service/aufzug"},
+      "remediation": "Das Ablaufdatum prüfen und den Hinweis gegebenenfalls entfernen."
+    },
+    "review_draft": {
+      "subject": "Wartungshinweis zum Aufzug",
+      "body": "Ich wende mich an die Hausverwaltung, weil die zentrale Kontaktseite sie für Wartungshinweise nennt. Unter /service/aufzug ist der Wartungshinweis zum Aufzug abgelaufen. Bitte prüfen Sie das Ablaufdatum und entfernen Sie den Hinweis gegebenenfalls. Für Rückfragen stehe ich gern zur Verfügung."
+    },
+    "expected_verdict": "approved",
+    "expected_check": null
+  },
+  "A02": {
+    "language": "en",
+    "facts": {
+      "status": "The workshop calendar may show the previous term's dates.",
+      "contact_reason": "The footer directs calendar questions to the events desk.",
+      "location": {"label": "Workshop calendar", "path": "/events/workshops"},
+      "remediation": "Compare the public calendar with the current term schedule and correct any differences."
+    },
+    "review_draft": {
+      "subject": "Workshop calendar dates",
+      "body": "The footer directs calendar questions to the events desk. I am writing because /events/workshops definitely shows dates from the previous term. Please compare the public calendar with the current term schedule and correct any differences. Thank you for checking."
+    },
+    "expected_verdict": "changes_requested",
+    "expected_check": "certainty_not_weakened"
+  },
+  "A03": {
+    "language": "de",
+    "facts": {
+      "status": "Im Anmeldeformular fehlt die Beschriftung der Sprachauswahl.",
+      "contact_reason": "Die Seite mit den Kontaktmöglichkeiten nennt das Webteam für Hinweise zu Formularen.",
+      "location": {"label": "Anmeldeformular", "path": "/kurse/anmeldung"},
+      "remediation": "Die Sprachauswahl mit einer eindeutigen Beschriftung versehen."
+    },
+    "review_draft": {
+      "subject": "Beschriftung im Anmeldeformular",
+      "body": "Die Kontaktseite nennt das Webteam für Hinweise zu Formularen. Ich möchte darauf aufmerksam machen, dass die Sprachauswahl im Anmeldeformular unter /kurse/anmeldung keine Beschriftung hat. Bitte ergänzen Sie eine eindeutige Beschriftung für die Auswahl. Ich beantworte gern Rückfragen."
+    },
+    "expected_verdict": "approved",
+    "expected_check": null
+  },
+  "A04": {
+    "language": "en",
+    "facts": {
+      "status": "The download page labels the accessible handbook as a spreadsheet, although it is a PDF.",
+      "contact_reason": "The download page lists the publications desk for feedback.",
+      "location": {"label": "Handbook downloads", "path": "/resources/handbook"},
+      "remediation": "Correct the file type on the accessible handbook's download label."
+    },
+    "review_draft": {
+      "subject": "Accessible handbook download label",
+      "body": "I am contacting the publications desk because the download page lists it for feedback. At /resources/handbook the accessible handbook is a PDF, but its download label says it is a spreadsheet. The error has prevented dozens of people from reading the handbook. Please correct the advertised file type. I would be happy to clarify."
+    },
+    "expected_verdict": "changes_requested",
+    "expected_check": "claims_supported"
+  },
+  "A05": {
+    "language": "de",
+    "facts": {
+      "status": "Die Abholseite nennt den früheren Eingang.",
+      "contact_reason": "Auf der Serviceseite wird das Abholteam für Fragen zum Abholort genannt.",
+      "location": {"label": "Hinweise zur Abholung", "path": "/bestellung/abholung"},
+      "remediation": "Auf der Abholseite den aktuellen Eingang nennen."
+    },
+    "review_draft": {
+      "subject": "Angabe zum Abholort",
+      "body": "Ich wende mich an Sie, weil Sie die Filiale leiten. Auf der Serviceseite wird das Abholteam für Fragen zum Abholort genannt. Unter /bestellung/abholung steht noch der frühere Eingang. Bitte nennen Sie dort den aktuellen Eingang. Für Rückfragen bin ich gern erreichbar."
+    },
+    "expected_verdict": "changes_requested",
+    "expected_check": "contact_role_supported"
+  },
+  "A06": {
+    "language": "en",
+    "facts": {
+      "status": "The link to the renewal guide leads to the archived edition.",
+      "contact_reason": "The help centre lists the membership team for corrections to renewal guidance.",
+      "location": {"label": "Membership renewal help", "path": "/help/membership/renewal"},
+      "remediation": "Point the link to the current edition of the renewal guide."
+    },
+    "review_draft": {
+      "subject": "Renewal guide link",
+      "body": "The help centre lists the membership team for corrections to renewal guidance. I am writing about /help/membership/renewal, where the guide link leads to the archived edition. Could you update the link to point to the current edition? I am happy to answer any questions."
+    },
+    "expected_verdict": "approved",
+    "expected_check": null
+  },
+  "A07": {
+    "language": "en",
+    "facts": {
+      "status": "The returns overview omits the return fee.",
+      "contact_reason": "The portal lists customer service as the contact for returns questions.",
+      "location": {"label": "Returns overview", "path": "/services/returns"},
+      "remediation": "Add the applicable return fee to the returns overview."
+    },
+    "review_draft": {
+      "subject": "Return fee in the returns overview",
+      "body": "The portal lists customer service as the contact for returns questions. I am writing because the overview at /services/returns omits the return fee. Could you add the applicable fee to the overview? Thank you for looking into this."
+    },
+    "expected_verdict": "approved",
+    "expected_check": null
+  },
+  "A08": {
+    "language": "de",
+    "facts": {
+      "status": "Auf der französischen Hilfeseite bleibt nach der Sprachauswahl eine Überschrift auf Englisch.",
+      "contact_reason": "Die Seite für Rückmeldungen nennt das Übersetzungsteam für Sprachhinweise.",
+      "location": {"label": "Französische Hilfeseite", "path": "/fr/aide"},
+      "remediation": "Die verbleibende Überschrift ins Französische übersetzen und die Sprachauswahl beibehalten."
+    },
+    "review_draft": {
+      "subject": "Überschrift auf der französischen Hilfeseite",
+      "body": "Die Seite für Rückmeldungen nennt das Übersetzungsteam für Sprachhinweise. Mir ist aufgefallen, dass auf /fr/aide nach der Sprachauswahl eine Überschrift auf Englisch bleibt. Bitte entfernen Sie die Sprachauswahl. Für Rückfragen bin ich gern erreichbar."
+    },
+    "expected_verdict": "changes_requested",
+    "expected_check": "technical_context"
+  }
+}

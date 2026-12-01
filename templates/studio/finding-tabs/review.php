@@ -28,6 +28,10 @@ require dirname(__DIR__).'/review-recovery.php';
 </section>
 
 <?php
+$manualSqlInReview = false;
+$manualSqlReturnField = $returnField;
+require dirname(__DIR__).'/manual-sql-claim.php';
+
 $reportSummaryCompact = false;
 $reportSummaryDeferDetails = true;
 require dirname(__DIR__).'/report-summary.php';
@@ -47,7 +51,7 @@ require dirname(__DIR__).'/report-summary.php';
 <?php if (($reportProofCandidates ?? []) !== []): ?>
   <details id="worker-proof-review">
     <summary><?= $escape($t('Worker-Beleg ausdrücklich zuordnen')) ?></summary>
-    <p><?= $escape($t('Ein vorhandener Dialog benötigt eine begründete Zuordnung.')) ?></p>
+    <p><?= $escape($t('Ein vorhandener Dialog benötigt eine begründete Zuordnung. Die allgemeine manuelle Bewertung allein gibt keine neue XSS-Mail frei.')) ?></p>
     <?php foreach ($reportProofCandidates as $proof): ?>
       <form method="post" action="<?= $escape($findingPath) ?>/report-proof-review">
         <?= $returnField ?>
@@ -63,6 +67,10 @@ require dirname(__DIR__).'/report-summary.php';
   </details>
 <?php endif; ?>
 
+<div class="studio-case-actions">
+  <button type="button" class="lbb-btn" disabled><?= $escape($t('KI-Beleg-Check')) ?></button>
+  <a href="/ai/models#role-cribrum"><?= $escape($t('Modelle & Routen')) ?></a>
+</div>
 <?php if (!$finding->isDiscarded() && !$workState['checksBlocked']): ?>
   <form method="post" action="<?= $escape($findingPath) ?>/retest" data-studio-retest-action aria-describedby="studio-retest-action-hint">
     <?= $csrfField('finding_retest_'.$finding->getId()) ?>

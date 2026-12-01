@@ -113,12 +113,63 @@ final class SqliteMiddlewareTest extends KernelTestCase
         try {
             self::assertSame('delete', $connection->fetchOne('PRAGMA journal_mode'));
             self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM sample'));
-            self::assertSame(1, (int) $connection->fetchOne('PRAGMA synchronous'));
+            self::assertSame(2, (int) $connection->fetchOne('PRAGMA synchronous'));
         } finally {
             $blocker->rollBack();
             $blocker->close();
             $connection->close();
         }
+    }
+
+    public function testNonBusyBeginFailureResetsDbalNesting(): void
+    {
+        $config = new Configuration();
+        $config->setMiddlewares([new SqliteMiddleware(1, false, new NullLogger())]);
+        $connection = DriverManager::getConnection([
+            'driver' => 'pdo_sqlite', 'path' => APP_TEST_ROOT.'/failed-begin.sqlite', 'wrapperClass' => SqliteConnection::class,
+        ], $config);
+        $native = $connection->getNativeConnection();
+        $native->exec('BEGIN');
+        try {
+            $connection->beginTransaction();
+            self::fail('SQLite must reject a second outer BEGIN.');
+        } catch (\Doctrine\DBAL\Exception\DriverException $error) {
+            self::assertNotInstanceOf(LockWaitTimeoutException::class, $error);
+            self::assertFalse($connection->isTransactionActive());
+            self::assertFalse($connection->isConnected());
+        } finally {
+            $native->exec('ROLLBACK');
+        }
+
+        $connection->beginTransaction();
+        self::assertTrue($connection->isTransactionActive());
+        $connection->rollBack();
+    }
+
+    public function testFailedCommitReleasesTheWriterAndPreservesTheOriginalError(): void
+    {
+        $params = ['driver' => 'pdo_sqlite', 'path' => APP_TEST_ROOT.'/failed-commit.sqlite'];
+        $config = new Configuration();
+        $config->setMiddlewares([new SqliteMiddleware(1, false, new NullLogger())]);
+        $writer = DriverManager::getConnection($params + ['wrapperClass' => SqliteConnection::class], $config);
+        $reader = DriverManager::getConnection($params);
+        $writer->executeStatement('CREATE TABLE sample (value INTEGER)');
+        $reader->beginTransaction();
+        $reader->fetchOne('SELECT COUNT(*) FROM sample');
+
+        try {
+            $writer->transactional(static fn (Connection $db) => $db->insert('sample', ['value' => 1]));
+            self::fail('COMMIT unexpectedly succeeded with an open reader.');
+        } catch (LockWaitTimeoutException) {
+            self::assertFalse($writer->isTransactionActive());
+            self::assertFalse($writer->isConnected());
+        } finally {
+            $reader->rollBack();
+        }
+
+        self::assertSame(0, (int) $writer->fetchOne('SELECT COUNT(*) FROM sample'));
+        $writer->transactional(static fn (Connection $db) => $db->insert('sample', ['value' => 2]));
+        self::assertSame(2, (int) $reader->fetchOne('SELECT value FROM sample'));
     }
 
     #[DataProvider('sqliteDrivers')]

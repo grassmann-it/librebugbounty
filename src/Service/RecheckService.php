@@ -52,14 +52,15 @@ final class RecheckService
     public function claimNext(): ?Finding
     {
         $now = new \DateTimeImmutable();
-        foreach ($this->findings->findDueForRecheck($now) as $candidate) {
+        $periodic = $this->policy->periodicEnabled();
+        foreach ($this->findings->findDueForRecheck($now, requestedOnly: !$periodic) as $candidate) {
             if (!$this->policy->isInScope($candidate)) {
                 // Status changed since scheduling; drop the slot.
                 $candidate->setNextDueAt(null);
                 $this->entityManager->flush();
                 continue;
             }
-            if ($this->claimAtomically($candidate, $now)) {
+            if ($this->claimAtomically($candidate, $now, $periodic)) {
                 return $candidate;
             }
             // Another worker claimed this finding between the read and our
@@ -69,7 +70,7 @@ final class RecheckService
         return null;
     }
 
-    private function claimAtomically(Finding $candidate, \DateTimeImmutable $now): bool
+    private function claimAtomically(Finding $candidate, \DateTimeImmutable $now, bool $periodic): bool
     {
         $connection = $this->entityManager->getConnection();
         $lease = $now->modify('+'.RecheckPolicy::CLAIM_LEASE_HOURS.' hours')->format('Y-m-d H:i:s');
@@ -78,8 +79,19 @@ final class RecheckService
 
         $connection->beginTransaction();
         try {
+            $scope = FindingWorkPolicy::checksAllowedSql($connection, 'finding')
+                .' AND '.ReviewDispositionService::activeSql($connection, 'finding');
+            if (ReviewDispositionService::available($connection)) {
+                $scope .= " AND NOT EXISTS (SELECT 1 FROM finding_review_disposition running_rd"
+                    ." JOIN finding running_f ON running_f.id = running_rd.finding_id"
+                    ." WHERE running_f.domain_id = finding.domain_id AND running_rd.retry_state = 'running')";
+            }
+            if (!$periodic) {
+                $scope .= ' AND EXISTS (SELECT 1 FROM gmail_draft_follow_up WHERE finding_id = finding.id AND retest_requested_at IS NOT NULL)';
+            }
             $claimed = $connection->executeStatement(
-                'UPDATE finding SET next_due_at = ? WHERE id = ? AND next_due_at = ? AND (review_state IS NULL OR review_state <> ?) AND '.FindingWorkPolicy::checksAllowedSql($connection, 'finding').' AND '.ReviewDispositionService::activeSql($connection, 'finding').(ReviewDispositionService::available($connection) ? " AND NOT EXISTS (SELECT 1 FROM finding_review_disposition running_rd JOIN finding running_f ON running_f.id = running_rd.finding_id WHERE running_f.domain_id = finding.domain_id AND running_rd.retry_state = 'running')" : ''),
+                'UPDATE finding SET next_due_at = ? WHERE id = ? AND next_due_at = ?'
+                .' AND (review_state IS NULL OR review_state <> ?) AND '.$scope,
                 [$lease, $candidate->getId(), $expected, ReviewState::MANUAL_CHECKING],
                 [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
             );
@@ -120,7 +132,15 @@ final class RecheckService
                 $this->entityManager->flush();
                 return 'skipped-manual-checking';
             }
-            if ($finding->hasProtectedAssessment()) {
+            $db = $this->entityManager->getConnection();
+            $requested = GmailDraftTracking::available($db) ? $db->fetchAllAssociative(
+                'SELECT attempt_id,retest_requested_at FROM gmail_draft_follow_up WHERE finding_id=? AND retest_requested_at IS NOT NULL',
+                [$finding->getId()],
+            ) : [];
+            if ($requested === [] && !$this->policy->periodicEnabled()) {
+                return 'skipped-periodic-disabled';
+            }
+            if ($finding->hasProtectedAssessment() && !$requested) {
                 // A human decision is authoritative; never retest it, just
                 // push the slot forward.
                 $finding->setNextDueAt($this->policy->nextDueAfter($finding, null, new \DateTimeImmutable()));
@@ -142,7 +162,14 @@ final class RecheckService
             if (($run->getRawResult()['stalePoc'] ?? false) || ($run->getRawResult()['staleFindingContext'] ?? false)) {
                 return 'skipped-stale-result';
             }
-            if (($run->getRawResult()['invalidTarget'] ?? false) || WorkerFailure::reference($run->getErrorMessage()) !== null) {
+
+            $invalidTarget = $run->getRawResult()['invalidTarget'] ?? false;
+            if ($invalidTarget || $run->getResult() !== RetestResult::ERROR) {
+                foreach ($requested as $request) {
+                    $db->update('gmail_draft_follow_up', ['retest_requested_at' => null], $request);
+                }
+            }
+            if ($invalidTarget || WorkerFailure::reference($run->getErrorMessage()) !== null) {
                 return 'error: '.$run->getErrorMessage();
             }
 

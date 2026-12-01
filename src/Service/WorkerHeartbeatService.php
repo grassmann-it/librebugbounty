@@ -9,6 +9,7 @@ final class WorkerHeartbeatService
 {
     public const RECHECK = 'recheck';
     public const SCREENSHOT = 'screenshot';
+    public const REPORT = 'report';
     public const UPDATE = 'update';
     private const MIN_TOUCH_SECONDS = 15;
 
@@ -88,7 +89,7 @@ final class WorkerHeartbeatService
 
     private function key(string $kind, string $workerId): string
     {
-        if (!in_array($kind, [self::RECHECK, self::SCREENSHOT, self::UPDATE], true)
+        if (!in_array($kind, [self::RECHECK, self::SCREENSHOT, self::REPORT, self::UPDATE], true)
             || preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $workerId) !== 1) {
             throw new \InvalidArgumentException('Invalid heartbeat worker identity.');
         }

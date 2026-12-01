@@ -43,6 +43,19 @@ use App\Value\FindingReadLabels;
             <?php foreach ($view->evidence as $item): ?><option value="<?= $escape($item->getId()) ?>"><?= $escape($formatTime($item->getCreatedAt()).' · '.$item->getKind().' · '.substr($item->getId(), 0, 8)) ?></option><?php endforeach; ?>
           </select>
         </details>
+        <?php if ($state->canConfirm && isset($reviewStageTarget)): ?>
+          <label><?= $escape($t('stages.after_verdict')) ?>
+            <select name="stage_target">
+              <option value="0"><?= $escape($t('stages.no_enqueue')) ?></option>
+              <?php for ($step = 1; $step <= 5; ++$step): ?>
+                <option value="<?= $step ?>"<?= $step === $reviewStageTarget ? ' selected' : '' ?>><?= $escape($t('stages.'.$step)) ?></option>
+              <?php endfor; ?>
+            </select>
+          </label>
+        <?php elseif ($state->canConfirm && ($worklistAvailable ?? false)): ?>
+          <input type="hidden" name="contact_board" value="0">
+          <label><input type="checkbox" name="contact_board" value="1"<?= ($reviewContactBoard ?? false) ? ' checked' : '' ?>> <?= $escape($t('Den Fall bei Bestätigung für Kontakt vormerken')) ?></label>
+        <?php endif; ?>
         <div class="studio-assessment-actions">
           <?php if ($state->canConfirm): ?><button class="studio-detail-button" type="submit" name="assessment" value="confirmed"><?= $escape($t('Verwundbar')) ?></button><?php endif; ?>
           <?php if ($state->canMarkFixed): ?><button class="studio-detail-button" type="submit" name="assessment" value="fixed"><?= $escape($t('Behoben')) ?></button><?php endif; ?>

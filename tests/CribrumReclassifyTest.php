@@ -2,6 +2,7 @@
 
 namespace App\Tests;
 
+use App\Command\CribrumReclassifyCommand;
 use App\Cribrum\CribrumClassifier;
 use App\Entity\HttpObservation;
 use App\Service\CribrumClaimService;
@@ -11,6 +12,8 @@ use App\Service\CribrumReclassifyService;
 use App\Service\CribrumStatusService;
 use App\Service\EvidenceStorageInterface;
 use App\Service\FindingService;
+use App\Service\WorkerProofResolver;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 final class CribrumReclassifyTest extends DatabaseTestCase
@@ -76,6 +79,82 @@ final class CribrumReclassifyTest extends DatabaseTestCase
         self::assertSame('rejected', $this->entityManager->getConnection()->fetchOne("SELECT state FROM finding_claim WHERE claim = 'sql_injection'"));
     }
 
+    public function testDryRunCountsPassiveDatabaseDiagnosticsWithoutChangingObservations(): void
+    {
+        $finding = self::getContainer()->get(FindingService::class)->createFinding('https://fixture.test/database-diagnostic');
+        $observation = $this->store->store($finding, $this->transport('Erreur de connexion &agrave; la base de donn&eacute;es'),
+            requestContextSha256: WorkerProofResolver::requestContextSha256($finding));
+        $tester = new CommandTester(new CribrumReclassifyCommand($this->service()));
+
+        $tester->execute(['--finding'=>$finding->getId(), '--dry-run'=>true]);
+
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString('Observations with a database error review hint: 1.', $tester->getDisplay());
+        self::assertStringContainsString('Findings with a new SQL injection suspicion: 0.', $tester->getDisplay());
+        self::assertSame(1, $this->rowCount('http_observation'));
+        $this->entityManager->refresh($observation);
+        self::assertNull($observation->getClassification());
+    }
+
+    public function testDryRunCountsReflectedSqlOnlyForTheCurrentRequest(): void
+    {
+        $findings = self::getContainer()->get(FindingService::class);
+        $current = $findings->createFinding('https://fixture.test/current-query?q=fixture-term');
+        $unpinned = $findings->createFinding('https://fixture.test/unpinned-query?q=fixture-term');
+        $body = "WHERE records.title LIKE '%fixture-term%'";
+        $observation = $this->store->store($current, $this->transport($body),
+            requestContextSha256: WorkerProofResolver::requestContextSha256($current));
+        $this->store->store($unpinned, $this->transport($body));
+        $tester = new CommandTester(new CribrumReclassifyCommand($this->service()));
+
+        $tester->execute(['--dry-run'=>true]);
+
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString('Observations with a reflected SQL query review hint: 1.', $tester->getDisplay());
+        self::assertStringContainsString('Findings with a new SQL injection suspicion: 0.', $tester->getDisplay());
+        self::assertSame(2, $this->rowCount('http_observation'));
+        $this->entityManager->refresh($observation);
+        self::assertNull($observation->getClassification());
+    }
+
+    public function testCommandFiltersStoredClaimsCountsNewSuspicionsAndGuardsWrites(): void
+    {
+        $findings = self::getContainer()->get(FindingService::class);
+        $body = 'near "sampletoken": syntax error';
+        foreach (['selected', 'already', 'outside'] as $name) {
+            $finding = $findings->createFinding('https://fixture.test/'.$name.'?item=%27sampletoken');
+            $observation = $this->store->store(
+                $finding,
+                $this->transport($body),
+                requestContextSha256: WorkerProofResolver::requestContextSha256($finding),
+            );
+            if ($name === 'outside') continue;
+            $this->claims->apply($finding, 'error_disclosure', 'observed', false, 'classifier', observationId: $observation->getId());
+            if ($name === 'already') {
+                $this->claims->apply($finding, 'sql_injection', 'suspected', false, 'classifier', observationId: $observation->getId());
+            }
+        }
+        $tester = new CommandTester(new CribrumReclassifyCommand($this->service()));
+        $scope = ['--claim' => 'error_disclosure'];
+
+        $tester->execute($scope + ['--dry-run' => true]);
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString('Reclassified 2 observations', $tester->getDisplay());
+        self::assertStringContainsString('Findings with a new SQL injection suspicion: 1', $tester->getDisplay());
+        self::assertStringContainsString('100%', $tester->getDisplay());
+        self::assertSame(3, $this->rowCount('http_observation'));
+
+        $tester->setInputs(['']);
+        $tester->execute($scope);
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString('basis_revision', $tester->getDisplay());
+        self::assertSame(3, $this->rowCount('http_observation'));
+
+        $tester->execute($scope + ['--force' => true], ['interactive' => false]);
+        $tester->assertCommandIsSuccessful();
+        self::assertSame(5, $this->rowCount('http_observation'));
+    }
+
     public function testUnreadableArtifactDoesNotStopOtherCasesAndHistoricalPocIsSkipped(): void
     {
         $findingService = self::getContainer()->get(FindingService::class);
@@ -119,7 +198,8 @@ final class CribrumReclassifyTest extends DatabaseTestCase
         $finding->setExpectedEvidence('CRIBRUM');
         $this->entityManager->flush();
         $processor = new CribrumProcessingService($this->entityManager, new CribrumClassifier($this->packs), $this->store, $this->claims);
-        $processor->process($finding, $this->transport('You have an error in your SQL syntax CRIBRUM'), requestContextSha256: \App\Service\WorkerProofResolver::requestContextSha256($finding));
+        $previous = $processor->process($finding, $this->transport('You have an error in your SQL syntax CRIBRUM'), requestContextSha256: \App\Service\WorkerProofResolver::requestContextSha256($finding));
+        $this->claims->apply($finding, 'sql_injection', 'suspected', false, 'classifier', observationId: $previous->getId());
         $processor->process($finding, $this->transport(), dialogSeen: true, dialogText: str_repeat('x', 9000).'CRIBRUM', requestContextSha256: \App\Service\WorkerProofResolver::requestContextSha256($finding));
         $this->pack('v1');
         self::assertSame(1, $this->service()->reclassify($finding->getId())['processed']);

@@ -12,9 +12,17 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\HasLifecycleCallbacks]
 class FindingClaim
 {
+    public const SQL_SUSPICION = 'sqli_suspected';
+
+    /** Evidence-bound manual claims map to the existing A4 components. */
+    public const MANUAL_REPORT_TYPES = [
+        self::SQL_SUSPICION => ['state' => 'suspected', 'component' => 'sqli_suspected'],
+    ];
+
     public const CLAIMS = [
         'xss',
         'sql_injection',
+        self::SQL_SUSPICION,
         'local_file_inclusion',
         'remote_file_inclusion',
         'information_disclosure',
@@ -23,6 +31,17 @@ class FindingClaim
     ];
 
     public const STATES = ['observed', 'suspected', 'confirmed', 'rejected', 'stale', 'resolved'];
+
+    public const REPORT_COMPONENTS = [
+        'xss' => 'xss_confirmed',
+        'sql_injection' => 'sqli_suspected',
+        self::SQL_SUSPICION => 'sqli_suspected',
+        'local_file_inclusion' => 'lfi_suspected',
+        'remote_file_inclusion' => 'rfi_suspected',
+        'information_disclosure' => 'information_disclosure',
+        'error_disclosure' => 'error_disclosure',
+        'stack_trace' => 'information_disclosure',
+    ];
 
     #[ORM\Id]
     #[ORM\ManyToOne(targetEntity: Finding::class)]
@@ -50,6 +69,9 @@ class FindingClaim
 
     #[ORM\Column(length: 36, nullable: true)]
     public ?string $observationId = null;
+
+    #[ORM\Column(type: 'json', nullable: true)]
+    public ?array $evidenceSpan = null;
 
     #[ORM\Column(type: 'datetime_immutable')]
     public \DateTimeImmutable $updatedAt;

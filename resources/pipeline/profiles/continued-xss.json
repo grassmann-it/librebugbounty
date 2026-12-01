@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "key": "continued-xss",
+  "name": "REPORT-GEN-Fortsetzung · XSS / alle SEPA-Gebiete",
+  "mode": "live",
+  "selection": {
+    "source": "ledger",
+    "from": "2026-09-01",
+    "until": "run_cutoff",
+    "geo": "epc_sepa",
+    "order": "source_date_desc_id_asc",
+    "kind": "pure_xss",
+    "chunk": 25
+  },
+  "steps": [
+    "select",
+    "guard",
+    "cribrum.read",
+    "operator.resolve",
+    "bundle.claim",
+    "contact.research",
+    "contact.select",
+    "write",
+    "compose",
+    "review.full",
+    "revise",
+    "export.text",
+    "dedupe",
+    "gmail.draft"
+  ],
+  "routes": {
+    "research": "research-gpt-6.2-sol",
+    "author": "author-gpt-6.2-sol",
+    "reviewer": "reviewer-kimi-k3",
+    "gmailWriter": "gmail-writer-gpt-6.2-sol"
+  },
+  "style": "builtin@1",
+  "language": "policy_or_correspondence",
+  "hunter": "authorized_supplement",
+  "limits": {
+    "parallel": 2,
+    "runMicroUsd": 0,
+    "itemMicroUsd": 0,
+    "maxRevisions": 1,
+    "quotaReservePct": 15
+  }
+}

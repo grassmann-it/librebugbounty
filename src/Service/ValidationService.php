@@ -9,6 +9,7 @@ use App\Value\DomainVerificationMethod;
 use App\Value\RetestMode;
 use App\Value\RetestResult;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\Validation;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class ValidationService
@@ -77,7 +78,7 @@ final class ValidationService
     /** @return array{scheme: string, hostname: string} */
     public function parseHttpUrl(string $url): array
     {
-        if (preg_match('/[\x00-\x20\x7f\\\\]/', $url)
+        if (preg_match('/[\x00-\x20\x7f]/', $url) || str_contains(strtok($url, '?#') ?: '', '\\')
             || !preg_match('~\A(https?)://([^:/?#@%]+)(?::([0-9]{1,5}))?(?=[/?#]|\z)~i', $url, $parts)
             || (isset($parts[3]) && ((int) $parts[3] < 1 || (int) $parts[3] > 65535))) {
             throw new \InvalidArgumentException('An absolute HTTP(S) URL without credentials and with a valid port is required.');
@@ -97,13 +98,18 @@ final class ValidationService
                 throw new \InvalidArgumentException('Use an unambiguous URL hostname.');
             }
         }
-        // Browsers can interpret decimal and hexadecimal labels as an IPv4 address.
-        if (preg_match('/(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)\z/i', $hostname)
-            && filter_var($hostname, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+        if (self::hasAmbiguousIpv4Hostname($hostname)) {
             throw new \InvalidArgumentException('The URL hostname is not valid.');
         }
 
         return ['scheme' => strtolower($parts[1]), 'hostname' => $hostname];
+    }
+
+    public static function hasAmbiguousIpv4Hostname(string $hostname): bool
+    {
+        // A special-scheme URL may interpret a numeric DNS label as IPv4.
+        return preg_match('/(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)\.?\z/i', $hostname)
+            && filter_var($hostname, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false;
     }
 
     public function assertFindingBrowserUrl(string $url, string $storedHostname): void
@@ -121,14 +127,16 @@ final class ValidationService
         }
     }
 
-    /** Template-safe check: may this stored URL open in a browser for the case's hostname? */
     public static function findingBrowserUrlMatches(?string $url, string $storedHostname): bool
     {
         if ($url === null || $url === '' || $storedHostname === '') {
             return false;
         }
+
+        static $validation;
+        $validation ??= new self(Validation::createValidator());
         try {
-            (new self(\Symfony\Component\Validator\Validation::createValidator()))->assertFindingBrowserUrl($url, $storedHostname);
+            $validation->assertFindingBrowserUrl($url, $storedHostname);
         } catch (FindingFormException) {
             return false;
         }

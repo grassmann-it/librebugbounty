@@ -38,7 +38,7 @@
               && ['assessment', 'skip', 'defer'].includes(job.action)) return [job];
         } catch (_) { /* Other records remain available. */ }
         return [];
-      }).sort((a, b) => a.createdAt - b.createdAt);
+      }).sort((a, b) => a.createdAt - b.createdAt || a.operationId.localeCompare(b.operationId));
       // Resume intents parked by older clients after their retry limit.
       jobs = [];
       failures = [];
@@ -112,7 +112,7 @@
     failureList.replaceChildren(...failures.map(job => {
       const item = document.createElement('li');
       const link = document.createElement('a');
-      link.href = '/findings/' + encodeURIComponent(job.id);
+      link.href = '/findings/' + encodeURIComponent(job.id) + '?tab=review#review-recovery';
       link.textContent = job.host || job.id;
       item.append(link, ' · ', job.message || t('Die Speicherung konnte nicht bestätigt werden.'));
       return item;
@@ -368,13 +368,13 @@
         data.delete('queued_skip_token');
       }
       const schedule = data.get('schedule');
-      if (defer && !['manual', 'offline'].includes(schedule)) return false;
-      if (defer && schedule === 'offline') {
+      if (defer && ['tomorrow', 'offline'].includes(schedule)) {
         // Keep the same Berlin calendar date across retries and reloads.
         const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts();
         const day = Object.fromEntries(parts.map(part => [part.type, part.value]));
-        const days = Number(form.elements.namedItem('schedule').dataset.days);
+        const days = schedule === 'offline' ? Number(form.elements.namedItem('schedule').dataset.days) : 1;
         const due = new Date(Date.UTC(Number(day.year), Number(day.month) - 1, Number(day.day) + days));
+        if (schedule === 'tomorrow') data.set('schedule', 'date');
         data.set('due_date', due.toISOString().slice(0, 10));
       }
       const operation = operationId();

@@ -24,6 +24,7 @@ const dialogSelector = '#studio-intake-help';
 const openerSelector = '.studio-intake-title-row [data-intake-help-open]';
 const markerPreviewSelector = '#intake-form summary [data-intake-payload-label]';
 const configuredMarker = 'CONFIGURED "Marker" <demo>';
+const intervalSettingsPath = '/settings#settings-recheck-interval';
 async function databaseSnapshot() {
   const response = await fetch(base + '/__studio_acceptance_help_snapshot');
   assert.equal(response.status, 200);
@@ -107,7 +108,7 @@ async function main() {
       : ['full, reproducible URL', 'does not add a payload', 'does not strictly determine', 'in the background', 'No report is sent', '2 hr 30 min without intake', 'Opening the page and reviewing cases do not extend it', 'exact same URL', 'marker, note, evidence, and decisions remain unchanged', `${interval} days`, `${backoff} days`, 'queue', 'Fixed and discarded']) {
       assert.ok(text.includes(expected), `${locale}: Missing help content: ${expected}`);
     }
-    assert.equal(await content.locator('a[href="/settings#settings-recheck-interval"]').count(), 1);
+    assert.equal(await content.locator(`a[href="${intervalSettingsPath}"]`).count(), 1);
   }
 
   async function layout(page, locale, width) {
@@ -238,6 +239,9 @@ async function main() {
       assert.equal(await noScript.locator('a[href="/"]').count() > 0, true);
       assert.equal(await noScript.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await noScript.screenshot({ path: path.join(output, `intake-help-${locale}-390-nojs.png`), fullPage: true });
+      await noScript.locator(`a[href="${intervalSettingsPath}"]`).click();
+      await noScript.waitForURL(base + intervalSettingsPath);
+      assert.equal(await noScript.locator('#settings-recheck-interval').inputValue(), String(interval));
       await assertUnchanged();
       mark(`${locale.toUpperCase()}: help link works without JavaScript and displays the same four sections and settings link`);
     }

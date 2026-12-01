@@ -69,6 +69,7 @@ final class FindingReadWebTest extends DatabaseTestCase
         self::assertStringContainsString('Manuell', $manual);
         $auto = $this->row($html, $cases['auto']->getId());
         self::assertStringContainsString('Behoben', $auto);
+        self::assertStringContainsString('Keine aufgezeichnete manuelle Bewertung', $auto);
         self::assertStringContainsString('Kein Nachweis (fixed)', $auto);
         self::assertSame('Urteil · Behoben · Keine aufgezeichnete manuelle Bewertung', $this->verdictTooltip($html, $cases['auto']->getId()));
         self::assertStringContainsString('Kontaktiert', $this->row($html, $cases['confirmed']->getId()));
@@ -115,11 +116,11 @@ final class FindingReadWebTest extends DatabaseTestCase
             }
         }
         $html = $this->get('/findings?scope=duplicates')->getContent();
-        self::assertStringContainsString('Verworfen', $this->row($html, $cases['duplicate']->getId()));
-        $manualVerdict = $this->verdictTooltip($html, $cases['duplicate']->getId());
-        self::assertStringContainsString('Manuelle Prüfung', $manualVerdict);
-        self::assertStringContainsString('Duplikat', $manualVerdict);
-        self::assertStringContainsString('Verworfen', $this->row($html, $cases['legacy_duplicate']->getId()));
+        $duplicate = $this->row($html, $cases['duplicate']->getId());
+        self::assertStringContainsString('Verworfen', $duplicate);
+        self::assertStringContainsString('Duplikat', $duplicate);
+        self::assertStringContainsString('Manuelle Prüfung', $duplicate);
+        self::assertStringContainsString('Im Archiv · historische Kennzeichnung', $this->row($html, $cases['legacy_duplicate']->getId()));
         self::assertSame(
             'Urteil · Verworfen · Im Archiv · historische Kennzeichnung · Duplikat',
             $this->verdictTooltip($html, $cases['legacy_duplicate']->getId()),

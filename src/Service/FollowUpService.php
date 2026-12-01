@@ -121,7 +121,7 @@ final class FollowUpService
     /** Includes retained domains without cases and independently blocked/closed cases. */
     public function restrictions(): array
     {
-        return $this->connection->transactional(fn () => $this->readRestrictions());
+        return SqliteConnection::readTransactional($this->connection, fn () => $this->readRestrictions());
     }
 
     private function readRestrictions(): array

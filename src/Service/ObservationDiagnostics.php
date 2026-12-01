@@ -40,7 +40,7 @@ final class ObservationDiagnostics
         if (!is_array($context) || !is_string($context['url'] ?? null)
             || !array_key_exists('payload', $context) || !array_key_exists('expectedEvidence', $context)
             || !is_bool($context['dialogSeen'] ?? null) || !array_key_exists('dialogText', $context)) {
-            $view['warnings'][] = 'Legacy observation: captured classification context is unavailable. Current evaluation was skipped; stored results are preserved.';
+            $view['warnings'][] = $this->i18n->trans('Ältere Beobachtung ohne gespeicherten Klassifikationskontext. Die aktuelle Auswertung wurde übersprungen. Das gespeicherte Ergebnis bleibt erhalten.');
             return $view;
         }
         try {

@@ -79,6 +79,75 @@ final class SqlDiagnosticSuspicionTest extends TestCase
         yield 'wrapperless MariaDB' => ['MariaDB', false];
     }
 
+    #[DataProvider('genericNativeFormats')]
+    public function testGenericMysqlErrorKeepsSqlProvenanceAndBindsOnlyItsNearFragment(bool $encode, int $status): void
+    {
+        $value = 'fixture-é\'"marker remaining';
+        $retained = addslashes('fixture-é\'"marker');
+        $native = $this->nativeMessage($retained, 'MySQL', false);
+        $render = static fn (string $text): string => $encode ? htmlspecialchars($text, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $text;
+        $raw = $render($native)."\n<html><body><p>Search results</p></body></html>";
+        $data = [
+            'url' => 'https://fixture.invalid/search?q='.rawurlencode($value),
+            'rawHtml' => $raw, 'domText' => $native, 'httpStatus' => $status, 'contentType' => 'text/html',
+        ];
+        $input = ObservationInput::fromArray($data);
+        $classifier = new CribrumClassifier('/nonexistent');
+        $result = $classifier->classify($input);
+        $claims = array_column($result->suggestions, null, 'claim');
+        self::assertSame('observed', $claims['error_disclosure']->state ?? null);
+        self::assertContains('builtin/sql_observation', $claims['error_disclosure']->ruleIds);
+        self::assertSame('suspected', $claims['sql_injection']->state ?? null);
+        self::assertSame([SqlDiagnosticSuspicion::RULE_ID], $claims['sql_injection']->ruleIds);
+        self::assertSame([$render($native), $render($retained)], array_column($claims['sql_injection']->spans, 'excerpt'));
+        $this->assertExactSpans($input, $claims['sql_injection']->spans);
+
+        $separate = ObservationInput::fromArray([
+            ...$data, 'url' => 'https://fixture.invalid/search?q='.rawurlencode("fixture_other'quote"),
+            'rawHtml' => str_replace("\n<html>", '<html>', str_replace('Search results', "fixture_other'quote", $raw)),
+            'domText' => $native." fixture_other'quote",
+        ]);
+        $withoutBinding = array_column($classifier->classify($separate)->suggestions, null, 'claim');
+        self::assertContains('builtin/sql_observation', $withoutBinding['error_disclosure']->ruleIds);
+        self::assertArrayNotHasKey('sql_injection', $withoutBinding);
+
+        $active = (new CribrumClassifier('/nonexistent', dirname(__DIR__, 2).'/resources/cribrum/candidates', 'active'))->classify($input);
+        $signals = array_column(array_filter($active->signals, static fn ($signal) => isset($signal['code'])), null, 'code');
+        self::assertSame('mysql', $signals['sql_error_observed']['attributes']['vendor'] ?? null);
+        self::assertTrue($signals['sql_error_observed']['attributes']['blockComplete']);
+        self::assertArrayNotHasKey('sql_input_structure_indication', $signals);
+    }
+
+    public static function genericNativeFormats(): iterable
+    {
+        yield 'raw at HTTP 200' => [false, 200];
+        yield 'entities at HTTP 500' => [true, 500];
+    }
+
+    public function testSingleRequestQuoteNeedsItsOwnNearFragment(): void
+    {
+        $input = $this->input('q', "'", "'", 'MySQL', false);
+        $encoded = htmlspecialchars($this->nativeMessage("'", 'MySQL', false), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $input = ObservationInput::fromArray([...$input->toArray(), 'rawHtml' => '<p>'.$encoded.'</p>']);
+        $suggestion = (new SqlDiagnosticSuspicion())->suggest($input);
+        self::assertNotNull($suggestion);
+        self::assertSame('&apos;', $suggestion->spans[1]['excerpt']);
+        $this->assertExactSpans($input, $suggestion->spans);
+        self::assertNull((new SqlDiagnosticSuspicion())->suggest($this->input('q', "'", "fixture'other", 'MySQL', false)));
+    }
+
+    public function testNativeNearCanRetainAnExactEightyBytePrefix(): void
+    {
+        $value = 'fixture-parameter\'"'.str_repeat('abcd-0123456789', 6);
+        $prefix = substr(addslashes($value), 0, 80);
+        $input = $this->input('q', $value, $prefix, 'MySQL', false);
+        $suggestion = (new SqlDiagnosticSuspicion())->suggest($input);
+        self::assertNotNull($suggestion);
+        self::assertSame($prefix, $suggestion->spans[1]['excerpt']);
+        $this->assertExactSpans($input, $suggestion->spans);
+        self::assertNull((new SqlDiagnosticSuspicion())->suggest($this->input('q', $value, substr($prefix, 0, 79), 'MySQL', false)));
+    }
+
     public function testEightLeadingPunctuationCodepointsAreBoundedIndependentlyOfTheRetentionRatio(): void
     {
         $suffix = "'distinctive_0123456789_abcdefghijklmnopqrstuvwxyz_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789'";

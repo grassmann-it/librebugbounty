@@ -1,0 +1,41 @@
+Sicherheitsmeldung: 4 XSS-Lücken auf www.example.com, shop.example.com
+
+Guten Tag,
+
+ich habe auf www.example.com und shop.example.com vier Cross-Site-Scripting-Lücken festgestellt und möchte sie Ihnen vertraulich melden. Bitte geben Sie diesen Bericht an das Team oder den Dienstleister weiter, der Ihre Website betreut.
+
+Bei Cross-Site-Scripting wird eine Eingabe nicht nur als Text behandelt, sondern führt zur Ausführung von JavaScript im Browser im Kontext der betroffenen Website.
+
+Damit lässt sich im Kontext der Website beliebiges JavaScript ausführen, etwa um Inhalte zu verändern, gefälschte Login- oder Eingabeformulare einzublenden oder Eingaben abzugreifen. Je nach Website reicht das bis zur Übernahme von Sitzungen oder Konten.
+
+Jede der folgenden Proof-of-Concept-URLs führt JavaScript im Browser aus:
+
+Die folgenden Funde betreffen www.example.com:
+
+1. XSS – Parameter „q“ auf „/search“.
+XSS-PoC-URL:
+https://www.example.com/search?q=sample-1
+
+2. XSS – Parameter „title“ auf „/preview“.
+XSS-PoC-URL:
+https://www.example.com/preview?title=sample-4
+
+Die folgenden Funde betreffen shop.example.com:
+
+3. XSS – Parameter „filter“ auf „/products“.
+XSS-PoC-URL:
+https://shop.example.com/products?filter=sample-2
+
+4. XSS – Parameter „topic“ auf „/help“.
+XSS-PoC-URL:
+https://shop.example.com/help?topic=sample-3
+
+Bitte prüfen Sie im Code, an welcher Stelle die Anwendung den Parameterwert in die Seite einfügt. Dort fehlt möglicherweise die passende Kodierung.
+
+Wählen Sie die Kodierung passend zur Ausgabestelle. Wenn der Browser den Wert als Text darstellen soll, verwenden Sie eine Text-API wie textContent.
+
+Das OWASP XSS Prevention Cheat Sheet enthält Hinweise für Ihr Entwicklungsteam:
+
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+Vielen Dank für Ihre Unterstützung.

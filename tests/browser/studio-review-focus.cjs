@@ -22,9 +22,8 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     ctx.on('page', p => p.on('pageerror', e => errors.push(e.message)));
     await ctx.route('**/*', route => {
       // Keep this suite on the normal save path; queued saves have their own suite.
-      const url = new URL(route.request().url());
-      if (url.pathname === '/js/studio-review-queue.js') return route.abort();
-      if (url.origin === origin) return route.continue();
+      if (new URL(route.request().url()).pathname === '/js/studio-review-queue.js') return route.abort();
+      if (new URL(route.request().url()).origin === origin) return route.continue();
       outside.push(route.request().url()); return route.abort();
     });
     return ctx;
@@ -530,6 +529,9 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     await toggleChrome(page);
     assert.equal(await page.locator('[data-review-dock]').isVisible(),false);
     assert.equal(await page.locator('.lbb-status4-cell').filter({ hasText: 'Technischer Fehler' }).isVisible(),true);
+    const viewer = page.locator('[data-review-shot]:not([hidden]) [data-review-image-link]');
+    await viewer.click();
+    assert.equal(await viewer.getAttribute('data-zoomed'), 'false');
     await change(page,()=>page.keyboard.press('ArrowLeft'));
     assert.equal(await id(page),f.readyUnchecked.id);
     current=await snap();assert.equal(current.snapshot.finding.find(r=>r.id===f.readyError.id).manual_assessment,'fixed');
@@ -556,17 +558,20 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     assert.equal(current.snapshot.finding_assessment_reset.length,2);
     mark('Hidden controls retain keyboard navigation. Resetting either assessment requires the confirmed form');
 
-    // Invalid CSRF produces an actual server-rendered error and keeps the same case.
-    const beforeError=await snap();
-    await page.locator('[data-review-form] input[name="_token"]').evaluate(e=>e.value='invalid');
-    await page.locator('[data-review-confirm]').click();
-    await page.locator('[data-review-error]').waitFor(); await idle(page);
-    assert.equal(await id(page),f.main.id);
-    assert.deepEqual((await snap()).snapshot,beforeError.snapshot);
-    await toggleChrome(page);
-    assert.equal(await page.locator('[data-review-error]').isVisible(),true);
-    await page.reload();
-    mark('Server validation failure stays on the case; errors remain visible with hidden controls');
+    // CSRF rejection is served before the current card or its trail is loaded.
+    const beforeError = await snap();
+    const invalidForm = await page.locator('[data-review-form]').evaluate(form => {
+      const values = Object.fromEntries(new FormData(form));
+      return { ...values, _token: 'invalid', assessment: 'confirmed' };
+    });
+    const rejected = await page.request.post(origin + '/review/' + f.main.id + '/assessment', {
+      form: invalidForm, maxRedirects: 0,
+    });
+    assert.equal(rejected.status(), 403);
+    assert.ok(/Formular bitte neu laden|reload the form/i.test(await rejected.text()), 'CSRF response directs the operator to reload');
+    assert.equal(await id(page), f.main.id);
+    assert.deepEqual((await snap()).snapshot, beforeError.snapshot);
+    mark('Invalid CSRF returns a reload message and preserves the active case');
 
     // A response lost AFTER the server commits must not cause an automatic retry.
     let lostPosts=0;

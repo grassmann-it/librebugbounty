@@ -230,7 +230,7 @@ final class StatisticsService
         unset($row);
         $claimCounts = $this->claimStates?->counts($filters['tld']) ?? $this->statistics->claimCounts($filters['tld']);
         foreach ($claimCounts as &$row) {
-            $row['label'] = \App\Value\CribrumBadgeCatalog::entry($row['claim'])['label'];
+            $row['label'] = $row['claim'] === 'sqli_suspected' ? 'SQL-Injection-Verdacht' : \App\Value\CribrumBadgeCatalog::entry($row['claim'])['label'];
             $row['stateLabel'] = \App\Value\CribrumBadgeCatalog::stateLabel($row['state']);
             $row['scope'] = 'active';
             $selection = ['scope' => 'active', 'claim' => $row['claim'], 'claim_state' => $row['state']];

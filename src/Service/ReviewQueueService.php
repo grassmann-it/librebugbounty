@@ -6,6 +6,7 @@ use App\Doctrine\SqliteConnection;
 use App\Dto\ReviewQueueView;
 use App\Entity\Evidence;
 use App\Entity\Finding;
+use App\Entity\FindingClaim;
 use App\Entity\HttpObservation;
 use App\Entity\RetestRun;
 use App\Entity\FindingReviewAcknowledgement;
@@ -17,6 +18,7 @@ use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Uid\Uuid;
 use Psr\Cache\CacheItemPoolInterface;
+use Symfony\Contracts\Cache\CacheInterface;
 
 /** Reads an unresolved review supply; GET never creates work or changes a case. */
 final class ReviewQueueService
@@ -34,6 +36,7 @@ final class ReviewQueueService
         private readonly ?ReportProjectionService $reports = null,
         private readonly ?CribrumReviewSelectionService $selection = null,
         ?SettingsService $settings = null,
+        private readonly ?ReviewContactHandoff $contactHandoff = null,
         private readonly ?CacheItemPoolInterface $cache = null,
     ) {
         $this->settings = $settings ?? new SettingsService($entityManager);
@@ -45,9 +48,29 @@ final class ReviewQueueService
         return $this->project($query, $currentId, $explicitReview, $this->rankedSupply($query, $currentId), $cursorRank);
     }
 
-    public function readyCount(): int
+    /** The footer cache argument is retained for existing callers. */
+    public function readyCount(?CacheInterface $legacyFooterCache = null): int
     {
         return count($this->supply()['ready']);
+    }
+
+    public function overdueCount(?\DateTimeImmutable $now = null): int
+    {
+        $connection = $this->entityManager->getConnection();
+        if (!ReviewDispositionService::available($connection)) {
+            return 0;
+        }
+
+        // A scheduled retry remains outstanding until the worker takes it.
+        // E5 confirmation expires automatically and creates no overdue work.
+        return (int) $connection->fetchOne(
+            "SELECT COUNT(*) FROM finding_review_disposition rd JOIN finding f ON f.id = rd.finding_id
+             WHERE rd.state = 'deferred' AND rd.retry_state = 'pending' AND rd.due_at < ?
+               AND f.status NOT IN ('discarded', 'duplicate')
+               AND (f.manual_assessment IS NULL OR f.manual_assessment <> 'discarded')
+               AND ".FindingWorkPolicy::checksAllowedSql($connection),
+            [($now ?? new \DateTimeImmutable())->format('Y-m-d H:i:s')],
+        );
     }
 
     /** Upcoming projections share one queue scan; they never alter navigation. */
@@ -149,7 +172,10 @@ final class ReviewQueueService
         $currentNotice = $currentDetail?->notice;
         $selectionView = $currentDetail === null || $this->selection === null ? null : $this->selection->view($currentDetail->finding);
         $claims = $selectionView['rows'] ?? ($currentDetail === null ? [] : $this->claimsFor($currentDetail->finding));
-        $claimObservationId = $selectionView['observationId'] ?? ($currentDetail === null ? null : $this->claimObservationId($currentDetail->finding));
+        // An empty selection binding is valid even when legacy HTTP captures exist.
+        $claimObservationId = $selectionView !== null
+            ? $selectionView['observationId']
+            : ($currentDetail === null ? null : $this->claimObservationId($currentDetail->finding));
         $selectedEvidenceId = null;
         if ($currentDetail !== null) {
             foreach ($currentDetail->screenshots as $screenshot) {
@@ -221,13 +247,27 @@ final class ReviewQueueService
 
     private function supply(): array
     {
+        return $this->supplyForRevision($this->supplyRevision());
+    }
+
+    private function supplyRevision(): ?string
+    {
         $connection = $this->entityManager->getConnection();
-        if ($this->cache === null || !$connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name = 'review_supply_revision'")) {
+        if ($this->cache === null || $connection->isTransactionActive() || !$connection->fetchOne("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'review_supply_revision'")) {
+            return null;
+        }
+
+        return $connection->fetchOne('SELECT revision FROM review_supply_revision') ?: null;
+    }
+
+    private function supplyForRevision(?string $revision): array
+    {
+        if ($revision === null) {
             return $this->loadSupply();
         }
+
         // The revision changes in the transaction publishing the evidence or
         // decision. An overlapping reader can only cache under the old key.
-        $revision = $connection->fetchOne('SELECT revision FROM review_supply_revision');
         $item = $this->cache->getItem('review.supply');
         $cached = $item->get();
         if ($item->isHit() && $cached['revision'] === $revision && $cached['validUntil'] > time()) {
@@ -235,11 +275,36 @@ final class ReviewQueueService
         }
         $supply = $this->loadSupply($cached['supply']['checks'] ?? []);
         $validUntil = min([time(), ...array_column($supply['checks'], 0)]) + 5;
+        foreach ($supply['candidates'] as $candidate) {
+            if (($candidate['fixed_review_due_at'] ?? null) !== null && $candidate['result'] !== 'changed') {
+                $validUntil = min($validUntil, (new \DateTimeImmutable($candidate['fixed_review_due_at']))->getTimestamp());
+            }
+        }
         $this->cache->save($item->set(['revision' => $revision, 'supply' => $supply, 'validUntil' => $validUntil])->expiresAfter(5));
         return $supply;
     }
 
     private function loadSupply(array $previousChecks = []): array
+    {
+        $connection = $this->entityManager->getConnection();
+        [$candidates, $noticesAvailable, $skips, $paths] = SqliteConnection::readTransactional($connection, $this->scanSupply(...));
+        $ready = [];
+        $checks = [];
+        $checkedAt = time();
+        foreach ($paths as $path) {
+            if (isset($ready[$path['finding_id']])) continue;
+            $file = $path['file_path'];
+            $key = $path['id'].'|'.$file.'|'.$path['sha256'];
+            $previous = $previousChecks[$key] ?? null;
+            $checks[$key] = $previous !== null && $previous[0] > $checkedAt - 5
+                ? $previous : [$checkedAt, $this->storage->exists($file)];
+            if ($checks[$key][1]) $ready[$path['finding_id']] = $path;
+        }
+
+        return compact('candidates', 'ready', 'noticesAvailable', 'skips', 'checks');
+    }
+
+    private function scanSupply(): array
     {
         $connection = $this->entityManager->getConnection();
         $now = new \DateTimeImmutable();
@@ -266,7 +331,6 @@ final class ReviewQueueService
                 $skips[$row['finding_id']][$row['context_fingerprint']] = (int) $row['skip_count'];
             }
         }
-        $ready = [];
         // All evidence paths are read together. Only the displayed case receives
         // its full entity/detail projection; job status cannot prove file presence.
         $candidateIds = array_column($candidates, 'id');
@@ -274,19 +338,7 @@ final class ReviewQueueService
             'SELECT id, finding_id, file_path, sha256 FROM evidence WHERE kind = ? AND file_path IS NOT NULL AND file_path <> ? AND finding_id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, id DESC',
             ['screenshot', '', json_encode($candidateIds, JSON_THROW_ON_ERROR)],
         );
-        $checks = [];
-        $checkedAt = time();
-        foreach ($paths as $path) {
-            if (isset($ready[$path['finding_id']])) continue;
-            $file = $path['file_path'];
-            $key = $path['id'].'|'.$file.'|'.$path['sha256'];
-            $previous = $previousChecks[$key] ?? null;
-            $checks[$key] = $previous !== null && $previous[0] > $checkedAt - 5
-                ? $previous : [$checkedAt, $this->storage->exists($file)];
-            if ($checks[$key][1]) $ready[$path['finding_id']] = $path;
-        }
-
-        return compact('candidates', 'ready', 'noticesAvailable', 'skips', 'checks');
+        return [$candidates, $noticesAvailable, $skips, $paths];
     }
 
     private function rankedSupply(array $query, ?string $currentId): array
@@ -427,6 +479,7 @@ final class ReviewQueueService
                 // Unchanged form defaults retain their original owner and evidence.
                 continue;
             }
+            $boundManual = isset(FindingClaim::MANUAL_REPORT_TYPES[$claimName]);
             $this->claims->apply(
                 $finding,
                 $claimName,
@@ -435,9 +488,10 @@ final class ReviewQueueService
                 'manual',
                 [],
                 'Review assessment decision',
-                null,
+                $boundManual ? $existing?->observationId : null,
                 $existing?->severity,
                 $decision['revision'] ?? $existing?->revision,
+                $boundManual ? $existing?->evidenceSpan : null,
             );
         }
     }
@@ -509,7 +563,7 @@ final class ReviewQueueService
     }
 
     /** @throws \UnexpectedValueException when the displayed state changed */
-    public function assess(string $id, string $assessment, ?string $reason, ?string $observationId, ?string $evidenceId, string $contextToken, bool $explicitReview = false, array $claimDecisions = [], ?array $claimSelection = null, ?array $receipt = null): string
+    public function assess(string $id, string $assessment, ?string $reason, ?string $observationId, ?string $evidenceId, string $contextToken, bool $explicitReview = false, array $claimDecisions = [], ?array $claimSelection = null, ?array $receipt = null, bool|int|null $contactBoard = null): string
     {
         if (!in_array($assessment, ['confirmed', 'fixed', 'discarded', 'keep', 'acknowledge_waf_block', 'acknowledge_change'], true) || !in_array($reason, [null, 'duplicate'], true)
             || ($assessment !== 'discarded' && $reason !== null)
@@ -626,6 +680,7 @@ final class ReviewQueueService
                 $classificationObservation = $selectionPlan['observation'] === null ? null : $this->entityManager->find(HttpObservation::class, $selectionPlan['observation']);
                 $this->reports->refresh($finding, $classificationObservation);
             }
+            if ($assessment === 'confirmed') $this->contactHandoff?->confirmed($finding, $contactBoard);
             // Capture our own committed state while the writer lock is held.
             // A later controller read could accidentally authorize undoing an
             // unseen concurrent decision committed immediately after this one.
@@ -757,7 +812,7 @@ final class ReviewQueueService
         [$latestRun, $active, $pending] = $this->candidateStateSql();
 
         return <<<SQL
-            SELECT f.id, f.created_at, CASE
+            SELECT f.id, f.created_at, f.fixed_review_due_at, CASE
                 WHEN f.fixed_review_due_at IS NOT NULL THEN 'inconclusive'
                 WHEN r.result NOT IN ('inconclusive', 'error') THEN 'reset'
                 ELSE r.result

@@ -67,14 +67,18 @@ final class CribrumPersistenceTest extends DatabaseTestCase
             $connection->executeStatement('DROP TABLE '.$table);
         }
 
-        require_once dirname(__DIR__).'/migrations/Version20261019000000.php';
-        $migration = new \DoctrineMigrations\Version20261019000000($connection, new NullLogger());
-        $migration->up(new Schema());
-        $connection->transactional(function () use ($migration, $connection): void {
-            foreach ($migration->getSql() as $sql) {
-                $connection->executeStatement($sql->getStatement(), $sql->getParameters(), $sql->getTypes());
-            }
-        });
+        // Recreate the claim tables through every migration that shapes them, so the ORM diff stays meaningful.
+        foreach (['20261019000000', '20261127010100'] as $version) {
+            require_once dirname(__DIR__).'/migrations/Version'.$version.'.php';
+            $class = 'DoctrineMigrations\\Version'.$version;
+            $migration = new $class($connection, new NullLogger());
+            $migration->up(new Schema());
+            $connection->transactional(function () use ($migration, $connection): void {
+                foreach ($migration->getSql() as $sql) {
+                    $connection->executeStatement($sql->getStatement(), $sql->getParameters(), $sql->getTypes());
+                }
+            });
+        }
 
         self::assertSame($findingBefore, $connection->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$finding->getId()]));
         $claim = $connection->fetchAssociative('SELECT * FROM finding_claim WHERE finding_id = ?', [$finding->getId()]);
@@ -173,11 +177,14 @@ final class CribrumPersistenceTest extends DatabaseTestCase
         $entity = $processor->process($finding, $observation, dialogSeen: false, dialogText: null, requestContextSha256: \App\Service\WorkerProofResolver::requestContextSha256($finding));
         self::assertNotNull($entity);
         self::assertNotNull($entity->getArtifactPath());
-        self::assertSame('cribrum-1.3.8', $entity->getClassification()['classifierVersion']);
+        $classification = $entity->getClassification();
+        self::assertSame('cribrum-1.3.11', $classification['classifierVersion']);
+        $suggestions = array_column($classification['suggestions'], 'ruleIds', 'claim');
+        self::assertContains('builtin/sql_observation', $suggestions['error_disclosure']);
         $claims = $this->claims->currentClaims($finding);
-        self::assertSame(['error_disclosure', 'information_disclosure', 'sql_injection', 'xss'], array_map(static fn ($claim): string => $claim->claim, $claims));
+        self::assertSame(['error_disclosure', 'information_disclosure', 'xss'], array_map(static fn ($claim): string => $claim->claim, $claims));
         self::assertNotNull($processor->process($finding, $observation, requestContextSha256: \App\Service\WorkerProofResolver::requestContextSha256($finding)));
-        self::assertCount(4, $this->claims->currentClaims($finding));
+        self::assertCount(3, $this->claims->currentClaims($finding));
         self::assertNull($processor->process($finding, ['schema' => 2]));
     }
 
@@ -302,9 +309,9 @@ final class CribrumPersistenceTest extends DatabaseTestCase
         $retestObservation = $this->entityManager->getRepository(HttpObservation::class)->findOneBy(['retestRunId' => $run->getId()]);
         self::assertNotNull($retestObservation);
         $claims = $this->claims->currentClaims($finding);
-        self::assertSame(['error_disclosure', 'information_disclosure', 'sql_injection', 'xss'], array_map(static fn ($claim): string => $claim->claim, $claims));
-        self::assertSame('stale', $claims[3]->state);
-        self::assertStringContainsString('sql_injection', json_encode($retestObservation->getClassification(), JSON_THROW_ON_ERROR));
+        self::assertSame(['error_disclosure', 'information_disclosure', 'xss'], array_map(static fn ($claim): string => $claim->claim, $claims));
+        self::assertSame('stale', $claims[2]->state);
+        self::assertNotContains('sql_injection', array_column($retestObservation->getClassification()['suggestions'], 'claim'));
     }
 
     public function testEveryBoundedResponseTypeIsRetainedAndAudited(): void
@@ -320,6 +327,19 @@ final class CribrumPersistenceTest extends DatabaseTestCase
         $tester = new CommandTester(new ArtifactAuditCommand($this->entityManager->getConnection(), $this->storage));
         self::assertSame(0, $tester->execute([]), $tester->getDisplay());
         self::assertStringContainsString('no unreferenced files', $tester->getDisplay());
+    }
+
+    public function testWorkerCharsetIsRetainedWithTheUtf8Artifact(): void
+    {
+        $finding = $this->findings->createFinding('https://cribrum-charset.example.test/');
+        $raw = '<meta charset=windows-1252><p>Falsche Syntax in der Nähe von „Beispiel“.</p>';
+        $observation = $this->observations->store($finding, [
+            ...$this->transportObservation(),
+            'rawHtml' => $raw, 'rawHtmlBytes' => strlen($raw), 'rawHtmlCharset' => 'windows-1252',
+        ]);
+        self::assertSame('windows-1252', $observation->getMetadata()['manifest']['rawHtmlCharset']);
+        self::assertSame(hash('sha256', $raw), $observation->getMetadata()['manifest']['rawSha256']);
+        self::assertSame($raw, $this->observations->load($observation)['rawHtml']);
     }
 
     public function testRejectsOversizedTransportPayload(): void

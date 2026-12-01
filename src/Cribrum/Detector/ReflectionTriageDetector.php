@@ -30,7 +30,7 @@ final class ReflectionTriageDetector
         if ($input->rawHtml === null && $input->domText === null) {
             $run->unavailable('reflection', 'representation', null, 'missing_representation');
         }
-        foreach (['raw' => $input->rawHtml, 'dom_text' => $input->domText] as $representation => $raw) {
+        foreach ($input->serverRepresentations() as $representation => $raw) {
             if ($raw === null) continue;
             if (!mb_check_encoding($raw, 'UTF-8')) {
                 $run->unavailable('reflection', 'representation', $representation, 'invalid_representation');

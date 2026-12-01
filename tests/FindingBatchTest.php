@@ -13,7 +13,9 @@ use App\Service\UiTranslator;
 use App\Service\WorkerProofResolver;
 use App\Value\ReviewState;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Schema\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
@@ -119,6 +121,30 @@ final class FindingBatchTest extends DatabaseTestCase
         $inventory = $this->handle(Request::create('/findings'));
         self::assertSame(200, $inventory->getStatusCode());
         self::assertStringContainsString('data-batch-limit="35"', $inventory->getContent());
+    }
+
+    public function testBoardMembershipIsLocalAndRespectsFirstContactEligibility(): void
+    {
+        $this->prepareBoard();
+        $open = $this->finding('eligible');
+        $confirmed = $this->finding('confirmed')->setManualAssessment('confirmed', null, new \DateTimeImmutable());
+        $deferred = $this->finding('deferred');
+        $blocked = $this->finding('blocked');
+        $this->restrict($blocked, contact: true);
+        $this->post(['action' => 'defer', 'ids' => [$deferred->getId()]]);
+        $contacted = $this->finding('already-contacted')->setContactedAt(new \DateTimeImmutable());
+        $this->entityManager->flush();
+        $ids = [$open->getId(), $deferred->getId(), $confirmed->getId(), $blocked->getId(), $contacted->getId(), strtoupper($open->getId())];
+
+        self::assertSame(
+            ['board_added', 'already_deferred', 'board_added', 'contact_unavailable', 'contact_unavailable', 'duplicate_id'],
+            $this->reasons($this->post(['action' => 'board_add', 'ids' => $ids])),
+        );
+        self::assertSame(['already_on_board'], $this->reasons($this->post(['action' => 'board_add', 'ids' => [$open->getId()]])));
+        self::assertEqualsCanonicalizing([$open->getId(), $confirmed->getId()], $this->db()->fetchFirstColumn('SELECT finding_id FROM contact_work_item'));
+        foreach (['contact_research_job', 'ai_text_job', 'gmail_draft_attempt'] as $table) {
+            self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM '.$table));
+        }
     }
 
     public function testDeferralUsesBatchCsrfAndCreatesOneAuditEntry(): void
@@ -278,6 +304,19 @@ final class FindingBatchTest extends DatabaseTestCase
             'hostname' => $finding->getDomain()->getHostname(), 'contact_blocked' => (int) $contact,
             'checks_blocked' => (int) $checks, 'changed_at' => '2026-11-26 09:00:00',
         ]);
+    }
+
+    private function prepareBoard(): void
+    {
+        foreach (['20261022000000', '20261124000000', '20261124020000', '20261124030000', '20261124040000', '20261124060000', '20261124070000', '20261124100000'] as $version) {
+            require_once dirname(__DIR__).'/migrations/Version'.$version.'.php';
+            $class = 'DoctrineMigrations\\Version'.$version;
+            $migration = new $class($this->db(), new NullLogger());
+            $migration->up(new Schema());
+            foreach ($migration->getSql() as $sql) {
+                $this->db()->executeStatement($sql->getStatement());
+            }
+        }
     }
 
     private function post(array $body, bool $json = false): Response

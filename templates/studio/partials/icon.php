@@ -6,8 +6,10 @@ $icons = [
         .'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'
         .'<path d="m7 10 5 5 5-5"/>',
     'download' => '<path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/>',
-    'calendar' => '<rect width="18" height="18" x="3" y="4" rx="2"/>'
-        .'<path d="M16 2v4M8 2v4M3 10h18"/>',
+    'inbox' => '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>'
+        .'<path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    'mail' => '<rect width="20" height="16" x="2" y="4" rx="2"/>'
+        .'<path d="m22 7-8.991 5.727a1.94 1.94 0 0 1-2.009 0L2 7"/>',
     'clipboard-list' => '<rect width="8" height="4" x="8" y="2" rx="1"/>'
         .'<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2m2 8h6m-6 5h6M8 12h.01M8 17h.01"/>',
     'review' => '<rect width="18" height="18" x="3" y="3" rx="2"/>'

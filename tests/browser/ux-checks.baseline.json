@@ -4,7 +4,7 @@
       "smallTextPercent": 0,
       "bottomBarHeightPx": 47,
       "intakeRowsRendered": 25,
-      "intakePageHeightPx": 1086
+      "intakePageHeightPx": 1401
     },
     "review": {
       "reviewImageHeightPx": 643.75,
@@ -25,12 +25,20 @@
       "smallTextPercent": 0,
       "bottomBarHeightPx": 47
     },
+    "workflow": {
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47
+    },
+    "models": {
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47
+    },
     "status": {
-      "smallTextPercent": 55,
+      "smallTextPercent": 0,
       "bottomBarHeightPx": 47
     },
     "settings": {
-      "smallTextPercent": 37.96,
+      "smallTextPercent": 0,
       "bottomBarHeightPx": 47
     },
     "palette": {
@@ -44,7 +52,7 @@
       "smallTextPercent": 0,
       "bottomBarHeightPx": 47,
       "intakeRowsRendered": 25,
-      "intakePageHeightPx": 1169
+      "intakePageHeightPx": 1508
     },
     "review": {
       "reviewImageHeightPx": 237.5,
@@ -65,12 +73,20 @@
       "smallTextPercent": 0,
       "bottomBarHeightPx": 47
     },
+    "workflow": {
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47
+    },
+    "models": {
+      "smallTextPercent": 0,
+      "bottomBarHeightPx": 47
+    },
     "status": {
-      "smallTextPercent": 59.4,
+      "smallTextPercent": 0,
       "bottomBarHeightPx": 47
     },
     "settings": {
-      "smallTextPercent": 38.61,
+      "smallTextPercent": 0,
       "bottomBarHeightPx": 47
     },
     "palette": {

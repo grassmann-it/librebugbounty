@@ -104,6 +104,13 @@ final class FindingIntakeApiTest extends DatabaseTestCase
 
     public function testSavedIntakeConfigurationIsCsrfProtectedAndUpdatesOnlyEditableFields(): void
     {
+        $db = $this->entityManager->getConnection();
+        require_once dirname(__DIR__).'/migrations/Version20261022000000.php';
+        $migration = new \DoctrineMigrations\Version20261022000000($db, new \Psr\Log\NullLogger());
+        $migration->up(new \Doctrine\DBAL\Schema\Schema());
+        foreach ($migration->getSql() as $statement) {
+            $db->executeStatement($statement->getStatement());
+        }
         $url = 'https://config-intake.localhost/saved';
         $created = $this->json($this->jsonRequest('/api/findings', [
             '_token' => $this->intakeToken(), 'url' => $url, 'annotate' => 'Initial', 'payload' => 'INITIAL',
@@ -114,7 +121,6 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         $token = $matches[1];
         $changes = ['annotate' => 'Updated note', 'declaredType' => 'information_disclosure', 'payload' => 'UPDATED', 'url' => 'https://ignored.localhost/', 'status' => 'reported',
             'expectedPrevious' => ['annotate' => 'Initial', 'declaredType' => 'unclassified', 'payload' => 'INITIAL']];
-        $db = $this->entityManager->getConnection();
         $original = $db->fetchAssociative('SELECT * FROM finding WHERE id = ?', [$id]);
 
         self::assertSame('Initial', $this->json($this->request($path))['notes']);
@@ -133,6 +139,10 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         self::assertSame(array_replace($original, [
             'private_notes' => 'Updated note', 'expected_evidence' => 'UPDATED', 'expected_marker_revision' => 1, 'type' => 'information_disclosure',
         ]), $updated);
+        $projection = json_decode($db->fetchOne('SELECT intake_json FROM finding_report_context WHERE finding_id = ?', [$id]), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['information_disclosure'], $projection['declaredClaims']);
+        self::assertNotNull($projection['markerSource']);
+        self::assertSame(1, (int) $db->fetchOne('SELECT is_current FROM finding_report_current WHERE finding_id = ?', [$id]));
         self::assertSame(1, $this->entityManager->getRepository(ScreenshotJob::class)->count([]));
 
         foreach (['manual_assessment' => 'fixed', 'review_state' => 'manually_checked', 'notified_owner_at' => '2026-01-01 09:00:00', 'status' => 'reported'] as $field => $value) {
@@ -243,9 +253,19 @@ final class FindingIntakeApiTest extends DatabaseTestCase
         self::assertSame(1, $receipt['intakeSessionGeneration']);
 
         $changed = array_replace($payload, ['url' => 'http://idempotent-intake.localhost/different']);
-        $replay = $this->jsonRequest('/api/findings', $changed, strtoupper($key));
+        $replay = $this->jsonRequest('/api/findings', $payload, strtoupper($key));
         self::assertSame(Response::HTTP_CREATED, $replay->getStatusCode());
         self::assertSame($receipt, $this->json($replay));
+        self::assertSame(Response::HTTP_CONFLICT, $this->jsonRequest('/api/findings', $changed, $key)->getStatusCode());
+        $batch = $this->jsonRequest('/api/findings/batch', [
+            '_token' => $payload['_token'],
+            'entries' => [$changed + ['idempotencyKey' => $key], $payload + ['idempotencyKey' => $key]],
+        ]);
+        self::assertSame(Response::HTTP_OK, $batch->getStatusCode());
+        [$conflict, $replayed] = $this->json($batch)['results'];
+        self::assertSame(Response::HTTP_CONFLICT, $conflict['status']);
+        self::assertSame($receipt['finding'], $replayed['finding']);
+
         $connection = $this->entityManager->getConnection();
         self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM finding'));
         self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM screenshot_job'));

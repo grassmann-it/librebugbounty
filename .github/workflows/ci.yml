@@ -66,6 +66,9 @@ jobs:
       - name: Run Node tests
         run: npm test
 
+      - name: Test intake parser parity
+        run: node --test ../tests/intake-parity.test.cjs
+
       - name: Audit Node dependencies
         run: npm audit --omit=dev --audit-level=high
 
@@ -83,6 +86,8 @@ jobs:
 
       - name: Run backup tests
         run: python -B -m unittest discover -s tests -p 'backup_local_test.py' -v
+      - name: Test local Gmail draft bridge with fake authentication and Gmail
+        run: python -B -W error::ResourceWarning -m unittest discover -s tests -p 'gmail_draft_bridge_test.py' -v
 
   runtime:
     name: Native recovery runtime
@@ -106,7 +111,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_sqlite, zip
+          extensions: pdo_sqlite, intl, zip
           coverage: none
           tools: composer:v2
       - uses: actions/setup-node@v4
@@ -134,6 +139,10 @@ jobs:
         run: python tests/browser/run_review.py
         env:
           STUDIO_REVIEW_ONLY: queue
+      - name: Test persistent Review actions after offline use and retries
+        run: python tests/browser/run_review.py
+        env:
+          STUDIO_REVIEW_ONLY: outbox
       - name: Test configurable Review preloads and immediate refill while saving
         run: python tests/browser/run_review.py
         env:
@@ -152,6 +161,26 @@ jobs:
         run: node tests/browser/studio-utilities-ui.cjs
         env:
           STUDIO_BROWSER_OUTPUT: var/utilities-ui-acceptance
+      - name: Test email preparation, local draft retention and responsive layout with mocked API responses
+        run: node tests/browser/email-preparation.cjs
+        env:
+          EMAIL_UI_OUTPUT: var/email-preparation-ui-ci
+      - name: Test AI profile management, form retention and responsive layout
+        run: node tests/browser/ai-settings.cjs
+        env:
+          AI_SETTINGS_UI_OUTPUT: var/ai-settings-ui-ci
+      - name: Test explicit Hunter lookup controls and responsive contact metadata
+        run: node tests/browser/hunter-contact.cjs
+        env:
+          HUNTER_UI_OUTPUT: var/hunter-contact-ui-ci
+      - name: Test connection wizards and model imports
+        run: node tests/browser/ai-connections.cjs
+      - name: Test guided contact research and source selection
+        run: node tests/browser/contact-research-wizard.cjs
+      - name: Test queued case emails and local job status updates
+        run: node tests/browser/email-queue.cjs
+      - name: Test report-round cost previews and responsive role settings
+        run: node tests/browser/report-rounds.cjs
       - name: Test embedded noVNC controls with synthetic RFB fixtures
         run: node tests/browser/studio-review-novnc-ui.cjs
         env:
@@ -160,12 +189,24 @@ jobs:
         run: node tests/browser/studio-review-novnc-e2e.cjs
         env:
           STUDIO_BROWSER_OUTPUT: var/novnc-e2e-acceptance
+      - name: Test product navigation with an isolated demo
+        run: python tests/browser/run_studio.py product-navigation
+      - name: Test inventory selection with an isolated demo
+        run: python tests/browser/run_studio.py inventory-selection
+      - name: Test inventory layout and actions with an isolated demo
+        run: python tests/browser/run_studio.py inventory-v2
+      - name: Test case detail with an isolated fixture
+        run: python tests/browser/run_studio.py detail
+      - name: Test the component catalog in light and dark mode with an isolated demo
+        run: python tests/browser/run_studio.py component-catalog
       - name: Keep browser screenshots and fixture logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: studio-browser-smoke
           path: |
+            var/studio-*-acceptance/
+            var/review-outbox-acceptance-*/
             var/preferences-acceptance-*/
             var/review-focus-acceptance-*/
             var/review-claim-selection-acceptance-*/
@@ -175,6 +216,9 @@ jobs:
             var/review-recovery-acceptance-*/
             var/intake-acceptance-*/
             var/utilities-ui-acceptance/
+            var/email-preparation-ui-ci/
+            var/ai-settings-ui-ci/
+            var/hunter-contact-ui-ci/
             var/novnc-ui-acceptance/
             var/novnc-e2e-acceptance/
           if-no-files-found: ignore

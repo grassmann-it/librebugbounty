@@ -26,7 +26,7 @@ if (($activityError['field'] ?? null) === 'entry_id' || !\Symfony\Component\Uid\
 ?>
 <section class="studio-work-card studio-disclosure-record" id="meldung" aria-labelledby="disclosure-record-title" tabindex="-1" data-disclosure-record>
   <h2 id="disclosure-record-title"><?= $escape($t('Meldung & Wiedervorlage')) ?></h2>
-  <p class="studio-detail-hint"><?= $escape($t('Nur dokumentieren, nicht versenden. Historische Kontakt- und Versandmarkierungen bleiben unverändert. Wiedervorlagen sind manuell und lösen keine Prüfungen oder Nachrichten aus.')) ?></p>
+  <p class="studio-detail-hint"><?= $escape($t('Hier pflegst du Aktivitäten und manuelle Wiedervorlagen.')) ?></p>
   <?php $showFormError($errorForForm('disclosure'), 'record-form'); ?>
   <?php if (!$disclosureRecord['available']): ?>
     <?php if ($activityError || $reminderError || $completeError): ?>

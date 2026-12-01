@@ -11,12 +11,22 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   const checks = [], errors = [], external = [], writes = [];
   const control = await browser.newContext();
-  const state = async () => (await (await control.request.get(base + '/__studio_acceptance_diagnostics_state')).json()).result.fingerprint;
+  const state = async () => {
+    const response = await control.request.get(base + '/__studio_acceptance_diagnostics_state');
+    assert.equal(response.status(), 200);
+    const { isolated, result } = await response.json();
+    assert.equal(isolated, true);
+    return result;
+  };
   const goto = async (p, u) => assert.equal((await p.goto(base + u)).status(), 200);
   const submit = async f => Promise.all([f.page().waitForNavigation(), f.locator('button[type=submit]').click()]);
   const open = async l => { if (await l.getAttribute('open') === null) await l.locator(':scope > summary').click(); };
   try {
-    const before = await state();
+    if ((await state()).snapshot.finding.length === 0) {
+      const seed = await control.request.post(base + '/__studio_acceptance_diagnostics');
+      assert.equal(seed.status(), 200);
+    }
+    const before = (await state()).fingerprint;
     for (const locale of ['de', 'en']) for (const width of [375, 1440]) for (const javaScriptEnabled of [true, false]) {
       const context = await browser.newContext({ viewport: { width, height: 1000 }, javaScriptEnabled });
       await context.addCookies([{ name: 'lbb_locale', value: locale, url: origin }]);
@@ -60,17 +70,27 @@ async function main() {
       for (const control of ['[data-scope=discarded]', '[data-reminder-filter=overdue]']) {
         assert.equal(new URL(await page.locator(control).getAttribute('href'), origin).searchParams.get('view'), 'workbasket');
       }
-      const exports = page.locator('.lbb-product-bar [data-export-selection]');
-      assert.equal(await exports.count(), 2, 'Desktop and mobile navigation both offer export');
-      for (const href of await exports.evaluateAll(links => links.map(link => link.href))) {
-        assert.equal(new URL(href).searchParams.get('view'), 'workbasket');
+      const exportLinks = page.locator('.lbb-product-bar [data-export-selection]');
+      assert.equal(await exportLinks.count(), 2, 'Desktop and mobile navigation both offer export');
+      for (const href of await exportLinks.evaluateAll(links => links.map(link => link.href))) {
+        const exportUrl = new URL(href);
+        assert.equal(exportUrl.pathname, '/export');
+        assert.equal(exportUrl.searchParams.get('view'), 'workbasket');
+        assert.equal(exportUrl.searchParams.get('reminder'), 'today');
       }
       const caseLink = workRow.locator('.studio-finding-domain');
-      const workReturn = new URL(await caseLink.getAttribute('href'), origin).searchParams.get('return_to');
+      const caseUrl = new URL(await caseLink.getAttribute('href'), origin);
+      assert.equal(caseUrl.pathname, '/findings/' + id);
+      const workReturn = caseUrl.searchParams.get('return_to');
+      assert.ok(workReturn);
       await caseLink.click();
       assert.equal(new URL(page.url()).searchParams.get('return_to'), workReturn);
       await page.locator('.studio-detail-back').click();
-      assert.equal(new URL(page.url()).searchParams.get('view'), 'workbasket');
+      const returnedUrl = new URL(page.url());
+      assert.equal(returnedUrl.href, new URL(workReturn, origin).href);
+      assert.equal(returnedUrl.pathname, '/findings');
+      assert.equal(returnedUrl.searchParams.get('view'), 'workbasket');
+      assert.equal(returnedUrl.searchParams.get('reminder'), 'today');
       await workRow.scrollIntoViewIfNeeded();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.screenshot({ path: path.join(output, `workbasket-${locale}-${width}-${javaScriptEnabled ? 'js' : 'native'}.png`) });
@@ -98,8 +118,9 @@ async function main() {
       await page.locator('[data-inventory-view=inventory]').click();
       assert.equal(new URL(page.url()).searchParams.has('view'), false);
       assert.ok((await page.locator('.studio-list-order').textContent()).includes(locale === 'de' ? 'Neueste zuerst' : 'Newest first'));
-      await goto(page, '/findings/' + id + '#meldung');
+      await goto(page, '/findings/' + id + '?tab=overview#meldung');
       await page.locator('#meldung').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('[data-case-panel=overview]').isVisible(), false);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.screenshot({ path: path.join(output, `disclosure-${locale}-${width}-${javaScriptEnabled ? 'js' : 'native'}.png`) });
       await submit(page.locator('[data-disclosure-reminder-complete]'));
@@ -109,7 +130,7 @@ async function main() {
       checks.push(`${locale} ${width}px ${javaScriptEnabled ? 'JS' : 'native'}: activities, reminder replace/complete, stale rejection, today/overdue, workbasket fields, safe text, saved workbasket, return link, period controls and layout`);
       console.log('PASS ' + checks.at(-1)); await context.close();
     }
-    assert.equal(await state(), before); assert.deepEqual(errors, []); assert.deepEqual(external, []); assert.deepEqual(writes, []);
+    assert.equal((await state()).fingerprint, before); assert.deepEqual(errors, []); assert.deepEqual(external, []); assert.deepEqual(writes, []);
     checks.push('No external requests, legacy marker changes, jobs or browser errors');
     await fs.writeFile(path.join(output, 'disclosure-result.json'), JSON.stringify({ checks, errors, external, writes }, null, 2));
   } finally { await control.close(); await browser.close(); }

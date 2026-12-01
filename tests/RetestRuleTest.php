@@ -191,7 +191,7 @@ final class RetestRuleTest extends DatabaseTestCase
         $post = $this->request('/review/'.$finding->getId().'/assessment', 'POST', $form + ['assessment' => 'confirmed']);
         self::assertSame(Response::HTTP_CONFLICT, $post->getStatusCode());
         self::assertStringContainsString('Die Prüffrist ist abgelaufen.', $post->getContent());
-        $post = $this->request($casePath.'/assessment', 'POST', $caseForm + ['assessment' => 'confirmed']);
+        $post = $this->request($casePath.'/assessment', 'POST', $caseForm + ['assessment' => 'confirmed', 'contact_board' => '1']);
         self::assertSame(Response::HTTP_CONFLICT, $post->getStatusCode());
         self::assertStringContainsString('Die Prüffrist ist abgelaufen.', $post->getContent());
         self::assertSame(0, $queue->get(['images' => 'all'])->total);

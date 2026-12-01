@@ -54,7 +54,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" class="studio-export-main" id="export">
+    <main id="main" tabindex="-1" class="studio-export-main">
       <div class="studio-export-content">
         <div class="studio-export-heading">
           <div><p class="studio-eyebrow"><?= $escape($t('Daten mitnehmen')) ?></p><h1><?= $escape($t('Export')) ?></h1><p><?= $escape($t('Wähle den Zweck, deine Fälle und die Inhalte, die du mitnehmen möchtest.')) ?></p></div>
@@ -206,7 +206,7 @@ ob_start();
                 <?php endforeach; ?>
               </div>
             <?php endif; ?>
-            <?php if ($encodedSelection === null): ?><a class="studio-export-text-link studio-export-inventory-link" href="<?= $escape($returnPath) ?>"><?= $escape($t('Auswahl im Bestand ansehen')) ?></a><?php endif; ?>
+            <?php if ($encodedSelection === null): ?><a class="studio-export-text-link studio-export-inventory-link" href="<?= $escape($returnPath) ?>"><?= $escape($t('Auswahl im Bestand ansehen')) ?> <span aria-hidden="true">↗</span></a><?php endif; ?>
 
             <?php if ($profile === 'urls'): ?>
               <div class="studio-export-contents"><h3><?= $escape($t('Das ist enthalten')) ?></h3><p><?= $escape($t('Eine kompakte JSON-Liste mit URL und gespeichertem Befundtyp je Fall.')) ?> <?= $escape($t('Vorhandene Claims enthalten Zustand, Quelle und Belegbezug.')) ?></p></div>
@@ -255,5 +255,4 @@ ob_start();
 <script src="/js/studio-export.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-export.js'), 0, 16) ?>" defer></script>
 <?php
 $pageEnd = ob_get_clean();
-$mainId = 'export';
 require __DIR__.'/layout.php';

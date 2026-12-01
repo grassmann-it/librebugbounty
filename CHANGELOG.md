@@ -3,6 +3,70 @@
 The release history of LibreBugBounty. Historical dates below follow the
 repository's tagged commits.
 
+## 2.3.0 — Officina (2026-12-01)
+
+- Cribrum recognizes multiline SQL queries emitted before the HTML document and
+  locates quote-bearing request input retained in repeated LIKE operands.
+- Native MySQL and MariaDB syntax errors retain their SQL error label. An
+  attributable near fragment can add an SQL injection suspicion with raw spans,
+  including when the response uses HTML entities or backslash escaping.
+
+- Studio adds the reporting, AI and drafts workspaces to the dock, along with a
+  Gmail source in the Inbox and a readiness count for Gmail filing.
+- Review shows the image at full height with a fixed case column: a four-level
+  status line, PoC, findings and the decision block. Verdict buttons read
+  Vulnerable (red) and Fixed (green); Cribrum confirmations use information blue.
+  More (M), copy PoC (C) and number keys for findings; the former focus mode is
+  the Compact density (F).
+- Inventory is a dense table with compact status chips, a next-step column, a
+  row context menu, keyboard navigation and a cross-page selection with bulk
+  actions (contact board, defer with reason, local Cribrum re-evaluation,
+  export). Page size defaults to 25.
+- Intake accepts many pasted URLs as a checklist and submits them sequentially;
+  a result bar links straight to review.
+- The case page is split into tabs (Overview, Evidence, Checks, Analysis,
+  Contacts, Disclosure, Technical). A revision-bound finding analysis names the
+  affected feature, endpoint and parameter with a remediation hint for drafts.
+- Models & routes shows the model per task (contact research, writer, reviewer,
+  Cribrum evaluation) with billing, quota and warnings. NanoGPT is available as
+  a provider with subscription models and an optional usage token.
+- Writing profiles support verbatim fixed blocks, a "with examples" or
+  "structure prompt only" mode and configurable limits; a generic profile ships.
+- Settings come from one schema with defaults, limits and help text, with a
+  setup checklist. Ctrl+K / ⌘K opens a command palette.
+- Workers restart themselves after updates, wait for pending migrations and log
+  unexpected errors locally with a reference shown in the UI. A synthetic demo
+  database (`app:demo:seed`) and headless UX checks support reviews without real
+  data.
+- The AI workspace brings case report rounds, writing profiles and role settings
+  into the main navigation. Compare independent drafts, review or revise one
+  version and accept its text. Offline simulation and a budgeted HTTP queue
+  record usage and costs for each attempt.
+
+- Optional Hunter.io Domain Search adds explicit contact suggestions with source
+  metadata, exact-domain binding, a seven-day cache and durable local credit
+  reservations. It does not automatically choose a recipient or send messages.
+- AI management stores versioned writing profiles with custom style instructions
+  and example emails. Profiles can be selected in the email editor, made the
+  default or archived; the exact outbound preview includes selected examples.
+  Profile revisions remain bound to generated text and Gmail attempts.
+- Prepare a local DE/EN email draft from a current, eligible case with an explicit
+  OpenAI request preview. The first slice keeps recipients and PoCs local, adds
+  controlled factual sections, and supports editing, copying and text download.
+  Direct Responses API configuration and a curl example are documented. Optional
+  Gmail draft creation uses the final reviewed text, durable attempt receipts
+  and exact readback verification through a local host adapter. Manual drafting
+  remains available without an OpenAI key. No sending or MCP server is included.
+- Local backups include the optional host Gmail receipt database at its default
+  path or through `--gmail-receipts`; verification and restoration preserve its
+  private permissions and duplicate-prevention records.
+- Review preloading is configurable in Settings from 0 to 50 upcoming cases and
+  stored screenshots (default 5; 0 disables it). Small batches fill the buffer,
+  and each assessment immediately starts replenishing it while saves remain
+  serialized in the background.
+
+[Release notes](https://github.com/grassmann-it/librebugbounty/blob/v2.3.0/.github/releases/v2.3.0.md)
+
 ## 2.2.1 — Cribrum (2026-11-30)
 
 A UI and UX retouch that prepares Studio for the larger LibreBugBounty 2.3.0

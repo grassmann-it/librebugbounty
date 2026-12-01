@@ -167,7 +167,7 @@ async function main() {
     const links = page.locator('[data-footer-review-count]');
     const badges = links.locator('[data-footer-count="review"]');
     const labels = links.locator('[data-footer-count-label="review"]');
-    await badges.first().filter({ hasText: /^7$/ }).waitFor();
+    await badges.first().filter({ hasText: /^7$/ }).waitFor({ state: 'attached' });
     assert.deepEqual(await badges.allTextContents(), ['7', '7']);
     assert.deepEqual(await links.evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))), ['/review', '/review']);
     assert.equal(await page.locator('footer a[href="/findings"] .lbb-footer-count').count(), 0);
@@ -203,11 +203,12 @@ async function main() {
     readyCount = 999;
     count = 199;
     await page.clock.fastForward(31000);
-    await badges.first().filter({ hasText: /^999$/ }).waitFor();
+    await badges.first().filter({ hasText: /^999$/ }).waitFor({ state: 'attached' });
     assert.deepEqual(await badges.allTextContents(), ['999', '999']);
-    assert.deepEqual(await labels.allTextContents(), ['Bildbereite Fälle: 999', 'Bildbereite Fälle: 999']);
+    assert.deepEqual(await labels.allTextContents(), [', 999 bereit', ', 999 bereit']);
     assert.equal(await badges.first().getAttribute('aria-hidden'), 'true');
-    assert.match(await links.first().getAttribute('title'), /^Prüfen(?: · .+)?$/);
+    assert.equal(await badges.first().getAttribute('data-studio-review-ready-count'), '999');
+    assert.match(await links.first().getAttribute('title'), /Alt\+Shift\+2/);
     count = 200;
     readyCount = 1000;
     await refresh();
@@ -242,33 +243,32 @@ async function main() {
     readyCount = 8;
     count = 4;
     await refresh();
-    await badges.first().filter({ hasText: /^8$/ }).waitFor();
+    await badges.first().filter({ hasText: /^8$/ }).waitFor({ state: 'attached' });
     assert.equal(await page.locator('[data-intake-activity]').getAttribute('data-stale'), null);
     assert.equal(await notice.textContent(), '');
     assert.equal(await previous.isVisible(), true);
 
-    const dock = page.locator('.lbb-product-bar');
-    const desktop = dock.locator(':scope > .studio-workspace-nav');
+    const desktop = page.locator('.lbb-product-bar > .studio-workspace-nav');
     const picker = page.locator('[data-workspace-picker]');
-    for (const width of [700, 701, 820, 860, 861, 960, 1440]) {
+    for (const width of [700, 701, 820, 860, 960, 1024, 1025, 1440]) {
       await page.setViewportSize({ width, height: 844 });
-      assert.equal(await desktop.isVisible(), width > 860, `${width}px desktop navigation`);
-      assert.equal(await picker.isVisible(), width <= 860, `${width}px workspace picker`);
-      if (width > 860) {
-        const boxes = await dock.locator(':scope > a:visible, :scope > nav > a:visible').evaluateAll(links => links.map(link => {
+      assert.equal(await desktop.isVisible(), width > 1024, `${width}px desktop navigation`);
+      assert.equal(await picker.isVisible(), width <= 1024, `${width}px workspace picker`);
+      if (width > 1024) {
+        const boxes = await desktop.locator('a').evaluateAll(links => links.map(link => {
           const { left, right } = link.getBoundingClientRect();
           return { left, right, scroll: link.scrollWidth, client: link.clientWidth };
         }));
-        assert.equal(boxes.length, 6);
+        assert.equal(boxes.length, 8);
         assert.ok(boxes.every(({ left, right, scroll, client }) => left >= 0 && right <= width && scroll <= client), JSON.stringify(boxes));
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobileReview = dock.locator(':scope > a.lbb-product-mobile[data-footer-review-count]');
+    const mobileReview = page.locator('.lbb-product-mobile[data-footer-review-count]');
     assert.equal(await mobileReview.isVisible(), true);
-    assert.equal(await mobileReview.getAttribute('href'), '/review');
-    assert.match(await mobileReview.innerText(), /Prüfen/);
+    assert.match(await mobileReview.getAttribute('title'), /Prüfen, 8 bereit/);
     assert.equal(await picker.locator('[data-footer-review-count]').count(), 0);
+    assert.equal(await mobileReview.getAttribute('href'), '/review');
     await page.close();
     mark('Live Review badge in both footers, stale and recovery states, milestone announcement and previous-session summary');
   }

@@ -73,12 +73,27 @@
   const notes = noteForm?.querySelector('textarea');
   const noteState = noteForm?.querySelector('[data-note-state]');
   if (notes && noteState) {
-    const initial = notes.value;
+    const isDirty = () => notes.value !== notes.defaultValue;
     const updateState = () => {
-      const dirty = notes.value !== initial;
+      const dirty = isDirty();
       noteState.dataset.dirty = String(dirty);
       noteState.textContent = t(dirty ? 'Ungespeichert' : 'Explizit speichern');
     };
+    const confirmDiscard = (event) => {
+      if (!event.defaultPrevented && isDirty() && !window.confirm(t('Die Fallnotiz ist ungespeichert. Möchtest du sie verwerfen?'))) {
+        event.preventDefault();
+      }
+    };
+    // Every in-page link that leaves the case page (tab bar, overview actions) asks first.
+    root.addEventListener('click', (event) => {
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+      const href = link.getAttribute('href') || '';
+      if (href.startsWith('#')) return;
+      // Opening a second tab leaves the current note in place.
+      if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) confirmDiscard(event);
+    });
+    root.querySelectorAll('.studio-assessment-form').forEach(form => form.addEventListener('submit', confirmDiscard));
     notes.addEventListener('input', updateState);
     // Back/forward form restoration can occur after the initial script run.
     window.addEventListener('pageshow', updateState);

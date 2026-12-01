@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Dto\FindingDetailView;
 use App\Dto\ReviewQueueView;
 use App\Entity\Finding;
+use App\Entity\FindingClaim;
 use App\Exception\InteractiveCaptureInvalidatedException;
 use App\Repository\FindingRepository;
 use App\Service\BrowserInteractiveClientInterface;
@@ -58,6 +59,10 @@ final class ReviewController
         private readonly ValidationService $validation,
         private readonly ?\App\Service\ReportProjectionService $reportProjections = null,
         private readonly ?\App\Service\CribrumClaimService $cribrumClaims = null,
+        private readonly ?\App\Service\ReviewContactHandoff $contactHandoff = null,
+        private readonly ?\App\Service\FindingAnalysisStore $findingAnalyses = null,
+        private readonly ?\App\Service\CribrumReviewSelectionService $cribrumSelection = null,
+        private readonly ?\App\Service\ErrorLeadReview $errorLeads = null,
     ) {
     }
 
@@ -126,6 +131,16 @@ final class ReviewController
             }
             $submitted[$field] = is_string($parameters[$field] ?? null) ? $parameters[$field] : '';
         }
+        if (array_key_exists('contact_board', $parameters)) {
+            $choice = $parameters['contact_board'];
+            if (!in_array($choice, ['0', '1'], true)) $malformed = true;
+            $submitted['contact_board'] = $choice === '1';
+        }
+        if (array_key_exists('stage_target', $parameters)) {
+            $choice = $parameters['stage_target'];
+            if (!in_array($choice, ['0','1','2','3','4','5'], true)) $malformed = true;
+            $submitted['contact_board'] = is_string($choice) ? (int)$choice : 0;
+        }
         $submitted['claims'] = is_array($rawClaims) ? $rawClaims : [];
         if (is_array($rawClaims)) {
             foreach ($rawClaims as $claim => $decision) {
@@ -162,6 +177,9 @@ final class ReviewController
         if ($request->attributes->get('_review_queued')) {
             return $this->saveQueuedAssessment($id, $request, $submitted, $malformed, $claimDecisions, $claimSelection);
         }
+        if (!$this->csrf->isTokenValid(new CsrfToken('review_assessment_'.$id, $submitted['_token']))) {
+            return $this->reviewError($request, 'Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.', Response::HTTP_FORBIDDEN);
+        }
         $query = array_intersect_key($parameters, array_flip(['kind', 'images', 'after']));
         $query['evidence'] = $submitted['displayed_evidence_id'];
         $trail = null;
@@ -186,9 +204,6 @@ final class ReviewController
         if ($malformed) {
             return $this->render($request, $view, null, $this->i18n->trans('Ungültige Bewertungsangaben.'), $submitted, Response::HTTP_BAD_REQUEST);
         }
-        if (!$this->csrf->isTokenValid(new CsrfToken('review_assessment_'.$id, $submitted['_token']))) {
-            return $this->render($request, $view, null, $this->i18n->trans('Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.'), $submitted, Response::HTTP_FORBIDDEN);
-        }
         if ($trailError !== null) {
             return $this->render($request, $view, null, $this->i18n->trans($trailError), $submitted, Response::HTTP_CONFLICT);
         }
@@ -206,6 +221,7 @@ final class ReviewController
                 $trail['current']['explicit'] ?? false,
                 claimDecisions: $claimDecisions,
                 claimSelection: $claimSelection,
+                contactBoard: $submitted['contact_board'] ?? null,
             );
         } catch (\UnexpectedValueException $exception) {
             return $this->render($request, $this->queue->get($query, $id, $trail['current']['explicit'] ?? false, $cursorRank), null, $this->i18n->trans($exception->getMessage()), $submitted, Response::HTTP_CONFLICT);
@@ -314,7 +330,7 @@ final class ReviewController
             $fingerprint = $this->queue->assess($id, $submitted['assessment'], trim($submitted['discard_reason']) ?: null,
                 trim($submitted['observation_id']) ?: null, trim($submitted['evidence_id']) ?: null, $submitted['context_token'], $card['explicit'],
                 claimDecisions: $claimDecisions, claimSelection: $claimSelection,
-                receipt: $receipt);
+                receipt: $receipt, contactBoard: $submitted['contact_board'] ?? null);
             $card['fingerprint'] = $fingerprint;
             $card['evidence'] = $displayed ?: $card['evidence'];
             $version = $this->finishQueuedTrail($request, $binding, $card, $operation);
@@ -396,9 +412,6 @@ final class ReviewController
                 if (!is_string($fields[$field] ?? '')) throw new \InvalidArgumentException('Ungültiger Review-Durchlauf.');
             }
             if (!Uuid::isValid($operation)) throw new \InvalidArgumentException('Ungültiger Review-Durchlauf.');
-            if ($action === 'defer' && !in_array($fields['schedule'] ?? 'manual', ['manual', 'offline'], true)) {
-                throw new \InvalidArgumentException('Ungültiger Termin für die Zurückstellung.');
-            }
             if (!$this->queue->queuedAvailable()) {
                 return $this->queuedError($id, $operation, 'Die Speicherwarteschlange ist noch nicht verfügbar. Bitte Review neu laden.', 503);
             }
@@ -1150,21 +1163,24 @@ final class ReviewController
 
     private function render(Request $request, ReviewQueueView $view, ?string $message = null, ?string $error = null, array $submitted = [], int $status = Response::HTTP_OK): Response
     {
-        $trail = $request->attributes->get('_review_trail') ?? $this->trails->open($request->getSession(), null);
+        $trail = $request->attributes->get('_review_trail');
+        if ($trail === null && $status < 400) {
+            $trail = $this->trails->open($request->getSession(), null);
+        }
         $explicit = ($trail['current']['explicit'] ?? false) && ($trail['current']['id'] ?? null) === $view->detail?->finding->getId();
         $revisited = $explicit && ($trail['current']['revisited'] ?? false);
         // Speculative shells must never become the displayed card or advance
         // the trail. A real navigation starts a fresh queued generation.
-        if (!$request->attributes->get('_review_preview')) {
+        if ($status < 400 && !$request->attributes->get('_review_preview')) {
             $card = $this->card($view, $explicit);
             if ($revisited) { $card['revisited'] = true; }
             $trail = $this->trails->displayed($request->getSession(), $trail, $card);
             $trail = $this->trails->prepareQueue($request->getSession(), $trail);
         }
         $request->attributes->set('_review_trail', $trail);
-        $reviewTrailId = $trail['id'];
-        $reviewTrailVersion = $trail['version'];
-        $reviewBackAvailable = $trail['entries'] !== [] || ($request->attributes->get('_review_preview') && $view->after !== null);
+        $reviewTrailId = $trail['id'] ?? '';
+        $reviewTrailVersion = $trail['version'] ?? 0;
+        $reviewBackAvailable = ($trail['entries'] ?? []) !== [] || ($request->attributes->get('_review_preview') && $view->after !== null);
         $reviewTrailTruncated = $trail['truncated'] ?? false;
         $reviewTrailLimit = ReviewTrail::MAX_STEPS;
         $reviewBackPath = '/review/back';
@@ -1188,6 +1204,8 @@ final class ReviewController
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($this->csrf->getToken($tokenId)->getValue()).'">';
         $i18n = $this->i18n;
         $finding = $view->detail?->finding;
+        $errorLeadProposals = $finding === null ? [] : ($this->errorLeads?->open($finding) ?? []);
+        $findingAnalysis = $finding === null ? null : $this->findingAnalyses?->view($finding);
         $readFinding = $finding === null ? null : $this->findingReads->findOneById($finding->getId());
         $currentCapture = $retryJob = null;
         foreach ($view->detail?->screenshotJobs ?? [] as $job) {
@@ -1210,10 +1228,11 @@ final class ReviewController
         $reportProjection = $view->detail === null ? null : $this->reportProjections?->current($view->detail->finding);
         $reportProjectionCurrent = $view->detail === null ? null : $this->reportProjections?->isCurrent($view->detail->finding);
         $cribrumClaims = $view->detail === null ? [] : ($this->cribrumClaims?->readClaims($view->detail->finding) ?? $view->claims);
+        $manualSql = $finding === null ? null : $this->cribrumSelection?->manualOptions($finding, FindingClaim::SQL_SUSPICION, $view->claims);
         $reportEvidence = $view->detail === null ? [] : ($this->reportProjections?->evidence($view->detail->finding) ?? []);
         $contextToken = $view->detail === null ? '' : $this->queue->contextToken($view->detail->finding->getId(), $view->stateFingerprint);
         $queuedCard = $queuedToken = $queuedSkipToken = '';
-        if ($view->detail !== null && $this->queue->queuedAvailable()) {
+        if ($view->detail !== null && isset($trail['queue_generation']) && $this->queue->queuedAvailable()) {
             $queuedCard = base64_encode(json_encode(['trail' => $trail['id'], 'generation' => $trail['queue_generation'],
                 'issued' => time(), 'card' => $this->card($view, $explicit)], JSON_THROW_ON_ERROR));
             $queuedToken = $this->csrf->getToken('review_queued_card_'.hash('sha256', $queuedCard))->getValue();
@@ -1228,7 +1247,12 @@ final class ReviewController
             && hash_equals($this->queue->fingerprint($prompt['id']), $prompt['fingerprint'])) {
             $recoveryPrompt = $prompt['id'];
         }
+        $reviewContactBoardAvailable = $this->contactHandoff?->available() === true;
+        $reviewStageTarget = $view->detail === null ? null : $this->contactHandoff?->stageDefault($view->detail->finding);
+        if ($reviewStageTarget !== null && is_int($submitted['contact_board'] ?? null)) $reviewStageTarget = $submitted['contact_board'];
+        $reviewContactBoard = $submitted['contact_board'] ?? ($reviewContactBoardAvailable && $this->settings->getBool('review.contact_board'));
         $lastReviewedId = $view->lastReviewedId;
+        $lastReviewedBoardPath = $lastReviewedId !== null && $message !== null ? $this->contactHandoff?->boardPath($lastReviewedId) : null;
         $selectedEvidenceId = $view->selectedEvidenceId;
         $interactiveCsrfToken = $view->detail === null ? '' : $this->csrf->getToken('review_interactive_'.$view->detail->finding->getId())->getValue();
         $checksAllowed = $view->detail === null || $this->workPolicy->checksAllowed($view->detail->finding);

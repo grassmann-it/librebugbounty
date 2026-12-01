@@ -8,6 +8,11 @@ $checkbox = $field['checkbox'] ?? false;
 $numeric = $range !== null && $choices === null;
 $default = (string) $field['default'];
 $defaultLabel = $field['labels'][$default] ?? $default;
+if ($numeric) {
+    $unit = isset($field['unit']) ? ' '.$t($field['unit']) : '';
+    $formatSettingNumber = static fn (int|float $number): string => $formatNumber($number).$unit;
+    $defaultLabel = $formatSettingNumber((float) $default);
+}
 if ($checkbox) {
     $defaultLabel = $default === '1' ? 'An' : 'Aus';
 }
@@ -21,8 +26,8 @@ $attributes = 'id="'.$escape($id).'" name="'.$escape($field['name']).'" data-sav
     <p id="<?= $escape($id.'-hint') ?>">
       <?= $escape($t($field['help'])) ?>
       <span class="settings-row-default">
-        <?= $escape($range !== null
-            ? $t('Standard {default} · Minimum {min} · Maximum {max}', ['default' => $defaultLabel, 'min' => $range[0], 'max' => $range[1]])
+        <?= $escape($numeric
+            ? $t('Standard {default} · Minimum {min} · Maximum {max}', ['default' => $defaultLabel, 'min' => $formatSettingNumber($range[0]), 'max' => $formatSettingNumber($range[1])])
             : $t('Standard {default}', ['default' => $defaultLabel])) ?>
       </span>
     </p>
@@ -47,7 +52,7 @@ $attributes = 'id="'.$escape($id).'" name="'.$escape($field['name']).'" data-sav
              data-integer-validation="<?= $escape($t($field['error'], ['min' => $range[0], 'max' => $range[1]])) ?>">
       <?php if (isset($field['unit'])): ?><span><?= $escape($t($field['unit'])) ?></span><?php endif; ?>
     <?php else: ?>
-      <input type="text" <?= $attributes ?> value="<?= $escape($value) ?>" required autocomplete="off" spellcheck="false">
+      <input type="text" <?= $attributes ?> value="<?= $escape($value) ?>"<?= !empty($field['required']) ? ' required' : '' ?> autocomplete="off" spellcheck="false">
     <?php endif; ?>
   </div>
   <?php if ($error !== null): ?><p class="lbb-setting-error" id="<?= $escape($id.'-error') ?>"><?= $escape($error) ?></p><?php endif; ?>

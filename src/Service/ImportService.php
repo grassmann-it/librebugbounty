@@ -34,17 +34,16 @@ final class ImportService
                 continue;
             }
 
-            [$hostname, $type, $severity, $url, $payload, $expectedEvidence] = array_pad($parts, 6, null);
-            if ($hostname === null || $hostname === '') {
-                // The TXT format requires an explicit hostname; never derive or authorize one from the URL.
+            [$hostname, $type, $severity, $url, $payload, $expectedEvidence] = $parts;
+            if ($hostname === '') {
                 $result->skipped++;
                 $result->errors[] = sprintf('Line %d has no hostname.', $lineNumber + 1);
                 continue;
             }
 
             try {
-                // Finding creation validates URL and hostname before the domain upsert.
-                $created = $this->findingService->createFindingResult(
+                // Keep domain changes, finding and screenshot work in the same row transaction.
+                $created = $this->findingService->storeFindingsAtomically(fn () => $this->findingService->createFindingResult(
                     hostname: $hostname,
                     title: sprintf('%s from imported TXT list', $type),
                     type: $type,
@@ -56,7 +55,7 @@ final class ImportService
                     expectedEvidence: $expectedEvidence,
                     status: FindingStatus::NEW,
                     allowUnauthorizedStore: true,
-                );
+                ));
                 if ($created->domainCreated) {
                     $result->domainsCreated++;
                 }

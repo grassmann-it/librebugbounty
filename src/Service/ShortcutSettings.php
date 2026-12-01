@@ -24,12 +24,14 @@ final class ShortcutSettings
         'review.menu' => 'M',
         'review.details' => 'I',
         'review.controls' => 'H',
+        'review.manual_sql' => 'S',
         'inventory.next' => 'J',
         'inventory.previous' => 'K',
         'inventory.select' => 'X',
         'inventory.range' => 'Shift+X',
         'inventory.poc' => 'O',
         'inventory.copy' => 'C',
+        'inventory.board' => 'B',
         'inventory.menu' => '.',
         'inventory.search' => '/',
         'nav.intake' => 'Alt+Shift+1',
@@ -37,6 +39,7 @@ final class ShortcutSettings
         'nav.inventory' => '',
         'nav.statistics' => '',
         'nav.export' => '',
+        'nav.ai' => 'Alt+Shift+3',
         'nav.status' => 'Alt+Shift+4',
         'nav.settings' => '',
     ];
@@ -53,12 +56,14 @@ final class ShortcutSettings
         'review.menu' => 'Mehr',
         'review.details' => 'Angaben & Optionen ein-/ausblenden',
         'review.controls' => 'Bedienelemente ein-/ausblenden',
+        'review.manual_sql' => 'SQL-Injection-Verdacht hinzufügen',
         'inventory.next' => 'Bestand: Nächste Zeile',
         'inventory.previous' => 'Bestand: Vorherige Zeile',
         'inventory.select' => 'Bestand: Fall auswählen',
         'inventory.range' => 'Bestand: Zeilenbereich auswählen',
         'inventory.poc' => 'Bestand: PoC im Browser öffnen',
         'inventory.copy' => 'Bestand: PoC-URL kopieren',
+        'inventory.board' => 'Bestand: Ins Kontaktboard',
         'inventory.menu' => 'Bestand: Fallmenü öffnen',
         'inventory.search' => 'Bestand: Suche fokussieren',
         'nav.intake' => 'nav.intake',
@@ -66,6 +71,7 @@ final class ShortcutSettings
         'nav.inventory' => 'Bestand',
         'nav.statistics' => 'Statistiken',
         'nav.export' => 'Export',
+        'nav.ai' => 'Melden',
         'nav.status' => 'Status',
         'nav.settings' => 'Einstellungen',
     ];
@@ -90,10 +96,10 @@ final class ShortcutSettings
     ];
 
     private const ADDED_DEFAULTS = [
-        'review.menu', 'review.details', 'review.controls', 'review.copy', 'review.quick_defer',
-        'nav.intake', 'nav.review', 'nav.status',
+        'review.menu', 'review.details', 'review.controls', 'review.copy', 'review.manual_sql', 'review.quick_defer',
+        'nav.intake', 'nav.review', 'nav.ai', 'nav.status',
         'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.range', 'inventory.poc', 'inventory.copy',
-        'inventory.menu', 'inventory.search',
+        'inventory.board', 'inventory.menu', 'inventory.search',
     ];
 
     public function __construct(private readonly SettingsService $settings)

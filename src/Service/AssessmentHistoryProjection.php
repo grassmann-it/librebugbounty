@@ -20,4 +20,15 @@ final class AssessmentHistoryProjection
             ? 'NOT EXISTS (SELECT 1 FROM finding_assessment_cancellation cancelled WHERE cancelled.assessment_id = '.$alias.'.id)'
             : '1 = 1';
     }
+
+    /** Match the current verdict to the latest effective decision, including same-second edits. */
+    public static function confirmedManuallySql(Connection $connection, string $findingAlias = 'f'): string
+    {
+        if (!preg_match('/^[a-z_]+$/D', $findingAlias)) throw new \InvalidArgumentException('Invalid finding SQL alias.');
+        $active = self::activeSql($connection, 'decision');
+        return "($findingAlias.manual_assessment='confirmed' AND (SELECT decision.source='manual'
+                AND decision.assessment='confirmed' AND decision.assessed_at=$findingAlias.assessed_at
+            FROM finding_assessment decision WHERE decision.finding_id=$findingAlias.id AND $active
+            ORDER BY decision.assessed_at DESC, decision.id DESC LIMIT 1)=1)";
+    }
 }

@@ -222,8 +222,12 @@
     summary.textContent = '';
     const body = { _token: bulk.dataset.batchToken, action, ids };
     if (action === 'defer') body.reason = reason.value;
+    if (action === 'stage') {
+      body.target = Number(bulk.querySelector('[data-inventory-stage-target]').value);
+      body.budget = bulk.querySelector('[data-inventory-stage-budget]').value;
+    }
     try {
-      const response = await fetch('/findings/batch', {
+      const response = await fetch(action === 'stage' ? '/stages/enqueue' : '/findings/batch', {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

@@ -126,8 +126,9 @@ final class ContactRouteTest extends DatabaseTestCase
         $location = $response->headers->get('Location');
         self::assertSame($path, parse_url($location, PHP_URL_PATH));
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
-        self::assertSame(['tab', 'message'], array_keys($query));
         self::assertSame('contacts', $query['tab']);
+        self::assertSame('Meldeweg gespeichert. Es wurde keine Nachricht versendet.', $query['message']);
+        self::assertArrayNotHasKey('return_to', $query);
         self::assertSame('kontakte', parse_url($location, PHP_URL_FRAGMENT));
         $chosen = $this->routes->state($finding);
         $response = $this->request($path.'/contact-route', 'POST', array_replace($post, ['destination' => 'new@route.invalid']));
@@ -197,6 +198,13 @@ final class ContactRouteTest extends DatabaseTestCase
 
         $retry = $this->request($path.'/contact-route', 'POST', array_replace($corrected, $this->form($conflict)));
         self::assertSame(303, $retry->getStatusCode());
+        $location = $retry->headers->get('Location');
+        self::assertSame($path, parse_url($location, PHP_URL_PATH));
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        self::assertSame('contacts', $query['tab']);
+        self::assertSame($returnTo, $query['return_to']);
+        self::assertSame('Meldeweg gespeichert. Es wurde keine Nachricht versendet.', $query['message']);
+        self::assertSame('kontakte', parse_url($location, PHP_URL_FRAGMENT));
         self::assertSame('https://route.invalid/report', $this->routes->state($finding)['selected']['destination']);
     }
 

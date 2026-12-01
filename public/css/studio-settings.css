@@ -121,6 +121,14 @@
 .studio-restriction-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 [data-restrictions] .studio-follow-up-scope-note { font-size: var(--fs-meta); color: var(--c-muted); }
 
+.studio-settings-field-hint a, .studio-restriction-list a { color: var(--c-accent); text-decoration: underline; }
+[data-restrictions] button { min-block-size: var(--h-touch); }
+[data-restrictions] button:focus-visible { outline: var(--s-1) solid var(--c-accent); outline-offset: var(--s-1); }
+.studio-settings-disclosure .studio-health-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--s-3);
+}
+.studio-settings-disclosure .studio-health-metrics dd { margin-inline-start: 0; font-variant-numeric: tabular-nums; }
+
 .studio-health-workers { list-style: none; display: grid; gap: var(--s-2); margin: 0; padding: 0; }
 .studio-health-workers li { display: grid; gap: var(--s-2); min-width: 0; padding: var(--s-3) 0; border-top: var(--stroke) solid var(--c-line); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .studio-health-workers li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); }
@@ -146,6 +154,7 @@
     inset: auto var(--s-4) calc(var(--product-bar-height) + var(--s-2));
   }
   .studio-settings-main:has([data-settings-dirty]) { scroll-padding-block-end: 8rem; }
+  .studio-settings-main:has([data-settings-dirty]) .studio-settings-content { padding-block-end: 9rem; }
 }
 @media (max-height: 480px) {
   .studio-settings-savebar { position: static; }

@@ -14,7 +14,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" id="main" class="studio-settings-main">
+    <main id="main" tabindex="-1" class="studio-settings-main">
       <div class="studio-settings-content">
         <header class="studio-settings-heading">
           <div>
@@ -23,7 +23,7 @@ ob_start();
           </div>
         </header>
         <div class="studio-settings-panel">
-          <?php require __DIR__.'/intake-help-content.php'; ?>
+          <?php $helpHeadingTag = 'h2'; require __DIR__.'/intake-help-content.php'; ?>
           <p class="studio-intake-help-return"><a href="/"><?= $escape($t('Zurück zur URL-Erfassung')) ?></a></p>
         </div>
       </div>

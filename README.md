@@ -1,4 +1,4 @@
-# LibreBugBounty 2.2.1 “Cribrum”
+# LibreBugBounty 2.3.0 “Officina”
 
 **A self-hosted bug bounty workspace for reflected XSS research — an
 open-source, local-first OpenBugBounty alternative.**
@@ -17,8 +17,9 @@ you are ready to report it.
 - **Disclosure:** searchable inventory, contact history, activity
   statistics, and evidence-ready ZIP exports
 
-**Stack:** PHP · Symfony · SQLite · Playwright/Chromium · DDEV — everything
-stays on your machine.
+**Stack:** PHP · Symfony · SQLite · Playwright/Chromium · DDEV. Case storage
+is local. Optional AI requests share selected case data with the configured
+provider, and approved Gmail draft creation shares the final email with Gmail.
 
 The application runs on your own machine and is designed for a focused,
 single-user workflow. LibreBugBounty is independent of and not affiliated with
@@ -26,6 +27,15 @@ OpenBugBounty.
 
 LibreBugBounty currently concentrates on reflected XSS triage. It does not send
 disclosure emails or submit reports for you.
+
+## What's new in Officina
+
+Studio brings contact research, report preparation and draft review into one
+workflow. Compare AI drafts, revise the selected text and optionally create a
+reviewed Gmail draft. The footer links the Report, AI and Drafts workspaces and
+shows what is ready to review or file.
+
+[Release notes](.github/releases/v2.3.0.md) · [Changelog](CHANGELOG.md)
 
 ## Cribrum 2.2.0: more evidence, faster review
 
@@ -69,7 +79,7 @@ You need [Docker](https://docs.docker.com/engine/install/),
 and Git.
 
 ```bash
-git clone --branch v2.2.1 https://github.com/grassmann-it/librebugbounty.git
+git clone https://github.com/grassmann-it/librebugbounty.git
 cd librebugbounty
 ddev start
 ddev launch
@@ -139,8 +149,8 @@ See [USAGE.md](USAGE.md#manual-review) and
 save/cancel, shortcuts and recovery behavior.
 
 For GET cases, interactive work can save a different HTTP(S) URL on the case's
-saved domain as the active PoC for future checks, retaining the original import URL
-and immutable image source. Ambiguous observed URLs require a choice.
+saved domain as the active PoC for future checks. The original import URL and
+immutable image source remain available. Ambiguous observed URLs require a choice.
 Temporarily uncheckable cases can be deferred with a reason and optional date.
 One due retest returns a matching native-dialog image to Review; another failure
 leaves the case deferred without changing its assessment.
@@ -159,9 +169,9 @@ Opening a case never starts browser work.
 contact/check opt-outs from the factual assessment. Manual **security.txt contact
 discovery** retains sourced email and disclosure-portal suggestions; it never
 sends messages. Follow-up statistics expose sample sizes and missing dates.
-See [usage](USAGE.md#follow-up-and-contact-suggestions-202) and the
-[internal provider/deployment notes](ENRICHMENT.md). Hunter.io, AI and arbitrary
-plugins are not implemented.
+Optional Hunter.io Domain Search provides sourced suggestions for the case
+domain. See the [contact workflow](USAGE.md#follow-up-and-contact-suggestions-202)
+and [provider setup](ENRICHMENT.md).
 
 **My views** saves named filter combinations for quick access to the current
 matching cases. **Recent views** keeps the last ten applied combinations in your
@@ -240,13 +250,6 @@ also available offline under **About LibreBugBounty → Documentation**.
 7. Reload open browser pages so that the PHP application, worker protocol and
    browser controls use the same release. Check that your existing cases, notes,
    assessments, and images are available.
-
-The 2.2.1 upgrade stores PHP sessions under `var/sessions/<env>` and keeps them
-for 30 days. Ensure PHP can write to this directory. If your installation
-previously used a different session store, expect a one-time restart of the
-browser's Intake session and Review trail. Saved cases, notes and evidence
-remain in the workspace. Finish pending Intake and Review actions before
-upgrading.
 
 The 2.2.0 upgrade adds the claim ledger, immutable claim revisions and private
 HTTP/DOM observations (`Version20261019000000`). Existing reflected-XSS cases

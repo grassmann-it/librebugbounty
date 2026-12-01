@@ -25,15 +25,16 @@ with socket.socket() as sock:
     port = sock.getsockname()[1]
 env["STUDIO_BROWSER_BASE"] = f"http://127.0.0.1:{port}"
 server = None
+log_path = output / "server.log"
 try:
     subprocess.run(["php", "tests/Support/studio_browser_router.php", "init"], cwd=project, env=env, check=True)
-    with (output / "server.log").open("w") as log:
+    with log_path.open("w") as log:
         server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", "-t", "public", "tests/Support/studio_browser_router.php"],
                                   cwd=project, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + 20
         while True:
             if server.poll() is not None:
-                raise RuntimeError(f"Fixture server exited; see {output / 'server.log'}")
+                raise RuntimeError("Fixture server exited")
             try:
                 with socket.create_connection(("127.0.0.1", port), timeout=0.2):
                     break
@@ -41,18 +42,17 @@ try:
                 if time.monotonic() >= deadline:
                     raise RuntimeError("Fixture server did not start")
                 time.sleep(0.1)
-        subprocess.run(["node", "tests/browser/studio-preferences.cjs"], cwd=project, env=env, check=True, timeout=180)
-        subprocess.run(["node", "tests/browser/studio-status.cjs"], cwd=project, env=env, check=True, timeout=180)
-        subprocess.run(["node", "tests/browser/studio-diagnostics.cjs"], cwd=project, env=env, check=True, timeout=180)
-        subprocess.run(["node", "tests/browser/studio-inventory-views.cjs"], cwd=project, env=env, check=True, timeout=180)
-        subprocess.run(["node", "tests/browser/studio-follow-up.cjs"], cwd=project, env=env, check=True, timeout=180)
-        subprocess.run(["node", "tests/browser/studio-disclosure-record.cjs"], cwd=project, env=env, check=True, timeout=180)
+        suites = ("preferences", "status", "diagnostics", "inventory-views", "follow-up", "disclosure-record")
+        selected = os.environ.get("STUDIO_PREFERENCES_ONLY")
+        if selected is not None and selected not in suites:
+            raise ValueError(f"Unknown Settings fixture suite: {selected}")
+        for suite in (selected,) if selected else suites:
+            subprocess.run(["node", f"tests/browser/studio-{suite}.cjs"], cwd=project, env=env, check=True, timeout=180)
     print(f"Settings smoke artifacts: {output}", flush=True)
 except Exception:
-    log_path = output / "server.log"
-    if log_path.exists():
-        print("--- fixture server log (tail) ---", flush=True)
-        print("\n".join(log_path.read_text(errors="replace").splitlines()[-60:]), flush=True)
+    print(f"Settings smoke artifacts: {output}", flush=True)
+    if log_path.is_file():
+        print(f"Fixture server log: {log_path}", flush=True)
     raise
 finally:
     if server is not None:

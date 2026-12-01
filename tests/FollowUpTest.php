@@ -14,6 +14,7 @@ use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
 use App\Service\ContactDiscoveryProviderInterface;
 use App\Service\ContactDiscoveryService;
+use App\Service\ContactResearchQueue;
 use App\Service\FindingListService;
 use App\Service\FindingService;
 use App\Service\FindingWorkPolicy;
@@ -197,11 +198,12 @@ final class FollowUpTest extends DatabaseTestCase
     {
         $f = $this->finding();
         $this->contacts->discover($f, 'fixture');
+        self::getContainer()->get(ContactResearchQueue::class)->enqueue($f, 'fixture', []);
         $this->followUp->save($f, ['pursuit' => 'closed', 'reason' => 'declined']);
         $this->followUp->save($f, ['scope' => 'domain', 'contact_blocked' => '1', 'checks_blocked' => '1']);
         self::getContainer()->get(FindingService::class)->deleteFinding($f);
         $db = $this->entityManager->getConnection();
-        foreach (['finding_follow_up', 'contact_discovery'] as $table) self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM '.$table));
+        foreach (['finding_follow_up', 'contact_discovery', 'contact_research_job'] as $table) self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM '.$table));
         self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(*) FROM work_policy_event'));
         self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(*) FROM domain_work_restriction'));
         self::assertTrue($this->followUp->state($this->finding())['checksBlocked']);
@@ -225,8 +227,9 @@ final class FollowUpTest extends DatabaseTestCase
         $location = $response->headers->get('Location');
         self::assertSame($path, parse_url($location, PHP_URL_PATH));
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
-        self::assertSame(['tab', 'message'], array_keys($query));
         self::assertSame('disclosure', $query['tab']);
+        self::assertSame('Nachverfolgung gespeichert. Die fachliche Bewertung bleibt unverändert.', $query['message']);
+        self::assertArrayNotHasKey('return_to', $query);
         self::assertSame('nachverfolgung', parse_url($location, PHP_URL_FRAGMENT));
         $html = $this->request($path)->getContent();
         self::assertStringContainsString('data-contact-discovery-blocked', $html);
@@ -252,18 +255,57 @@ final class FollowUpTest extends DatabaseTestCase
         $page = $this->request($path);
         $doc = new \DOMDocument(); @$doc->loadHTML($page->getContent()); $xp = new \DOMXPath($doc);
         $token = $xp->evaluate('string(//form[@data-contact-discovery]//input[@name="_token"]/@value)');
-        foreach ([1, 2] as $n) self::assertSame(303, $this->request($path.'/contact-discovery', 'POST', ['_token' => $token, 'provider' => 'fixture'])->getStatusCode());
+        $returnTo = '/findings?scope=active&reminder=today&view=workbasket';
+        $post = ['_token' => $token, 'provider' => 'fixture', 'return_to' => $returnTo];
+        $response = $this->request($path.'/contact-discovery', 'POST', $post);
+        self::assertSame(303, $response->getStatusCode());
+        $location = $response->headers->get('Location');
+        self::assertSame($path, parse_url($location, PHP_URL_PATH));
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        self::assertSame('contacts', $query['tab']);
+        self::assertSame($returnTo, $query['return_to']);
+        self::assertSame('Kontaktrecherche vorgemerkt. Vorschläge erscheinen nach dem Abruf in der Kontaktakte.', $query['message']);
+        self::assertSame('kontakte', parse_url($location, PHP_URL_FRAGMENT));
+        self::assertSame(303, $this->request($path.'/contact-discovery', 'POST', $post)->getStatusCode());
+        $queue = self::getContainer()->get(ContactResearchQueue::class);
+        self::assertSame(0, $this->provider->calls);
+        self::assertTrue($queue->pending());
+        self::assertCount(1, $queue->history($f));
+        $pending = $this->request($path)->getContent();
+        self::assertStringContainsString('data-contact-job-state="queued"', $pending);
+        self::assertStringContainsString('href="'.$path.'#kontakte" data-contact-research-refresh', $pending);
+        self::assertSame('completed', $queue->once()['state']);
+        self::assertNull($queue->once());
         self::assertSame(1, $this->provider->calls);
         self::assertCount(1, $this->contacts->history($f));
         $html = $this->request($path)->getContent();
         self::assertStringContainsString('Formular oder Meldeportal', $html);
         self::assertStringContainsString('&lt;script&gt;', $html);
         self::assertStringNotContainsString('/report?x=<script>', $html);
-        $this->entityManager->getConnection()->executeStatement("UPDATE contact_discovery SET fetched_at = '2020-01-01'");
-        $this->provider->fail = true; $this->contacts->discover($f, 'fixture');
+        $this->entityManager->getConnection()->executeStatement("UPDATE contact_research_job SET created_at = '2020-01-01'");
+        $this->provider->fail = true;
+        $queue->enqueue($f, 'fixture', []);
+        self::assertSame('failed', $queue->once()['state']);
         $history = $this->contacts->history($f);
         self::assertSame(['error', 'found'], array_column(array_column($history, 'result'), 'status'));
         self::assertStringNotContainsString('Secret', json_encode($history));
+    }
+
+    public function testQueuedResearchRechecksPolicyAndCurrentCaseBinding(): void
+    {
+        $queue = self::getContainer()->get(ContactResearchQueue::class);
+        $blocked = $this->finding('blocked.invalid');
+        $queued = $queue->enqueue($blocked, 'fixture', []);
+        $this->followUp->save($blocked, ['scope' => 'domain', 'contact_blocked' => '1']);
+        self::assertSame(['job' => $queued, 'state' => 'failed'], $queue->once());
+        self::assertSame([], $this->contacts->history($blocked));
+
+        $changed = $this->finding('changed.invalid');
+        $queued = $queue->enqueue($changed, 'fixture', []);
+        $this->entityManager->getConnection()->executeStatement('UPDATE finding SET poc_revision = poc_revision + 1 WHERE id = ?', [$changed->getId()]);
+        self::assertSame(['job' => $queued, 'state' => 'failed'], $queue->once());
+        self::assertSame([], $this->contacts->history($changed));
+        self::assertSame(0, $this->provider->calls);
     }
 
     public function testAllRestrictionsBlockDiscoveryAndLegacyDiscardDoesNotInventOptOut(): void

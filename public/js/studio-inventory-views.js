@@ -20,6 +20,7 @@
   const list = root.querySelector('[data-recent-list]');
   const unavailable = root.querySelector('[data-recent-unavailable]');
   const clear = root.querySelector('[data-recent-clear]');
+  const feedback = root.querySelector('[data-recent-feedback]');
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   let available = true;
@@ -32,6 +33,12 @@
     for (const key of Object.keys(data.fields)) {
       if (!own(value, key)) continue;
       const text = value[key];
+      if (key === 'cribrum') {
+        if (!Array.isArray(text) || text.length === 0 || text.length > 100
+          || text.some(code => typeof code !== 'string' || !/^[a-z][a-z0-9_.:-]{0,127}$/.test(code))) return null;
+        result[key] = [...new Set(text)].sort();
+        continue;
+      }
       if (typeof text !== 'string' || !text) return null;
       const values = data.fields[key].values;
       if (values && !own(values, text)) return null;
@@ -76,7 +83,7 @@
   }
   const describe = query => Object.entries(query)
     .filter(([key, value]) => !(key === 'scope' && value === 'active' && Object.keys(query).length > 1))
-    .map(([key, value]) => `${data.fields[key].label}: ${data.fields[key].values?.[value] ?? value}`)
+    .map(([key, value]) => `${data.fields[key].label}: ${Array.isArray(value) ? value.join(', ') : data.fields[key].values?.[value] ?? value}`)
     .join(' · ');
   const render = () => {
     list.replaceChildren();
@@ -85,7 +92,12 @@
       const link = document.createElement('a');
       link.className = 'studio-view-link';
       link.dataset.recentOpen = '';
-      link.href = '/findings?' + new URLSearchParams(query).toString();
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(query)) {
+        if (Array.isArray(value)) value.forEach(item => params.append(key + '[]', item));
+        else params.set(key, value);
+      }
+      link.href = '/findings?' + params.toString();
       link.textContent = describe(query);
       if (current && keyOf(query) === keyOf(current)) link.setAttribute('aria-current', 'true');
       item.append(link);
@@ -104,12 +116,17 @@
     count.hidden = recent.length === 0;
   };
   clear.addEventListener('click', () => {
+    feedback.textContent = '';
     try {
       localStorage.removeItem(storageKey);
       recent = [];
       available = true;
     } catch { available = false; }
     render();
+    if (available) {
+      root.querySelector(':scope > summary').focus();
+      feedback.textContent = t('Ansichtsverlauf gelöscht.');
+    }
   });
   window.addEventListener('storage', event => {
     if (event.key !== storageKey && event.key !== null) return;

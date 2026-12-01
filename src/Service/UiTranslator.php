@@ -69,6 +69,13 @@ final class UiTranslator
         return $value->format($this->locale() === 'de' ? 'd.m.Y' : 'd/m/Y');
     }
 
+    public function formatUsd(int $microUsd): string
+    {
+        $precision = strlen(rtrim(str_pad((string) (abs($microUsd) % 1_000_000), 6, '0', STR_PAD_LEFT), '0'));
+
+        return $this->formatNumber($microUsd / 1_000_000, max(2, $precision)).' USD';
+    }
+
     public function formatNumber(int|float $value, int $decimals = 0): string
     {
         return number_format($value, $decimals, $this->locale() === 'de' ? ',' : '.', $this->locale() === 'de' ? '.' : ',');

@@ -59,6 +59,7 @@ final class FindingReadLabels
             'protection' => 'Schutzseite oder CAPTCHA',
             'poc_unreproducible' => 'PoC derzeit nicht reproduzierbar',
             'evidence' => 'Beleg fehlt oder ist unbrauchbar',
+            'do_not_report' => 'Bewusst nicht melden',
             default => 'Anderer Grund',
         };
     }

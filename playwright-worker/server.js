@@ -33,7 +33,7 @@ const OBSERVATION_MAX_DOM_TEXT_BYTES = 512 * 1024;
 // truncated text and accepts at most twice the transport limit for it.
 const OBSERVATION_MAX_REPORTED_RAW_BYTES = 2 * 1024 * 1024;
 const OBSERVATION_MAX_REPORTED_DOM_BYTES = 1024 * 1024;
-// Guard for response.text(): a body declared larger than the size persistence
+// Guard for response.body(): a body declared larger than the size persistence
 // can record a total for is skipped instead of pulled into worker memory only
 // to be truncated away again.
 const OBSERVATION_MAX_BODY_READ_BYTES = 2 * 1024 * 1024;
@@ -1693,9 +1693,61 @@ function observationFinalUrl(response, page, diagnostics = []) {
   return selected;
 }
 
+function declaredCharset(contentType) {
+  const match = /(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]+))/i.exec(contentType);
+  return match?.[1] ?? match?.[2] ?? match?.[3];
+}
+
+function* observationCharsets(body, contentType) {
+  if (body[0] === 0xEF && body[1] === 0xBB && body[2] === 0xBF) yield 'utf-8';
+  if (body[0] === 0xFF && body[1] === 0xFE) yield 'utf-16le';
+  if (body[0] === 0xFE && body[1] === 0xFF) yield 'utf-16be';
+  yield declaredCharset(contentType);
+  if (contentType && !/^\s*text\/html\s*(?:;|$)/i.test(contentType)) return;
+
+  // Charset declarations in HTML belong in the first 1024 bytes. Read
+  // markup as ASCII-compatible bytes and skip comments and quoted attributes.
+  const head = body.subarray(0, 1024).toString('latin1');
+  const tags = /<!--[\s\S]*?(?:-->|$)|<(\/?[a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+  for (let tag; (tag = tags.exec(head)) !== null;) {
+    const name = tag[1]?.toLowerCase();
+    if (name === 'script' || name === 'style' || name === 'title') {
+      const closing = new RegExp(`</${name}\\s*>`, 'gi');
+      closing.lastIndex = tags.lastIndex;
+      if (!closing.exec(head)) return;
+      tags.lastIndex = closing.lastIndex;
+    }
+    if (name !== 'meta') continue;
+    const attributes = new Map();
+    const tokens = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+    for (const [, key, doubleQuoted, singleQuoted, bare] of tag[2].matchAll(tokens)) {
+      const lower = key.toLowerCase();
+      if (!attributes.has(lower)) attributes.set(lower, doubleQuoted ?? singleQuoted ?? bare ?? '');
+    }
+    yield attributes.get('charset');
+    if (attributes.get('http-equiv')?.trim().toLowerCase() === 'content-type') {
+      yield declaredCharset(attributes.get('content') ?? '');
+    }
+  }
+}
+
+function decodeObservationBody(body, contentType) {
+  for (const candidate of observationCharsets(body, contentType)) {
+    const charset = candidate?.trim().toLowerCase();
+    if (!charset || !/^[a-z0-9][a-z0-9._:-]{0,63}$/.test(charset)) continue;
+    try {
+      return { text: new TextDecoder(charset).decode(body), charset };
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      // An unknown label leaves the next declaration or UTF-8 fallback usable.
+    }
+  }
+  return { text: new TextDecoder().decode(body), charset: null };
+}
+
 async function observationRawHtml(response, headers, diagnostics, timeoutMs) {
   const absent = { rawHtml: null, rawHtmlBytes: null, rawHtmlTruncated: false };
-  if (typeof response.text !== 'function') {
+  if (typeof response.body !== 'function') {
     observationDiagnostic(diagnostics, 'raw_html_unavailable');
     return absent;
   }
@@ -1710,22 +1762,24 @@ async function observationRawHtml(response, headers, diagnostics, timeoutMs) {
     // The read was skipped, so the true total size stays unknown.
     return { ...absent, rawHtmlTruncated: true };
   }
-  // response.text() reads the body the browser already buffered for this
+  // response.body() reads the bytes already buffered for this
   // navigation; it does not send another request to the target.
-  const read = await boundedAttempt(() => response.text(), timeoutMs);
+  const read = await boundedAttempt(() => response.body(), timeoutMs);
   if (!read.done) {
     observationDiagnostic(diagnostics, read.timedOut === true ? 'raw_html_read_timeout' : 'raw_html_read_failed');
     return absent;
   }
-  if (typeof read.value !== 'string') {
+  if (!Buffer.isBuffer(read.value)) {
     observationDiagnostic(diagnostics, 'raw_html_not_text');
     return absent;
   }
-  const bounded = truncateObservationText(read.value, OBSERVATION_MAX_RAW_HTML_BYTES);
+  const decoded = decodeObservationBody(read.value, headers['content-type'] ?? '');
+  const bounded = truncateObservationText(decoded.text, OBSERVATION_MAX_RAW_HTML_BYTES);
   return {
     rawHtml: bounded.text,
     rawHtmlBytes: bounded.bytes <= OBSERVATION_MAX_REPORTED_RAW_BYTES ? bounded.bytes : null,
     rawHtmlTruncated: bounded.truncated,
+    ...(decoded.charset === null ? {} : { rawHtmlCharset: decoded.charset }),
   };
 }
 
@@ -1780,6 +1834,7 @@ async function buildHttpObservation(source = {}, dependencies = {}) {
       rawHtml: raw.rawHtml,
       rawHtmlBytes: raw.rawHtmlBytes,
       rawHtmlTruncated: raw.rawHtmlTruncated,
+      ...(raw.rawHtmlCharset === undefined ? {} : { rawHtmlCharset: raw.rawHtmlCharset }),
       domText: boundedDom === null ? null : boundedDom.text,
       domTextBytes: boundedDom !== null && boundedDom.bytes <= OBSERVATION_MAX_REPORTED_DOM_BYTES
         ? boundedDom.bytes

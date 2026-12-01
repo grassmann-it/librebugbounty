@@ -2,6 +2,10 @@ framework:
   secret: '%env(APP_SECRET)%'
   handle_all_throwables: true
   csrf_protection: true
+  cache:
+    pools:
+      cache.recipient_mx:
+        adapter: cache.adapter.filesystem
   session:
     # Sessions live in the project so a container restart keeps the intake scope (browser session).
     handler_id: 'session.handler.native_file'

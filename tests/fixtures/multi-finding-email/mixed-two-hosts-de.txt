@@ -1,0 +1,45 @@
+Sicherheitsmeldung: XSS und Verdacht auf SQL-Injection auf www.example.com, shop.example.com
+
+Guten Tag,
+
+ich möchte Ihnen zwei Sicherheitsbefunde auf www.example.com und shop.example.com vertraulich melden. Bitte geben Sie diesen Bericht an das Team oder den Dienstleister weiter, der Ihre Website betreut.
+
+Die Antwort deutet auf eine mögliche SQL-Injection hin. Einen Datenzugriff konnte ich nicht nachweisen.
+
+Bei Cross-Site-Scripting wird eine Eingabe nicht nur als Text behandelt, sondern führt zur Ausführung von JavaScript im Browser im Kontext der betroffenen Website.
+
+Damit lässt sich im Kontext der Website beliebiges JavaScript ausführen, etwa um Inhalte zu verändern, gefälschte Login- oder Eingabeformulare einzublenden oder Eingaben abzugreifen. Je nach Website reicht das bis zur Übernahme von Sitzungen oder Konten.
+
+Die unten aufgeführte Proof-of-Concept-URL für die XSS-Lücke führt JavaScript im Browser aus und zeigt ein Meldungsfenster mit dem Text „XSS FIXTURE“:
+
+Der folgende Fund betrifft www.example.com:
+
+1. Verdacht auf SQL-Injection – Parameter „id“ auf „/catalog“.
+Betroffener Aufruf:
+https://www.example.com/catalog?id=sample-1
+
+Auszug aus der Antwort:
+„Fixture: database query failed.“
+
+Der folgende Fund betrifft shop.example.com:
+
+2. XSS und Verdacht auf SQL-Injection – Parameter „filter“ auf „/products“.
+XSS-PoC-URL:
+https://shop.example.com/products?filter=sample-2
+
+Auszug aus der Antwort:
+„Fixture: database query failed.“
+
+Bitte prüfen Sie die Verarbeitung des Parameters, validieren Sie Eingaben und binden Sie Werte in vorbereiteten Statements.
+
+Bitte prüfen Sie im Code, an welcher Stelle die Anwendung den Parameterwert in die Seite einfügt. Dort fehlt möglicherweise die passende Kodierung.
+
+Wählen Sie die Kodierung passend zur Ausgabestelle. Wenn der Browser den Wert als Text darstellen soll, verwenden Sie eine Text-API wie textContent.
+
+Das OWASP XSS Prevention Cheat Sheet enthält Hinweise für Ihr Entwicklungsteam:
+
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+
+Vielen Dank für Ihre Unterstützung.

@@ -1,0 +1,7 @@
+@layer legacy {
+.ai-writing-style { min-width: 0; max-width: 100%; }
+.ai-writing-style summary { cursor: pointer; }
+.ai-writing-style > label { display: grid; align-items: start; gap: .4rem; margin-block: .6rem; }
+.ai-writing-style select { min-width: 0; max-width: 100%; }
+.ai-writing-style pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; padding: .65rem; border: 1px solid var(--studio-line); border-radius: 5px; font-size: .83rem; }
+}

@@ -8,7 +8,7 @@ $reported = $finding->getNotifiedOwnerAt() !== null || $finding->getStatus() ===
 $steps = [
     ['Fall prüfen', ($verdict === 'Verwundbar' || $reported) && !$state->needsConfirmation, $tabUrl('review'), 'Prüfung öffnen'],
     ['Meldeweg belegen', $contactRoute['selected'] !== null || $reported, $tabUrl('contacts'), 'Kontaktakte öffnen'],
-    ['Versand dokumentieren', $reported, $tabUrl('disclosure'), 'Meldung öffnen'],
+    ['Meldung vorbereiten und dokumentieren', $reported, $tabUrl('disclosure'), 'Meldung öffnen'],
     ['Wiedervorlage planen', $disclosureRecord['reminder'] !== null, $tabUrl('disclosure').'#wiedervorlage', 'Wiedervorlage planen'],
 ];
 $nextIndex = array_search(false, array_column($steps, 1), true);
@@ -27,6 +27,7 @@ $blocked = match (true) {
       <?php $current = $index === $nextIndex; ?>
       <li class="<?= $done ? 'lbb-stepper--done' : ($current ? ($blocked === null ? 'lbb-stepper--now' : 'lbb-stepper--blocked') : '') ?>"<?= $current ? ' aria-current="step"' : '' ?>>
         <span class="lbb-stepper-marker" aria-hidden="true"><?= $done ? '✓' : $index + 1 ?></span>
+        <?php if ($done || ($current && $blocked !== null)): ?><span class="lbb-visually-hidden"><?= $escape($t($done ? 'Erledigt' : 'Blockiert')) ?> </span><?php endif; ?>
         <strong><?= $escape($t($stepLabel)) ?></strong>
         <?php if ($current): ?>
           <?php if ($blocked !== null): ?>

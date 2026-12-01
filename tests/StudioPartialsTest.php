@@ -8,6 +8,36 @@ use PHPUnit\Framework\TestCase;
 
 final class StudioPartialsTest extends TestCase
 {
+    public function testIconPartialRendersLucideForExistingNames(): void
+    {
+        $icon = require dirname(__DIR__).'/templates/studio/partials/icon.php';
+        $names = ['intake', 'review', 'send', 'activity', 'search', 'settings', 'keyboard', 'info',
+            'chev-down', 'external', 'refresh', 'check-circle', 'alert', 'plus', 'x'];
+        $attributes = [
+            'class' => 'lbb-icon',
+            'viewBox' => '0 0 24 24',
+            'fill' => 'none',
+            'stroke' => 'currentColor',
+            'stroke-width' => '2',
+            'stroke-linecap' => 'round',
+            'stroke-linejoin' => 'round',
+            'aria-hidden' => 'true',
+            'focusable' => 'false',
+        ];
+
+        foreach ($names as $name) {
+            $document = new \DOMDocument();
+            self::assertTrue($document->loadXML($icon($name)), $name);
+            $svg = $document->documentElement;
+            self::assertSame('svg', $svg->tagName, $name);
+            self::assertNotNull($svg->firstElementChild, $name);
+            self::assertSame(0, $svg->getElementsByTagName('use')->length, $name);
+            foreach ($attributes as $attribute => $value) {
+                self::assertSame($value, $svg->getAttribute($attribute), "$name $attribute");
+            }
+        }
+    }
+
     public function testSharedPartialsRenderEscapedContentAndNativeControls(): void
     {
         $i18n = new UiTranslator('en');

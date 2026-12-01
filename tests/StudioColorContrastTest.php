@@ -76,8 +76,15 @@ final class StudioColorContrastTest extends TestCase
 
     public function testPrimaryActionsUseTheOnAccentColorInBothThemes(): void
     {
-        $css = file_get_contents(self::CSS.'/components.css');
-        self::assertMatchesRegularExpression('/\.lbb-btn--primary[^{}]*\{[^}]*background: var\(--c-accent\);[^}]*color: var\(--c-on-accent\)/', $css);
+        foreach ([
+            'ai-settings.css' => ['.ai-button.ai-primary', '--c-accent'],
+            'email-preparation.css' => ['.email-primary', '--studio-blue'],
+        ] as $file => [$selector, $accent]) {
+            $css = (string) file_get_contents(self::CSS.'/'.$file);
+            self::assertSame(1, preg_match('/'.preg_quote($selector, '/').'\s*\{([^}]+)\}/', $css, $rule));
+            self::assertStringContainsString("background: var($accent);", $rule[1]);
+            self::assertMatchesRegularExpression('/(?<![\w-])color: var\(--c-on-accent\)(?: !important)?;/', $rule[1]);
+        }
 
         foreach (['light', 'dark'] as $theme) {
             $colors = $this->themeColors($theme);
@@ -86,7 +93,7 @@ final class StudioColorContrastTest extends TestCase
         }
     }
 
-    public function testNavigationAndStatusSignalsMeetContrastTargetsInBothThemes(): void
+    public function testNavigationAndWorkflowSignalsMeetContrastTargetsInBothThemes(): void
     {
         foreach (['light', 'dark'] as $theme) {
             $colors = $this->themeColors($theme);
@@ -134,6 +141,24 @@ final class StudioColorContrastTest extends TestCase
                 }
             }
         }
+    }
+
+    public function testThemeForegroundsDoNotUseHardcodedDarkBackgrounds(): void
+    {
+        $mixed = [];
+        $foreground = '/(?:^|;)\s*color\s*:\s*var\(\s*--(?:c-(?:text|muted)|studio-(?:text|muted|amber))\s*[,)]/i';
+        $darkBackground = '/(?:^|;)\s*background(?:-color)?\s*:[^;]*#(?:0[9a-f]|[12][0-9a-f]|3[0-5])[0-9a-f]{4}(?:[0-9a-f]{2})?(?![0-9a-f])/i';
+        foreach (glob(self::CSS.'/*.css') as $file) {
+            $css = preg_replace('~/\*.*?\*/~s', '', file_get_contents($file));
+            preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
+            foreach ($rules as [, $selector, $declarations]) {
+                if (preg_match($foreground, $declarations) && preg_match($darkBackground, $declarations)) {
+                    $mixed[] = basename($file).' '.trim($selector);
+                }
+            }
+        }
+
+        self::assertSame([], $mixed);
     }
 
     public function testMachineConfirmationBadgesUseInformationTokens(): void

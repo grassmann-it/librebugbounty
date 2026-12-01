@@ -79,6 +79,8 @@
   --c-scrim: light-dark(rgb(20 24 28 / 35%), rgb(0 0 0 / 55%));
   --shadow-overlay: 0 12px 32px light-dark(rgb(20 24 28 / 20%), rgb(0 0 0 / 66%));
 
+  --fs-icon-badge: 10px;
+  --fs-badge: 11px;
   --fs-meta: 12px;
   --fs-data: 13px;
   --fs-body: 14px;
@@ -104,6 +106,7 @@
   --r-control: 3px;
   --r-card: 4px;
   --r-overlay: 6px;
+  --r-circle: 50%;
   --h-badge: 20px;
   --h-control-sm: 24px;
   --h-control-md: 30px;
@@ -112,7 +115,7 @@
   --h-row: 36px;
   --h-header: 44px;
   --h-touch: 44px;
-  --h-footer: 60px;
+  --h-footer: 44px;
   --w-reading: 68ch;
   --w-dialog: 480px;
   --opacity-disabled: .55;
@@ -126,5 +129,9 @@
     --h-control: var(--h-control-lg);
     --h-control-sm: var(--h-control-md);
   }
+}
+
+@media (max-width: 1024px) {
+  :root { --h-footer: 56px; }
 }
 }

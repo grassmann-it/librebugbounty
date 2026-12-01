@@ -113,15 +113,14 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
             keep.before(action);
           }
         });
-        await visibleInsideDock('[data-review-dock]');
+        const { dock, viewport } = await visibleInsideDock('[data-review-dock]');
         for (const value of ['keep', 'acknowledge_change', 'acknowledge_waf_block']) {
           const selector = `button[name="assessment"][value="${value}"]`;
           await page.locator(selector).scrollIntoViewIfNeeded();
           await visibleInsideDock(selector);
         }
         if (width === 390) {
-          const dockHeight = (await page.locator('[data-review-dock]').boundingBox()).height;
-          assert.ok(dockHeight <= height / 4, `The three-row decision pad and notice strip use at most one quarter of the viewport (got ${dockHeight}px)`);
+          assert.ok(dock.height <= viewport.height / 4, `The decision pad and notice strip fit within one quarter of the viewport (${dock.height}px of ${viewport.height}px)`);
         }
         await visibleInsideDock('[data-review-confirm]');
         assert.equal(await page.evaluate(() => document.querySelector('.review-dock-notices').getBoundingClientRect().bottom <= document.querySelector('.review-keypad').getBoundingClientRect().top), true, 'Notice actions do not overlap decision keys');

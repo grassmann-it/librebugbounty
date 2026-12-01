@@ -49,6 +49,9 @@
     copy: !!row.dataset.poc,
     screenshot: !!row.dataset.screenshotToken,
     retest: !!row.dataset.retestToken,
+    cribrum: !!row.dataset.cribrumToken,
+    board: !!row.dataset.boardToken,
+    research: row.dataset.research === 'true',
     discard: !!row.dataset.discardToken,
   })[action] ?? true;
 
@@ -127,6 +130,11 @@
     const confirm = dialogs.get('retest').querySelector('[data-inventory-confirm]');
     confirm.disabled = false;
     confirm.textContent = t('Retest jetzt');
+    const cribrum = dialogs.get('cribrum')?.querySelector('[data-inventory-confirm]');
+    if (cribrum) {
+      cribrum.disabled = false;
+      cribrum.textContent = t('KI-Beleg-Check');
+    }
     [...postForm.elements].filter(field => !['_token', 'return_to'].includes(field.name)).forEach(field => field.remove());
   });
 
@@ -137,12 +145,42 @@
       confirm.textContent = t('Retest läuft …');
       confirm.disabled = true;
       submit(path + '/retest', row.dataset.retestToken);
+    } else if (action === 'cribrum') {
+      const confirm = dialog.querySelector('[data-inventory-confirm]');
+      confirm.textContent = t('cribrum_ai.running');
+      confirm.disabled = true;
+      submit(path + '/analysis', row.dataset.cribrumToken, { action: 'inventory-suggest' });
     } else if (action === 'note') {
       submit(path + '/notes', pendingDialog.noteToken, { notes: dialog.querySelector('textarea').value });
+    } else if (action === 'manual-sql') {
+      const options = pendingDialog.manualSql;
+      if (options?.canAdd) {
+        submit(path + '/manual-sql', options.token, {
+          action: 'add', surface: 'inventory', revision: options.revision, observation_id: options.observationId,
+          excerpt: dialog.querySelector('textarea').value,
+        });
+      }
     } else if (action === 'discard') {
       submit(path + '/assessment', row.dataset.discardToken, {
         assessment: 'discarded', discard_reason: dialog.querySelector('[name="discard_reason"]').value,
       });
+    } else if (action === 'board' || action === 'research') {
+      submit('/ai/contact-queue', row.dataset.boardToken, {
+        action: action === 'board' ? 'add' : 'add_research', finding: row.dataset.findingId,
+      });
+    } else if (action === 'stage') {
+      const budget = dialog.querySelector('[name="budget"]');
+      if (!budget.reportValidity()) return;
+      const confirm = dialog.querySelector('[data-inventory-confirm]');
+      confirm.disabled = true;
+      fetch('/stages/enqueue', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _token: postForm.dataset.stageToken, ids: [row.dataset.findingId], target: Number(dialog.querySelector('[name="target"]').value), budget: budget.value }),
+      }).then(response => response.json()).then(data => {
+        const result = data.results?.[0] || data.error;
+        notify(result.message, result.status === 'applied' ? 'success' : 'error');
+      }).catch(() => notify(t('Ergebnis unbekannt. Prüfe die Fälle vor einem erneuten Versuch.'), 'error'))
+        .finally(() => { confirm.disabled = false; if (dialog.open) dialog.close(); });
     } else if (action === 'screenshot') {
       submit(path + '/screenshots', row.dataset.screenshotToken);
     } else if (action === 'export') {
@@ -159,7 +197,31 @@
     if (reason) reason.selectedIndex = 0;
     dialog.showModal();
     if (action === 'note') void loadNote(pendingDialog, dialog);
+    if (action === 'manual-sql') void loadManualSql(pendingDialog, dialog);
   };
+
+  async function loadManualSql(context, dialog) {
+    const field = dialog.querySelector('textarea');
+    const confirm = dialog.querySelector('[data-inventory-confirm]');
+    const status = dialog.querySelector('[data-inventory-manual-sql-status]');
+    field.value = '';
+    field.disabled = true;
+    confirm.disabled = true;
+    status.textContent = t('Beleg wird geladen …');
+    try {
+      const response = await fetch('/findings/' + encodeURIComponent(context.row.dataset.findingId) + '/manual-sql');
+      if (!response.ok) throw new Error();
+      const options = await response.json();
+      if (pendingDialog !== context || !dialog.open) return;
+      context.manualSql = options;
+      field.disabled = confirm.disabled = !options.canAdd;
+      status.textContent = options.canAdd ? '' : (options.active
+        ? t('Für diesen Fall ist bereits ein manueller SQL-Verdacht gespeichert.')
+        : t('Für einen manuellen Befund wird eine gespeicherte HTTP-Beobachtung benötigt.'));
+    } catch {
+      if (pendingDialog === context && dialog.open) status.textContent = t('manual_claim.evidence_unavailable');
+    }
+  }
 
   async function loadNote(context, dialog) {
     const field = dialog.querySelector('textarea');
@@ -296,6 +358,8 @@
       void copy(row, focusedRow ? target : row);
     } else if (matches('poc') && row.dataset.poc) {
       window.open(row.dataset.poc, '_blank', 'noopener,noreferrer');
+    } else if (matches('board') && canAct(row, 'board')) {
+      perform(row, 'board');
     } else if (event.key === 'Enter' && focusedRow === event.target) {
       focusedRow.querySelector('[data-inventory-open]').click();
     } else {

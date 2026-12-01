@@ -9,15 +9,18 @@ $filteredInventory = match (true) {
     in_array($workspaceGroup, ['cases', 'review'], true) => '/findings?review=open',
     default => '/findings?scope=active',
 };
+$modelsPath = $workspaceGroups['ai'][0];
 $paletteActions = [
     'intake' => ['/#studio-url', $t('URL erfassen')],
     'review' => [$workspace === 'review' ? $view->restartPath : $reviewPath, $t('Review starten')],
     'inventory' => [$filteredInventory, $t('Bestand mit Filter öffnen')],
+    'ai' => [$modelsPath, $t('Modelle & Routen'), $workspaceGroups['ai'][1]],
     'status' => ['/status', $t('Status'), $t('Dienste')],
 ];
 $paletteOrder = match ($workspaceGroup) {
     'review' => ['review', 'inventory'],
     'cases' => ['inventory', 'review'],
+    'ai' => ['ai'],
     'services' => ['status'],
     default => [],
 };

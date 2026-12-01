@@ -14,7 +14,7 @@ use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 /** Explicit workflow deferrals and at most one browser request per scheduled revision. */
 final class ReviewDispositionService
 {
-    public const REASONS = ['unreachable', 'protection', 'poc_unreproducible', 'evidence', 'other'];
+    public const REASONS = ['unreachable', 'protection', 'poc_unreproducible', 'evidence', 'do_not_report', 'other'];
     private const CLAIM_SECONDS = 600;
 
     public function __construct(
@@ -89,11 +89,17 @@ final class ReviewDispositionService
         );
     }
 
+    /** An explicit decision on a deleted draft, under the same writer lock. */
+    public function deferFromDisclosure(string $id): void
+    {
+        $this->storeDeferral($this->entityManager->getConnection(), $id, 'do_not_report', null, null, new \DateTimeImmutable(), true);
+    }
+
     private function storeDeferral(Connection $connection, string $id, string $reason, ?string $note, ?\DateTimeImmutable $due, \DateTimeImmutable $now, bool $keepNote = false, bool $preserveRecheck = false): void
     {
         $connection->executeStatement(
             "INSERT INTO finding_review_disposition (finding_id, revision, state, reason, note, due_at, changed_at, retry_state) VALUES (?, 1, 'deferred', ?, ?, ?, ?, ?) ON CONFLICT(finding_id) DO UPDATE SET revision = revision + 1, state = 'deferred', reason = excluded.reason, note = CASE WHEN CAST(? AS INTEGER) = 1 THEN finding_review_disposition.note ELSE excluded.note END, due_at = excluded.due_at, changed_at = excluded.changed_at, retry_state = excluded.retry_state, retry_token = NULL, retry_started_at = NULL, retry_finished_at = NULL, retry_result = NULL, retry_message = NULL, retry_run_id = NULL, retry_context = NULL",
-            [$id, $reason, $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $due === null || $preserveRecheck ? null : 'pending', (int) $keepNote],
+            [$id, $reason, $note, $due?->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s'), $due === null ? null : 'pending', (int) $keepNote],
         );
         if (!$preserveRecheck) {
             $connection->executeStatement('UPDATE finding SET next_due_at = NULL WHERE id = ?', [$id]);
@@ -242,14 +248,15 @@ final class ReviewDispositionService
     private function complete(array $claim, Finding $finding, RetestResultData $result): string
     {
         $connection = $this->entityManager->getConnection();
+        $run = null;
         $connection->beginTransaction();
         try {
             $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$claim['finding_id']]);
             if (!$this->claimCurrent($claim) || !$this->contextCurrent($claim) || !(new FindingWorkPolicy($connection))->checksAllowed($finding)) {
-                $historical = $this->retests->recordBrowserResult($finding, $result, true, true, $claim['context']['pocUrl'], $claim['context']['pocRevision'], [
+                $run = $this->retests->recordBrowserResult($finding, $result, true, true, $claim['context']['pocUrl'], $claim['context']['pocRevision'], [
                     'staleRecovery' => true, 'expected_marker_revision' => (int) ($claim['context']['finding']['expected_marker_revision'] ?? 0),
                 ], recovery: true);
-                $outcome = $this->cancelClaim($claim, 'Das verspätete Ergebnis wurde wegen einer zwischenzeitlichen Änderung nicht übernommen.', $result->result, $historical->getId());
+                $outcome = $this->cancelClaim($claim, 'Das verspätete Ergebnis wurde wegen einer zwischenzeitlichen Änderung nicht übernommen.', $result->result, $run->getId());
                 $connection->commit(); return $outcome;
             }
             $context = $claim['context'];
@@ -281,6 +288,7 @@ final class ReviewDispositionService
             return $usable ? 'recovery-review' : 'recovery-deferred';
         } catch (\Throwable $error) {
             if ($connection->isTransactionActive()) $connection->rollBack();
+            $this->retests->cleanUpRolledBackScreenshot($run?->getScreenshotPath());
             // A persistence/storage failure consumes this one attempt too.
             $this->cancelClaim($claim, $this->failures->record('Save scheduled review result', $error));
             return 'recovery-error';

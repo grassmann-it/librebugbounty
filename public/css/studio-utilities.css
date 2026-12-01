@@ -35,6 +35,7 @@
 .studio-about-updates { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .studio-about-update-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .studio-about-updates .studio-about-update-heading h3 { margin: 0; font-size: 14px; }
+.studio-about-update-heading button { padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--c-text); background: var(--c-raised); font: inherit; font-size: 12px; cursor: pointer; }
 .studio-about-updates p { margin: 8px 0 0; color: var(--c-muted); font-size: 12px; line-height: 1.6; }
 .studio-about-updates .studio-about-update-state {
   padding: var(--s-2) var(--s-3);

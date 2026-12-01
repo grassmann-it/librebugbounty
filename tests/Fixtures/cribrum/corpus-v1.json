@@ -2,9 +2,9 @@
   "schema": 1,
   "version": "synthetic-2026.10.20-v1",
   "packs": {
-    "core": "2026.10.19"
+    "core": "2026.11.27"
   },
-  "classifierVersion": "cribrum-1.3.8",
+  "classifierVersion": "cribrum-1.3.11",
   "cases": [
     {
       "id": "framework/whoops--there-was-an-error positive",
@@ -1322,8 +1322,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>SQLException C4-INPUT</pre>",
-        "domText": "SQLException C4-INPUT",
+        "rawHtml": "<pre>SQLException: C4-INPUT</pre>",
+        "domText": "SQLException: C4-INPUT",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": "C4-INPUT"
@@ -1998,8 +1998,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>Microsoft SQL Server C4-INPUT</pre>",
-        "domText": "Microsoft SQL Server C4-INPUT",
+        "rawHtml": "<pre>Microsoft SQL Server error: C4-INPUT</pre>",
+        "domText": "Microsoft SQL Server error: C4-INPUT",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": "C4-INPUT"
@@ -2038,8 +2038,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>ORA- </pre>",
-        "domText": "ORA- ",
+        "rawHtml": "<pre>ORA-00933: </pre>",
+        "domText": "ORA-00933: ",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2057,8 +2057,8 @@
       ],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>ORA- </pre>",
-        "domText": "ORA- ",
+        "rawHtml": "<pre>ORA-00933: </pre>",
+        "domText": "ORA-00933: ",
         "httpStatus": 200,
         "contentType": "text/html",
         "payload": null
@@ -2074,8 +2074,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>ORA- </pre>",
-        "domText": "ORA- ",
+        "rawHtml": "<pre>ORA-00933: </pre>",
+        "domText": "ORA-00933: ",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2093,8 +2093,8 @@
       ],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>ORA- </pre>",
-        "domText": "ORA- ",
+        "rawHtml": "<pre>ORA-00933: </pre>",
+        "domText": "ORA-00933: ",
         "httpStatus": 200,
         "contentType": "text/html",
         "payload": null
@@ -2110,8 +2110,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>ORA- C4-INPUT</pre>",
-        "domText": "ORA- C4-INPUT",
+        "rawHtml": "<pre>ORA-00933: C4-INPUT</pre>",
+        "domText": "ORA-00933: C4-INPUT",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": "C4-INPUT"
@@ -2130,8 +2130,8 @@
       ],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>ORA- C4-INPUT</pre>",
-        "domText": "ORA- C4-INPUT",
+        "rawHtml": "<pre>ORA-00933: C4-INPUT</pre>",
+        "domText": "ORA-00933: C4-INPUT",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2150,8 +2150,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>Traceback (most recent call last) </pre>",
-        "domText": "Traceback (most recent call last) ",
+        "rawHtml": "<pre>Traceback (most recent call last) File \"/fixture/demo.py\", line 27, in render</pre>",
+        "domText": "Traceback (most recent call last) File \"/fixture/demo.py\", line 27, in render",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2186,8 +2186,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>Traceback (most recent call last) </pre>",
-        "domText": "Traceback (most recent call last) ",
+        "rawHtml": "<pre>Traceback (most recent call last) File \"/fixture/demo.py\", line 27, in render</pre>",
+        "domText": "Traceback (most recent call last) File \"/fixture/demo.py\", line 27, in render",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2222,8 +2222,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>Exception in thread </pre>",
-        "domText": "Exception in thread ",
+        "rawHtml": "<pre>Exception in thread main at demo.Renderer.render(Renderer.java:27)</pre>",
+        "domText": "Exception in thread main at demo.Renderer.render(Renderer.java:27)",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2258,8 +2258,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>Exception in thread </pre>",
-        "domText": "Exception in thread ",
+        "rawHtml": "<pre>Exception in thread main at demo.Renderer.render(Renderer.java:27)</pre>",
+        "domText": "Exception in thread main at demo.Renderer.render(Renderer.java:27)",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2294,8 +2294,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>at java. </pre>",
-        "domText": "at java. ",
+        "rawHtml": "<pre>at java.demo.Renderer.render(Renderer.java:27)</pre>",
+        "domText": "at java.demo.Renderer.render(Renderer.java:27)",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2330,8 +2330,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>at java. </pre>",
-        "domText": "at java. ",
+        "rawHtml": "<pre>at java.demo.Renderer.render(Renderer.java:27)</pre>",
+        "domText": "at java.demo.Renderer.render(Renderer.java:27)",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2366,8 +2366,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>Stack trace: </pre>",
-        "domText": "Stack trace: ",
+        "rawHtml": "<pre>Stack trace: #0 /fixture/demo.php(27): render()</pre>",
+        "domText": "Stack trace: #0 /fixture/demo.php(27): render()",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -2402,8 +2402,8 @@
       "negativeRules": [],
       "input": {
         "url": "https://fixture.test/corpus",
-        "rawHtml": "<pre>Stack trace: </pre>",
-        "domText": "Stack trace: ",
+        "rawHtml": "<pre>Stack trace: #0 /fixture/demo.php(27): render()</pre>",
+        "domText": "Stack trace: #0 /fixture/demo.php(27): render()",
         "httpStatus": 500,
         "contentType": "text/html",
         "payload": null
@@ -3300,11 +3300,11 @@
       },
       "claims": {
         "error_disclosure": "observed",
-        "information_disclosure": "observed",
-        "sql_injection": "suspected"
+        "information_disclosure": "observed"
       },
       "excludedClaims": [
         "xss",
+        "sql_injection",
         "local_file_inclusion",
         "remote_file_inclusion"
       ]

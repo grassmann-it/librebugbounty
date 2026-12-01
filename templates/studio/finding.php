@@ -41,6 +41,13 @@ foreach ($view->reviewResets as $reset) {
     $reviewResetById[$reset->getId()] = $reset;
 }
 $returnPath ??= null;
+parse_str(parse_url($returnPath ?? '', PHP_URL_QUERY) ?? '', $returnQuery);
+$backLabel = match (parse_url($returnPath ?? '', PHP_URL_PATH)) {
+    \App\Service\WorkInbox::PATH => 'inbox.back',
+    '/errors' => 'Zur Fehlerübersicht',
+    '/review' => 'Zur Review',
+    default => ($returnQuery['view'] ?? null) === 'workbasket' ? 'Zum Arbeitskorb' : 'Zum Bestand',
+};
 $returnField = $returnPath !== null
     ? '<input type="hidden" name="return_to" value="'.$escape($returnPath).'">'
     : '';
@@ -82,19 +89,15 @@ $storedTime = static function (?string $value) use ($formatTime, $t): string {
 
 $pageTitle = $finding->getDomain()->getHostname().' · '.$t('Fall').' · '.\App\AppInfo::NAME.' '.\App\AppInfo::RELEASE_NAME;
 $activeWorkspace = 'finding';
-parse_str(parse_url($returnPath ?? '', PHP_URL_QUERY) ?? '', $returnQuery);
-$backLabel = match (parse_url($returnPath ?? '', PHP_URL_PATH)) {
-    \App\Service\WorkInbox::PATH => 'inbox.back',
-    '/errors' => 'Zur Fehlerübersicht',
-    '/review' => 'Zur Review',
-    default => ($returnQuery['view'] ?? null) === 'workbasket' ? 'Zum Arbeitskorb' : 'Zum Bestand',
-};
 $shellClass = 'studio-detail-shell';
 $bodyAttributes = ['data-studio-detail' => true];
 ob_start();
 ?>
 <link rel="stylesheet" href="/css/studio-detail.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-detail.css'), 0, 16) ?>">
 <link rel="stylesheet" href="/css/studio-follow-up.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-follow-up.css'), 0, 16) ?>">
+<?php if (!empty($gmailTracking)): ?>
+<script defer src="/js/gmail-follow-up.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/gmail-follow-up.js'), 0, 16) ?>"></script>
+<?php endif; ?>
 <link rel="stylesheet" href="/css/studio-recovery.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-recovery.css'), 0, 16) ?>">
 <script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
 <script src="/js/studio-detail.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-detail.js'), 0, 16) ?>" defer></script>
@@ -102,7 +105,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" class="studio-detail-workspace" id="studio-detail-main">
+    <main id="main" tabindex="-1" class="lbb-main-scroll"><div class="studio-detail-workspace" id="studio-detail-main">
       <div class="studio-case-heading">
         <div class="studio-case-title">
           <p class="studio-eyebrow"><?= $escape($t('Fall')) ?> · <?= $escape(substr($finding->getId(), 0, 8)) ?></p>
@@ -130,14 +133,24 @@ ob_start();
         <div class="studio-case-panels">
           <?php foreach ($caseTabs as $tab => $label): ?>
             <div class="studio-case-panel" data-case-panel="<?= $escape($tab) ?>"<?= $activeTab === $tab ? ' data-case-selected' : '' ?>>
-              <?php require __DIR__.'/finding-tabs/'.$tab.'.php'; ?>
+              <?php if ($tab === 'analysis'): ?>
+                <?php if (($findingAnalysis ?? null) !== null): ?>
+                  <?php require __DIR__.'/finding-analysis.php'; ?>
+                <?php else: ?>
+                  <section class="studio-work-card" id="befundanalyse">
+                    <h2><?= $escape($t('Befundanalyse')) ?></h2>
+                    <p><?= $escape($t('Keine Befundanalyse verfügbar.')) ?></p>
+                  </section>
+                <?php endif; ?>
+              <?php else: ?>
+                <?php require __DIR__.'/finding-tabs/'.$tab.'.php'; ?>
+              <?php endif; ?>
             </div>
           <?php endforeach; ?>
         </div>
         <?php require __DIR__.'/finding-tabs/verdict.php'; ?>
       </div>
-    </main>
+    </div></main>
 <?php
 $pageContent = ob_get_clean();
-$mainId = 'studio-detail-main';
 require __DIR__.'/layout.php';

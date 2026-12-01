@@ -16,7 +16,7 @@
     const usable = () => image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
     const moving = () => root.dataset.reviewSubmitting === 'true' || root.dataset.reviewArriving === 'true';
     const geometry = () => {
-      if (!usable()) return;
+      if (!usable() || viewport.clientWidth <= 0 || viewport.clientHeight <= 0) return;
       fit = Math.min(viewport.clientWidth / image.naturalWidth, viewport.clientHeight / image.naturalHeight);
       if (fitMode) { scale = fit; x = 0; y = 0; }
       draw();
@@ -36,7 +36,7 @@
       output.textContent = `${Math.round(scale * 100)}%`;
     };
     const zoom = (next, at = { x: 0, y: 0 }) => {
-      if (!usable() || moving()) return;
+      if (!usable() || !(scale > 0) || viewport.clientWidth <= 0 || viewport.clientHeight <= 0 || moving()) return;
       fitMode = false;
       next = Math.max(Math.min(fit, 1) / 2, Math.min(Math.max(8, fit * 4), next));
       const ratio = next / scale;
@@ -71,7 +71,7 @@
       if (image) image.loading = 'eager';
       if (!viewport) return;
       // Restore image/link semantics when changing evidence or swapping cards.
-      const attributes = [[viewport, 'role'], [viewport, 'aria-label'], [image, 'style'], [image, 'draggable']]
+      const attributes = [[viewport, 'href'], [viewport, 'tabindex'], [viewport, 'role'], [viewport, 'aria-label'], [image, 'style'], [image, 'draggable']]
         .map(([node, name]) => [node, name, node.getAttribute(name)]);
       const selectedViewport = viewport;
       restore = () => {
@@ -81,8 +81,10 @@
         attributes.forEach(([node, name, value]) => value === null ? node.removeAttribute(name) : node.setAttribute(name, value));
         ['zoomed', 'scale', 'dragging'].forEach(key => delete selectedViewport.dataset[key]);
       };
+      viewport.removeAttribute('href');
+      viewport.tabIndex = 0;
       viewport.setAttribute('role', 'region');
-      viewport.setAttribute('aria-label', t('Bildansicht: Mausrad zum Zoomen, Ziehen zum Verschieben.'));
+      viewport.setAttribute('aria-label', t('Bildansicht: Mausrad oder + und − zum Zoomen, 0 zum Einpassen. Im Zoom: 1 für Originalgröße, Pfeiltasten oder Ziehen zum Verschieben.'));
       image.draggable = false;
       const listen = (type, fn, options = {}) => viewport.addEventListener(type, fn, { ...options, signal: imageEvents.signal });
       const loaded = () => { warning.hidden = usable(); tools.hidden = !usable(); reset(); };
@@ -91,7 +93,6 @@
       if (image.complete) loaded();
       observer = new ResizeObserver(geometry);
       observer.observe(viewport);
-      listen('click', (event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) event.preventDefault(); });
       listen('dragstart', (event) => event.preventDefault());
       listen('dblclick', (event) => { event.preventDefault(); if (!moving()) Math.abs(scale - 1) < 0.01 ? reset() : zoom(1); });
       listen('wheel', (event) => {
@@ -127,7 +128,7 @@
         if (event.key === '+' || event.key === '=') zoom(scale * 1.25);
         else if (event.key === '-') zoom(scale / 1.25);
         else if (event.key === '0') reset();
-        else if (event.key === '1') zoom(1);
+        else if (event.key === '1' && viewport.dataset.zoomed === 'true') zoom(1);
         else if (viewport.dataset.zoomed === 'true' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
           if (event.key === 'ArrowLeft') x += 60;
           if (event.key === 'ArrowRight') x -= 60;

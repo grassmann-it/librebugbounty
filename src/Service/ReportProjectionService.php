@@ -4,8 +4,10 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Cribrum\EvidenceSignal;
+use App\Cribrum\ObservationInput;
 use App\Cribrum\ReportPolicy;
 use App\Entity\Finding;
+use App\Entity\FindingClaim;
 use App\Entity\HttpObservation;
 use Doctrine\DBAL\Connection;
 
@@ -59,7 +61,27 @@ final class ReportProjectionService
             }
             $facts = array_values(array_column($facts, null, 'factId'));
             usort($facts, static fn(array $a,array $b): int => strcmp($a['factId'],$b['factId']));
-            $claims = array_map(static fn(array $c): array => ['claim' => $c['claim'], 'state' => $c['state'], 'source' => $c['source'], 'revision' => (int)$c['revision'], 'reportSelected' => (bool)$c['report_selected'], 'observationId' => $c['observation_id']], $this->connection->fetchAllAssociative('SELECT * FROM finding_claim WHERE finding_id=? ORDER BY claim', [$id]));
+            $claims = array_map(function (array $row) use ($finding): array {
+                $claim = ['claim' => $row['claim'], 'state' => $row['state'], 'source' => $row['source'],
+                    'revision' => (int) $row['revision'], 'reportSelected' => (bool) $row['report_selected'], 'observationId' => $row['observation_id']];
+                $span = isset($row['evidence_span']) ? self::decode($row['evidence_span']) : null;
+                if (isset(FindingClaim::REPORT_COMPONENTS[$row['claim']]) && $row['claim'] !== 'xss'
+                    && $row['source'] === 'manual' && $claim['reportSelected'] && $row['observation_id'] !== null) {
+                    $observationId = $this->observations?->latestStoredId($finding->getId(), $finding->getPocRevision(),
+                        $finding->getPocUrl(), WorkerProofResolver::requestContextSha256($finding), $row['observation_id']);
+                    if ($observationId !== null && $observationId === $row['observation_id']) {
+                        $artifact = $this->connection->fetchAssociative('SELECT artifact_sha256,metadata FROM http_observation WHERE id=?', [$observationId]);
+                        if (isset($span['artifactSha256']) && $span['artifactSha256'] !== $artifact['artifact_sha256']) return $claim;
+                        if (isset($span['header'])) {
+                            $header = self::decode($artifact['metadata'])['headers'][$span['header']] ?? null;
+                            if (!is_string($header) || hash('sha256', $header) !== $span['headerSha256']) return $claim;
+                        }
+                        $claim['artifactSha256'] = $artifact['artifact_sha256'];
+                        $claim['evidenceSpan'] = $span;
+                    }
+                }
+                return $claim;
+            }, $this->connection->fetchAllAssociative('SELECT * FROM finding_claim WHERE finding_id=? ORDER BY claim', [$id]));
             $context = ['schemaVersion'=>(int)$source['schema_version'],'policyVersion'=>$source['policy_version'],'findingId' => $id, 'sourceInstanceId' => $source['source_instance_id'], 'poc' => $poc, 'intake' => $this->intake->resolve($finding, self::decode($row['intake_json'])), 'legacyBasis' => $this->legacy->resolve($finding,$source['source_instance_id']), 'claims' => $claims, 'facts' => $facts, 'workerProof' => $proof ?? [], 'coverage' => $observation?->getClassification()['coverage'] ?? self::decode($row['coverage_json']), 'selection' => self::decode($row['selection_json']), 'reportSelection' => self::decode($row['report_selection_json']), 'acknowledgements' => self::decode($row['acknowledgements_json']), 'workflow' => ['status' => $finding->getStatus(), 'manualAssessment' => $finding->getManualAssessment(), 'discarded' => $finding->isDiscarded(), 'wafReview' => self::decode($row['waf_review_json'])]];
             [$coverage,$rawHash,$version]=$this->authenticatedCoverage($finding,$observation,self::decode($row['coverage_json']),$source['source_instance_id']);
             $context['coverage']=$coverage; $context['artifactSha256']=$rawHash; $context['resultVersion']=$version;
@@ -71,7 +93,12 @@ final class ReportProjectionService
             $context['workflow']['wafReview']=$wafReview;
             // Payload and expected marker changes invalidate even when the public PoC revision is unchanged.
             $basisContext=$context; unset($basisContext['observation']);
-            $inputHash = hash('sha256', self::json([$basisContext, $finding->getPayload(), $finding->getExpectedEvidence()]));
+            $inputs = [$basisContext, $finding->getPayload(), $finding->getExpectedEvidence()];
+            if (array_filter($claims, static fn (array $claim): bool => $claim['source'] === 'manual'
+                && ($claim['reportSelected'] || ($claim['claim'] === 'xss' && in_array($claim['state'], ['rejected', 'resolved'], true))))) {
+                $inputs[] = 'manual-report-components-v1';
+            }
+            $inputHash = hash('sha256', self::json($inputs));
             $basis = (int)$row['basis_revision'];
             if ($row['input_sha256'] !== null && !hash_equals($row['input_sha256'], $inputHash)) ++$basis;
             $this->connection->update('finding_report_context', ['basis_revision' => $basis, 'input_sha256' => $inputHash, 'intake_json' => self::json($context['intake']), 'coverage_json' => self::json($context['coverage']), 'waf_review_json' => self::json($wafReview)], ['finding_id' => $id]);
@@ -94,11 +121,15 @@ final class ReportProjectionService
         }
     }
 
-    public function setIntakeProfile(Finding $finding, array $profile): array
+    public function setIntakeProfile(Finding $finding, array $profile, bool $merge = false): array
     {
         if (!$this->available()) return [];
-        $this->connection->transactional(function () use ($finding,$profile): void {
+        $this->connection->transactional(function () use ($finding, $profile, $merge): void {
             $this->ensureContext($finding->getId());
+            if ($merge) {
+                $stored = self::decode($this->connection->fetchOne('SELECT intake_json FROM finding_report_context WHERE finding_id=?', [$finding->getId()]));
+                $profile = array_replace($this->intake->resolve($finding, $stored), $profile);
+            }
             $json=self::json($this->intake->resolve($finding,$profile));
             $this->connection->executeStatement('UPDATE finding_report_context SET intake_json=?,basis_revision=basis_revision+1 WHERE finding_id=? AND intake_json<>?',[$json,$finding->getId(),$json]);
         });
@@ -172,6 +203,20 @@ final class ReportProjectionService
         $row = $this->connection->fetchAssociative('SELECT * FROM finding_report_current WHERE finding_id=?', [$finding instanceof Finding ? $finding->getId() : $finding]);
         if (!$row) return null;
         $snapshot = $this->validatedSnapshot($row);
+        $codes = array_column($snapshot['components'], 'code');
+        foreach ($snapshot['claims'] ?? [] as $claim) {
+            $code = FindingClaim::REPORT_COMPONENTS[$claim['claim']] ?? null;
+            if ($claim['source'] !== 'manual' || $code === null) continue;
+            $missing = $code !== 'xss_confirmed' && ($claim['reportSelected'] ?? false)
+                && in_array($claim['state'], ['observed', 'suspected', 'confirmed'], true) && !in_array($code, $codes, true);
+            $excludedXss = $code === 'xss_confirmed' && in_array($claim['state'], ['rejected', 'resolved'], true) && in_array($code, $codes, true);
+            if ($missing || $excludedXss) {
+                $snapshot['gate'] = 'hold';
+                $snapshot['reasonCodes'][] = 'policy_changed';
+                $snapshot['reviewRequired'] = true;
+                break;
+            }
+        }
         if (!(bool)$row['is_current']) { $snapshot['gate']='hold'; $source=$this->connection->fetchAssociative('SELECT * FROM report_source_contract WHERE id=1'); $reason=$row['source_instance_id']!==($source['source_instance_id'] ?? null)?'source_mismatch':($row['policy_version']!==($source['policy_version'] ?? null)?'policy_changed':'basis_changed'); $snapshot['reasonCodes']=array_values(array_unique([...($snapshot['reasonCodes'] ?? []),$reason])); $snapshot['reviewRequired']=true; $snapshot['caseSummary']['kind']='unknown'; $snapshot['caseSummary']['purity']='unknown'; $snapshot['coverage']['status']='unknown'; }
         return $snapshot;
     }
@@ -196,6 +241,109 @@ final class ReportProjectionService
             $fact=self::decode($row['fact_json']); $fact['contentSha256']=$row['fact_sha256']; $evidence[]=$fact;
         }
         return $evidence;
+    }
+
+    /** Short, local-only quotes from authenticated sources for the deterministic report text. */
+    public function observationExcerpts(Finding $finding, array $components, array $facts, bool $formatExcerpts = true): array
+    {
+        $excerpts = [];
+        $facts = array_column($facts, null, 'factId');
+        foreach ($components as $component) {
+            $code = $component['code'];
+            $format = $formatExcerpts && in_array($code, ['error_disclosure', 'information_disclosure', 'sql_error_observation'], true);
+            foreach ($component['evidenceRefs'] ?? [] as $ref) {
+                $quote = '';
+                if (($ref['kind'] ?? null) === 'http_observation') {
+                    if ($this->observations === null) throw new \RuntimeException('Authenticated observation storage is unavailable.');
+                    $source = $this->observations->authenticateReference($finding, $ref);
+                    if (!isset($excerpts[$code])) $quote = $this->observationExcerpt($source, $ref, $code, $excerpts, $format);
+                    if ($quote === '' && !isset($excerpts[$code]) && !isset($ref['span']['header'])
+                        && in_array($ref['claim'] ?? null, ['error_disclosure', 'information_disclosure', 'sql_injection'], true)) {
+                        throw new \RuntimeException('The selected finding has no verifiable response excerpt.');
+                    }
+                } elseif (($ref['kind'] ?? null) === 'behavior_fact' && isset($facts[$ref['id']]) && !isset($excerpts[$code])
+                    && in_array($code, ['sqli_suspected', 'sql_error_observation', 'information_disclosure'], true)) {
+                    $fact = $facts[$ref['id']];
+                    if (!hash_equals($ref['contentSha256'], $fact['contentSha256']) || $this->observations === null) {
+                        throw new \RuntimeException('Report evidence has changed.');
+                    }
+                    $this->observations->authenticateFact($fact, $finding);
+                    if (in_array($fact['attributes']['detailKind'] ?? null, ['credentials', 'configuration', 'source_code'], true)) continue;
+                    $spans = array_column($fact['spans'], 'excerpt', 'role');
+                    $quote = $this->shortQuote($spans['error'] ?? reset($spans) ?: '', $format);
+                }
+                if ($quote !== '') $excerpts[$code] = $quote;
+            }
+        }
+        return $excerpts;
+    }
+
+    private function observationExcerpt(array $source, array $ref, string $code, array $previous, bool $format): string
+    {
+        $span = $ref['span'] ?? [];
+        if (isset($span['representation'], $span['startByte'], $span['endByte'])) {
+            $body = match ($span['representation']) {
+                'dom' => $source['body']['domText'],
+                'html' => $source['body']['rawHtml'],
+                'header' => in_array($span['header'] ?? null, ['server', 'x-powered-by'], true) ? $source['header'] : null,
+                default => null,
+            };
+            $start = $span['startByte'];
+            $end = $span['endByte'];
+            if (is_string($body) && is_int($start) && is_int($end) && $start >= 0 && $end > $start && $end <= strlen($body)) {
+                return $this->shortQuote(substr($body, $start, $end - $start), $format);
+            }
+        }
+        $claims = [$ref['claim'] ?? ''];
+        if ($code === 'sqli_suspected') $claims = [...$claims, 'sql_injection', 'error_disclosure'];
+        if ($code === 'information_disclosure') $claims[] = 'information_disclosure';
+        $suggestions = array_column($source['classification']['suggestions'] ?? [], 'spans', 'claim');
+        $version = $source['classification']['classifierVersion'] ?? null;
+        $legacyOffsets = is_string($version) && preg_match('/^cribrum-(\d+\.\d+\.\d+)$/D', $version, $parts) === 1
+            && version_compare($parts[1], '1.3.11', '<');
+        $raw = $source['body']['rawHtml'];
+        $text = $source['body']['domText'];
+        $fallback = '';
+        foreach (array_unique($claims) as $claim) {
+            foreach ($suggestions[$claim] ?? [] as $span) {
+                $body = match ($span['representation'] ?? null) {
+                    'raw' => $raw,
+                    'text' => $text ??= ($raw !== null && mb_check_encoding($raw, 'UTF-8') ? ObservationInput::textFromHtml($raw) : null),
+                    default => null,
+                };
+                if ($body === null) continue;
+                if (mb_substr($body, $span['start'], $span['length'], 'UTF-8') !== $span['excerpt']) {
+                    // Old core spans paired the match coordinates with a 160-character context window.
+                    $contextStart = max(0, $span['start'] - 60);
+                    if (!$legacyOffsets || $span['start'] - $contextStart + $span['length'] > mb_strlen($span['excerpt'], 'UTF-8')
+                        || mb_substr($body, $contextStart, 160, 'UTF-8') !== $span['excerpt']) continue;
+                }
+                $quote = $this->shortQuote($span['excerpt'], $format);
+                if ($quote === '') continue;
+                if ($fallback === '') $fallback = $quote;
+                if (in_array($quote, $previous, true)) continue;
+                if ($code !== 'error_disclosure' || preg_match('~mysqli_|PDO|SQLSTATE|\bSQL\b~i', $quote)) return $quote;
+            }
+        }
+        return $fallback;
+    }
+
+    private function shortQuote(string $excerpt, bool $format): string
+    {
+        $text = trim(html_entity_decode(strip_tags($excerpt), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if (!mb_check_encoding($text, 'UTF-8')) return '';
+        // Existing report bases include the old rendering byte for byte.
+        if (!$format) return mb_substr(preg_split('/[\x00-\x09\x0b-\x1f\x7f\n]/u', $text, 2)[0], 0, 220, 'UTF-8');
+        $text = trim(preg_replace('/[\s\x00-\x1f\x7f]+/u', ' ', $text) ?? '');
+        if (mb_strlen($text, 'UTF-8') <= 220) return $text;
+        // Cut after a complete sentence or clause ("… on line 12.", "…: ") when one ends late enough, else at a space;
+        // never inside a hyphenated or qualified name ("PDOStatement-", "Foo::").
+        $head = mb_substr($text, 0, 220, 'UTF-8');
+        if (preg_match('/^.{80,218}[.!?;:)](?= )/u', $head, $sentence)) return $sentence[0].' …';
+        preg_match('/^.{1,219}(?= )/u', $head.' ', $prefix);
+        $cut = rtrim($prefix[0] ?? $head);
+        while (preg_match('/[\p{L}\p{N}_][-:\/\\\\]+$/u', $cut) && str_contains($cut, ' ')) $cut = rtrim(substr($cut, 0, strrpos($cut, ' ')));
+        return $cut.'…';
     }
 
     public function invalidate(Finding|string $finding, string $reason): void

@@ -1,6 +1,11 @@
 /vendor/
 /var/
 /storage/
+/docs/ux-review-2026-11-25/
+logs/
+*-log
+*-log.*
+*-log-*
 /playwright-worker/node_modules/
 /.phpunit.result.cache
 /.phpunit.cache/
@@ -9,6 +14,8 @@
 /.vscode/
 /.env
 /.env.test
+/.env.local
+/.env.*.local
 
 # Personal architecture and design notes stay local.
 /architecture/

@@ -6,7 +6,7 @@ use App\Entity\Finding;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Uid\Uuid;
 
-/** Human-entered bookkeeping only: no network, jobs or legacy contact-marker updates. */
+/** Local bookkeeping for manual activities and verified Gmail evidence. */
 final class DisclosureRecordService
 {
     public const ACTIVITIES = ['reported' => 'Meldung abgegeben', 'response' => 'Antwort erhalten', 'note' => 'Notiz'];
@@ -17,6 +17,36 @@ final class DisclosureRecordService
         return (int) $connection->fetchOne("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('disclosure_activity', 'disclosure_reminder')") === 2;
     }
     public static function today(): string { return (new \DateTimeImmutable('now', new \DateTimeZone('Europe/Berlin')))->format('Y-m-d'); }
+
+    /** The tracking transaction has already validated the send evidence under the writer lock. */
+    public function recordGmailSent(string $finding, string $attempt, string $recipient, int $timestamp): void
+    {
+        $this->recordGmailActivity($finding, $attempt, $recipient, $timestamp);
+        if (!$this->connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name='disclosure_stage_run'")) return;
+        $members = $this->connection->fetchFirstColumn("SELECT m.key FROM disclosure_stage_run r
+            JOIN json_each(r.details,'$.members') m JOIN finding f ON f.id=m.key
+            WHERE COALESCE(json_extract(r.details,'$.gmailAttemptId'),r.id)=? AND r.finding_id=?
+                AND r.stage=5 AND json_type(r.details,'$.reviewHash')='text'", [$attempt, $finding]);
+        foreach ($members as $member) {
+            $entry = (string)Uuid::v5(Uuid::fromString($attempt), $member);
+            $this->recordGmailActivity($member, $entry, $recipient, $timestamp);
+        }
+    }
+
+    private function recordGmailActivity(string $finding, string $entry, string $recipient, int $timestamp): void
+    {
+        $sent = (new \DateTimeImmutable('@'.$timestamp))->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
+        $day = (new \DateTimeImmutable('@'.$timestamp))->setTimezone(new \DateTimeZone('Europe/Berlin'))->format('Y-m-d');
+        $this->connection->executeStatement("INSERT INTO disclosure_activity
+            (id,finding_id,activity,occurred_on,channel,recipient,recorded_at)
+            SELECT ?,?,'reported',?,'email',?,? WHERE NOT EXISTS (
+                SELECT 1 FROM disclosure_activity WHERE finding_id=? AND activity='reported'
+                    AND channel='email' AND occurred_on=? AND lower(recipient)=lower(?)
+            ) ON CONFLICT(id) DO NOTHING", [$entry, $finding, $day, $recipient, date('Y-m-d H:i:s'), $finding, $day, $recipient]);
+        $this->connection->executeStatement('UPDATE finding SET notified_owner_at=COALESCE(notified_owner_at, ?),
+            contacted_at=COALESCE(contacted_at, ?), updated_at=?
+            WHERE id=? AND (notified_owner_at IS NULL OR contacted_at IS NULL)', [$sent, $sent, date('Y-m-d H:i:s'), $finding]);
+    }
     public function state(Finding $finding): array
     {
         if (!self::available($this->connection)) return ['available' => false, 'activities' => [], 'reminder' => null, 'revision' => 'none'];

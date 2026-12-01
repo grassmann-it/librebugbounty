@@ -48,17 +48,21 @@
     <div class="studio-about-main">
       <section class="studio-about-release-notes" data-release-notes aria-labelledby="release-notes-title">
         <h3 id="release-notes-title"><?= $escape($t('Neu in {version}', ['version' => $app['version']])) ?></h3>
-        <p><?= $escape($t('Überarbeitete Oberfläche in Vorbereitung auf das 2.3.0-Release')) ?></p>
+        <p><?= $escape($t('Studio verbindet Kontaktrecherche, Berichtsvorbereitung und KI-gestützte Entwürfe.')) ?></p>
         <ul>
           <li><strong><?= $escape($t('Navigation und Darstellung')) ?></strong><p><?= $escape($t('Das Dock führt zur Erfassung, zum Review und zum Export. Über die Befehlspalette findest du Fälle und Aktionen. Wähle System, Hell oder Dunkel.')) ?></p></li>
           <li><strong><?= $escape($t('Erfassung fortsetzen')) ?></strong><p><?= $escape($t('Füge einzelne URLs oder Listen ein. Ausstehende Erfassungen bleiben im Browser gespeichert und frühere Sitzungen lassen sich fortsetzen oder zusammenführen.')) ?></p></li>
-          <li><strong><?= $escape($t('Belege prüfen und Fälle verwalten')) ?></strong><p><?= $escape($t('Im Review stehen Belege neben den Entscheidungen. Im Bestand kannst du Fälle über mehrere Seiten auswählen. Unter Wiedervorlagen findest du offene Termine.')) ?></p></li>
+          <li><strong><?= $escape($t('Belege prüfen und Fälle verwalten')) ?></strong><p><?= $escape($t('Im Review stehen Belege neben den Entscheidungen. Im Bestand kannst du Fälle über mehrere Seiten auswählen. Offene Wiedervorlagen findest du gebündelt im Eingang.')) ?></p></li>
         </ul>
       </section>
 
       <section class="studio-about-history" data-release-history aria-labelledby="release-history-title">
         <h3 id="release-history-title"><?= $escape($t('Versionsgeschichte')) ?></h3>
         <div class="studio-about-history-entries">
+          <article data-release-entry>
+            <h4>2.3.0 <span>Officina</span></h4>
+            <p><?= $escape($t('Officina ist die römische Münzwerkstatt, in der jeder Arbeitsschritt der Reihe nach abläuft.')) ?></p>
+          </article>
           <article data-release-entry>
             <h4>2.2.0 <span>Cribrum</span></h4>
             <p><?= $escape($t('Cribrum ordnet gespeicherte Browser-Beobachtungen mit nachvollziehbaren Regeln ein. Mehrere Befunde pro Fall bleiben bis zum Export sichtbar. Review bietet mehr Platz für Bildbelege und speichert Entscheidungen im Hintergrund.')) ?></p>

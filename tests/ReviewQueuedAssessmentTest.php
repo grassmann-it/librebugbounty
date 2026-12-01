@@ -16,12 +16,13 @@ use App\Service\RetestService;
 use App\Service\ReviewQueueService;
 use App\Service\ReviewTrail;
 use App\Value\RetestResult;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use Symfony\Bridge\PhpUnit\ClockMock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Uid\Uuid;
-use Symfony\Bridge\PhpUnit\ClockMock;
 
 final class ReviewQueuedAssessmentTest extends DatabaseTestCase
 {
@@ -30,7 +31,6 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
 
     protected function setUp(): void
     {
-        ClockMock::register(ReviewController::class);
         parent::setUp();
         $this->session = new Session(new MockArraySessionStorage());
         $retest = $this->createMock(BrowserRetestClientInterface::class);
@@ -68,6 +68,82 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         }
         // The native form shown before prefetch remains valid.
         self::assertSame(303, $this->request('/review/'.$findings[0]->getId().'/assessment', 'POST', $form + ['assessment' => 'fixed'])->getStatusCode());
+    }
+
+    public function testContactBoardHandoffIsLocalOptionalAndAtomicWithTheHumanReview(): void
+    {
+        $db = $this->entityManager->getConnection();
+        foreach (['20261022000000', '20261124000000', '20261124030000', '20261124040000', '20261124060000', '20261124070000'] as $version) {
+            require_once dirname(__DIR__).'/migrations/Version'.$version.'.php';
+            $class = 'DoctrineMigrations\\Version'.$version;
+            $migration = new $class($db, new \Psr\Log\NullLogger());
+            $migration->up(new \Doctrine\DBAL\Schema\Schema());
+            foreach ($migration->getSql() as $sql) $db->executeStatement($sql->getStatement());
+        }
+        $a = $this->finding('default-off');
+        $b = $this->finding('single-opt-in');
+        $c = $this->finding('opt-out');
+        $d = $this->finding('fixed');
+        $e = $this->finding('default-on');
+        $reviewed = \App\Service\AssessmentHistoryProjection::confirmedManuallySql($db);
+        $isConfirmed = static fn(Finding $case): bool => (bool)$db->fetchOne('SELECT 1 FROM finding f WHERE f.id=? AND '.$reviewed, [$case->getId()]);
+
+        $assertContactSwitch = static function (string $html, bool $checked): void {
+            $document = new \DOMDocument();
+            @$document->loadHTML($html);
+            $xpath = new \DOMXPath($document);
+            $switch = $xpath->query('//input[@role="switch" and @type="checkbox" and @form="review-assessment-form" and @name="contact_board" and @value="1"]')->item(0);
+            self::assertInstanceOf(\DOMElement::class, $switch);
+            self::assertSame($checked, $switch->hasAttribute('checked'));
+        };
+        $page = $this->request('/review');
+        $assertContactSwitch($page->getContent(), false);
+        [$path, $first] = $this->fields($page->getContent());
+        $next = $this->request($path, 'POST', $first + ['assessment'=>'confirmed']);
+        self::assertSame(303, $next->getStatusCode());
+        self::assertTrue($isConfirmed($a));
+        self::assertCount(0, $this->rows('contact_work_item'));
+
+        [, $second] = $this->fields($this->request($next->headers->get('Location'))->getContent());
+        $second += ['contact_board'=>'1', 'assessment'=>'confirmed', 'operation_id'=>Uuid::v7()->toRfc4122()];
+        $db->executeStatement("CREATE TRIGGER refuse_board_test_receipt BEFORE INSERT ON review_queued_assessment_receipt BEGIN SELECT RAISE(ABORT,'fixture'); END");
+        self::assertSame(500, $this->queued($b, $second)->getStatusCode());
+        self::assertFalse($isConfirmed($b));
+        self::assertCount(0, $this->rows('contact_work_item'));
+        $db->executeStatement('DROP TRIGGER refuse_board_test_receipt');
+        self::assertSame(200, $this->queued($b, $second)->getStatusCode());
+        self::assertTrue($isConfirmed($b));
+        self::assertSame([$b->getId()], array_column($this->rows('contact_work_item'), 'finding_id'));
+        $db->delete('contact_work_item', ['finding_id'=>$b->getId()]);
+        self::assertSame(200, $this->queued($b, $second)->getStatusCode());
+        self::assertCount(0, $this->rows('contact_work_item'));
+
+        self::getContainer()->get(\App\Service\SettingsService::class)->save(['review.contact_board'=>'1']);
+        foreach ([[$c,'confirmed','0'], [$d,'fixed','1'], [$e,'confirmed','1']] as [$case, $verdict, $stage]) {
+            $html = $this->request('/review')->getContent();
+            $assertContactSwitch($html, true);
+            [$path, $fields] = $this->fields($html);
+            self::assertSame('/review/'.$case->getId().'/assessment', $path);
+            $next = $this->request($path, 'POST', ['assessment'=>$verdict, 'contact_board'=>$stage] + $fields);
+            self::assertSame(303, $next->getStatusCode());
+        }
+        self::assertTrue($isConfirmed($c));
+        self::assertFalse($isConfirmed($d));
+        self::assertTrue($isConfirmed($e));
+        self::assertSame([$e->getId()], array_column($this->rows('contact_work_item'), 'finding_id'));
+        self::assertStringContainsString('/ai/contact-queue?page=1#case-'.$e->getId(), $this->request($next->headers->get('Location'))->getContent());
+        self::assertTrue(self::getContainer()->get(\App\Service\ReportProjectionService::class)->isCurrent($e));
+        $detail = $this->finding('detail-verdict');
+        [$detailPath, $fields] = $this->fields($this->request('/findings/'.$detail->getId())->getContent(), 'assessment-form');
+        $confirmed = $this->request($detailPath, 'POST', ['assessment'=>'confirmed','contact_board'=>'1'] + $fields);
+        self::assertSame(302, $confirmed->getStatusCode());
+        self::assertStringContainsString('message=', $confirmed->headers->get('Location'));
+        self::assertTrue($isConfirmed($detail));
+        self::assertTrue(self::getContainer()->get(\App\Service\ContactWorklist::class)->contains($detail->getId()));
+        self::assertTrue(self::getContainer()->get(\App\Service\ReportProjectionService::class)->isCurrent($detail));
+        $db->update('finding_assessment', ['source'=>'import'], ['finding_id'=>$e->getId()]);
+        self::assertFalse($isConfirmed($e));
+        foreach (['contact_research_job','ai_text_job','gmail_draft_attempt'] as $table) self::assertCount(0, $this->rows($table));
     }
 
     public function testQueuedCardsSaveWithOriginalVersionAndReplayCannotDuplicateOrUndoBack(): void
@@ -110,9 +186,19 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         self::assertSame(409, $this->queued($b, array_replace($second, ['assessment' => 'confirmed']))->getStatusCode());
     }
 
-    public function testExpiredFormsAreRejectedAndIndependentClassificationCanBeReviewed(): void
+    public function testExpiredFormsCannotHandOffAndIndependentClassificationCanBeReviewed(): void
     {
         $db = $this->entityManager->getConnection();
+        foreach (['20261124060000', '20261124070000'] as $version) {
+            require_once dirname(__DIR__).'/migrations/Version'.$version.'.php';
+            $class = 'DoctrineMigrations\\Version'.$version;
+            $migration = new $class($db, new \Psr\Log\NullLogger());
+            $migration->up(new \Doctrine\DBAL\Schema\Schema());
+            foreach ($migration->getSql() as $sql) {
+                $db->executeStatement($sql->getStatement());
+            }
+        }
+        self::assertTrue(self::getContainer()->get(\App\Service\ContactWorklist::class)->available());
         $finding = $this->finding('expiring')->setStatus('verified');
         $this->entityManager->flush();
         $id = $finding->getId();
@@ -121,12 +207,12 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         [$caseAction, $caseFields] = $this->fields($this->request('/findings/'.$id)->getContent(), 'assessment-form');
 
         $db->update('finding', ['fixed_review_due_at' => (new \DateTimeImmutable('-1 second'))->format('Y-m-d H:i:s')], ['id' => $id]);
-        $decision = ['assessment' => 'confirmed'];
+        $decision = ['assessment' => 'confirmed', 'contact_board' => '1'];
         $queued = $this->queued($finding, $decision + ['operation_id' => Uuid::v7()->toRfc4122()] + $queueFields);
         self::assertSame(409, $queued->getStatusCode());
         self::assertStringContainsString('Die Prüffrist ist abgelaufen.', $this->json($queued)['message']);
         self::assertSame(409, $this->request($caseAction, 'POST', $decision + $caseFields)->getStatusCode());
-        foreach (['finding_assessment', 'review_queued_assessment_receipt'] as $table) {
+        foreach (['finding_assessment', 'contact_work_item', 'contact_research_job', 'review_queued_assessment_receipt'] as $table) {
             self::assertSame([], $this->rows($table));
         }
         self::assertSame(0, self::getContainer()->get(ReviewQueueService::class)->get(['images' => 'all'])->total);
@@ -167,6 +253,7 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         self::assertSame('fixed', $db->fetchOne('SELECT status FROM finding WHERE id = ?', [$id]));
         self::assertSame($run->getId(), $db->fetchOne('SELECT fixed_review_observation_id FROM finding WHERE id = ?', [$id]));
         self::assertNull($this->assessment($finding));
+        self::assertSame([], $this->rows('contact_work_item'));
     }
 
     public function testStaleFailureRemainsEligibleAndDoesNotPreventNextQueuedSave(): void
@@ -220,29 +307,6 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         self::assertCount(0, $this->rows('review_queued_assessment_receipt'));
     }
 
-    public function testMissingReceiptMigrationKeepsNativeFormsAvailable(): void
-    {
-        $finding = $this->finding('native fallback');
-        $this->entityManager->getConnection()->executeStatement('DROP TABLE review_queued_assessment_receipt');
-        [, $fields] = $this->fields($this->request('/review')->getContent());
-        self::assertArrayNotHasKey('queued_card', $fields);
-        self::assertSame(503, $this->request('/review/preview?trail='.$fields['trail_id'])->getStatusCode());
-        self::assertSame(303, $this->request('/review/'.$finding->getId().'/assessment', 'POST', $fields + ['assessment' => 'fixed'])->getStatusCode());
-    }
-
-    public function testReloadInvalidatesPrefetchedCardsEvenWhenTrailVersionHasNotAdvanced(): void
-    {
-        $a = $this->finding('same version a'); $b = $this->finding('same version b');
-        [, $initial] = $this->fields($this->request('/review')->getContent());
-        $preview = $this->json($this->request('/review/preview?trail='.$initial['trail_id'].'&after='.$a->getId()));
-        [, $cached] = $this->fields($preview['cards'][0]['html']);
-        [, $reloaded] = $this->fields($this->request('/review?trail='.$initial['trail_id'])->getContent());
-        self::assertSame($initial['trail_version'], $reloaded['trail_version']);
-        self::assertSame(409, $this->queued($b, $cached + ['assessment' => 'fixed', 'operation_id' => Uuid::v7()->toRfc4122()])->getStatusCode());
-        self::assertNull($this->assessment($b));
-        self::assertSame(200, $this->queued($a, $reloaded + ['assessment' => 'fixed', 'operation_id' => Uuid::v7()->toRfc4122()])->getStatusCode());
-    }
-
     public function testDurableDeferralRollsBackWithItsReceiptAndReplaysAfterReload(): void
     {
         $finding = $this->finding('offline deferral');
@@ -285,8 +349,33 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         self::assertSame('Offline fixture', $disposition['note']);
     }
 
+    public function testMissingReceiptMigrationKeepsNativeFormsAvailable(): void
+    {
+        $finding = $this->finding('native fallback');
+        $this->entityManager->getConnection()->executeStatement('DROP TABLE review_queued_assessment_receipt');
+        [, $fields] = $this->fields($this->request('/review')->getContent());
+        self::assertArrayNotHasKey('queued_card', $fields);
+        self::assertSame(503, $this->request('/review/preview?trail='.$fields['trail_id'])->getStatusCode());
+        self::assertSame(303, $this->request('/review/'.$finding->getId().'/assessment', 'POST', $fields + ['assessment' => 'fixed'])->getStatusCode());
+    }
+
+    public function testReloadInvalidatesPrefetchedCardsEvenWhenTrailVersionHasNotAdvanced(): void
+    {
+        $a = $this->finding('same version a'); $b = $this->finding('same version b');
+        [, $initial] = $this->fields($this->request('/review')->getContent());
+        $preview = $this->json($this->request('/review/preview?trail='.$initial['trail_id'].'&after='.$a->getId()));
+        [, $cached] = $this->fields($preview['cards'][0]['html']);
+        [, $reloaded] = $this->fields($this->request('/review?trail='.$initial['trail_id'])->getContent());
+        self::assertSame($initial['trail_version'], $reloaded['trail_version']);
+        self::assertSame(409, $this->queued($b, $cached + ['assessment' => 'fixed', 'outbox' => '1', 'operation_id' => Uuid::v7()->toRfc4122()])->getStatusCode());
+        self::assertNull($this->assessment($b));
+        self::assertSame(200, $this->queued($a, $reloaded + ['assessment' => 'fixed', 'operation_id' => Uuid::v7()->toRfc4122()])->getStatusCode());
+    }
+
+    #[RunInSeparateProcess]
     public function testOnlyMatchingReceiptsReplayAnExpiredOutboxCard(): void
     {
+        ClockMock::register(ReviewController::class);
         ClockMock::withClockMock(time());
         try {
             $saved = $this->finding('receipt before expiry');
@@ -405,7 +494,9 @@ final class ReviewQueuedAssessmentTest extends DatabaseTestCase
         $selected = $claims->apply($finding, 'information_disclosure', 'observed', false, 'manual');
         $unselected = $claims->apply($finding, 'error_disclosure', 'observed', false, 'manual');
         $classifier = $claims->apply($finding, 'sql_injection', 'suspected', false, 'classifier');
-        [, $fields] = $this->fields($this->request('/review')->getContent());
+        $html = $this->request('/review')->getContent();
+        self::assertMatchesRegularExpression('/data-review-claims>.*data-review-poc>/s', $html);
+        [, $fields] = $this->fields($html);
         $beforeRevisions = $this->rows('finding_claim_revision');
         $beforeClaims = array_column($this->rows('finding_claim'), null, 'claim');
         $fields += ['assessment' => 'confirmed', 'operation_id' => Uuid::v7()->toRfc4122(), 'claim_selection' => [

@@ -12,6 +12,7 @@ use App\Service\BrowserInteractiveClientInterface;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
 use App\Service\EvidenceStorageInterface;
+use App\Service\SettingsService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -122,6 +123,20 @@ final class StudioReviewInteractiveControllerTest extends DatabaseTestCase
         self::assertSame(['ready', 'start', 'close'], array_column($this->browser->calls, 0));
         self::assertSame($before, $this->allCaptureState());
         self::assertSame(410, $this->post($finding, 'cancel')->getStatusCode());
+    }
+
+    public function testInteractiveSessionUsesTheSavedStudioTheme(): void
+    {
+        [$finding] = $this->fixture();
+        self::getContainer()->get(SettingsService::class)->save(['ui.theme' => 'light']);
+        $started = $this->post($finding, 'start');
+        self::assertSame(303, $started->getStatusCode());
+
+        $page = $this->request($started->headers->get('Location'));
+        self::assertSame(200, $page->getStatusCode());
+        $xpath = $this->xpath($page->getContent());
+        self::assertSame('light', $xpath->evaluate('string(/html/@data-theme)'));
+        self::assertSame('light', $xpath->evaluate('string(//meta[@name="color-scheme"]/@content)'));
     }
 
     public function testCrossFindingStartPreservesTheFirstPage(): void

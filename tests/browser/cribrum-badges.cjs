@@ -31,6 +31,7 @@ async function main(){
   const mixed=before.fixtures.mixed.id, dense=before.fixtures.dense.id;
   const ids=()=>p.locator('[data-finding-id]').evaluateAll(ns=>ns.map(n=>n.dataset.findingId));
   const badge=()=>p.locator(`[data-finding-id="${mixed}"] [data-cribrum-code="sql_injection"] .cribrum-badge`);
+  const inventoryFindings=p.locator(`[data-finding-id="${mixed}"] .inventory-cribrum-findings`);
   await go('/findings?pageSize=25'); assert.ok(!(await ids()).includes(mixed),'Oldest mixed begins beyond page one');
   const firstPage=await ids();
   await go('/findings?pageSize=25&page=2');const secondPage=await ids();assert.ok(secondPage.includes(mixed));assert.equal(new Set([...firstPage,...secondPage]).size,35,'Pagination has no missing or duplicate cases');
@@ -39,7 +40,9 @@ async function main(){
   await Promise.all([p.waitForNavigation(),p.locator('#finding-filters button[type=submit]').first().click()]);
   assert.equal(new URL(p.url()).searchParams.get('page'),null,'New selection resets page');
   assert.ok((await ids()).includes(mixed),'Global sort promotes page-two mixed case: '+p.url()+' ids='+JSON.stringify(await ids()));
-  assert.ok(await badge().isVisible()); assert.match(await badge().innerText(),locale==='de'?/SQL-Injection · Verdacht/:/SQL injection · suspected/);
+  await inventoryFindings.locator('summary').click();
+  assert.ok(await badge().isVisible()); assert.match(await badge().innerText(),locale==='de'?/SQL-Injection/:/SQL injection/);
+  assert.equal(await badge().locator('..').locator('.inventory-cribrum-state').innerText(),locale==='de'?'Verdacht':'suspected');
   await badge().scrollIntoViewIfNeeded();await overflow();await shot('inventory');
   await badge().focus();await p.keyboard.press('Tab');
   assert.ok(await p.evaluate(()=>document.activeElement.classList.contains('cribrum-proof-link')),'Separate keyboard evidence action');
@@ -47,6 +50,7 @@ async function main(){
   await Promise.all([p.waitForNavigation(),badge().click()]);
   assert.equal(new URL(p.url()).searchParams.get('cribrum[0]'),'sql_injection');
   assert.deepEqual(new Set(await ids()),new Set([mixed,dense]),'Badge filters exactly both current SQLi cases; SQL-error-only and stale excluded');
+  await inventoryFindings.locator('summary').click();
   const proof=p.locator(`[data-finding-id="${mixed}"] .cribrum-proof-link`).filter({hasText:locale==='de'?'SQL-Injection':'SQL injection'});
   await Promise.all([p.waitForNavigation(),proof.click()]);
   assert.match(new URL(p.url()).hash,/^#cribrum-/);

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Usage: bin/lbb-mcp [--mcp-profile=read|worker] [--client=default]
+set -eu
+
+cd -- "$(dirname -- "$0")/.."
+case "${LBB_MCP_RUNTIME:-local}" in
+    local) exec env APP_DEBUG=0 php bin/console app:mcp:serve --no-interaction "$@" ;;
+    ddev)
+        project=$(docker ps --filter "label=com.ddev.approot=$(pwd -P)" \
+            --filter 'label=com.docker.compose.service=web' \
+            --format '{{.Label "com.ddev.site-name"}}' 2>/dev/null) || project=''
+        if [ -z "$project" ]; then
+            printf '%s\n' 'LBB MCP: no running DDEV web container for this directory.' >&2
+            exit 2
+        fi
+        exec ddev exec --project "$project" --skip-hooks --raw --quiet -s web -- \
+            env APP_DEBUG=0 php bin/console app:mcp:serve --no-interaction "$@"
+        ;;
+    *) printf '%s\n' 'LBB MCP: invalid runtime.' >&2; exit 2 ;;
+esac

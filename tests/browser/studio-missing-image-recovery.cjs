@@ -24,25 +24,28 @@ async function main() {
     const before = await state();
     const query = '/errors?kind=missing&q=Recovered&pageSize=10';
     const filtered = page.locator('[data-recovery-filtered]');
-    const group = page.locator('details[data-error-cause]').filter({ has: filtered });
-    const openGroup = async () => {
-      if (!await group.evaluate(details => details.open)) await group.locator(':scope > summary').click();
+    const cause = page.locator('details[data-error-cause]').filter({ has: filtered });
+    const openCause = async () => {
+      if (!await cause.evaluate(details => details.open)) {
+        await cause.locator(':scope > summary').click();
+      }
     };
     const recoverFiltered = async () => {
-      await openGroup();
+      await openCause();
       await Promise.all([page.waitForNavigation(), filtered.locator('button').click()]);
     };
     assert.equal((await page.goto(base + query)).status(), 200);
-    assert.equal(await page.locator('[data-error-case]').count(), 1);
-    assert.equal(await page.locator('[data-error-case]').getAttribute('data-error-case'), fixture.recovered);
+    const errorCase = cause.locator('[data-error-case]');
+    assert.equal(await errorCase.count(), 1);
+    assert.equal(await errorCase.getAttribute('data-error-case'), fixture.recovered);
     assert.equal(await page.locator('[data-recovery-one]').count(), 1);
     assert.deepEqual(await state(), before, 'GET does not enqueue or mutate retained data');
     const csrf = await context.request.post(base + '/errors/missing-images/recover', { form: { kind: 'missing' } });
     assert.equal(csrf.status(), 403);
     assert.deepEqual(await state(), before);
-    await openGroup();
-    await page.locator('[data-error-case] > summary').click();
-    await Promise.all([page.waitForNavigation(), page.locator('[data-recovery-one] button').click()]);
+    await openCause();
+    await errorCase.locator(':scope > summary').click();
+    await Promise.all([page.waitForNavigation(), errorCase.locator('[data-recovery-one] button').click()]);
     assert.equal(new URL(page.url()).searchParams.get('q'), 'Recovered');
     assert.match(await page.locator('[data-recovery-result]').textContent(), /Neu eingereiht: 1/);
     assert.equal(await page.locator('[data-error-case]').count(), 1, 'Enqueue is not recovery');

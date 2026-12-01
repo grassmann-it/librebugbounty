@@ -1,6 +1,8 @@
 <?php
 namespace App\Tests;
 use App\Cribrum\ReportPolicy;
+use App\Cribrum\CribrumClassifier;
+use App\Service\{CribrumClaimService,CribrumObservationStore,CribrumProcessingService};
 use App\Service\{FindingService,ReportProjectionService,IntakeProfileResolver,LegacyCohortService,WorkerProofResolver};
 use Doctrine\DBAL\Schema\Schema;
 use DoctrineMigrations\Version20261022000000;
@@ -44,5 +46,47 @@ final class ReportProjectionServiceTest extends DatabaseTestCase
         $projection=$this->projection(); $finding=self::getContainer()->get(FindingService::class)->createFinding('https://projection.test/immutable'); $projection->refresh($finding);
         $this->expectException(\Doctrine\DBAL\Exception::class);
         $this->entityManager->getConnection()->executeStatement("UPDATE finding_report_revision SET gate='eligible'");
+    }
+
+    public function testCoreDisclosureHasAVerifiableExcerptForMailPreparation(): void
+    {
+        $container = self::getContainer();
+        $store = $container->get(CribrumObservationStore::class);
+        $claims = $container->get(CribrumClaimService::class);
+        $processor = new CribrumProcessingService(
+            $this->entityManager, new CribrumClassifier('/nonexistent'), $store, $claims,
+        );
+        $projection = $container->get(ReportProjectionService::class);
+        $phrase = 'Whoops! There was an error';
+        $text = 'Préface 😀 '.$phrase;
+        foreach (['dom' => $text, 'raw' => null, 'legacy' => $text] as $case => $dom) {
+            $finding = $container->get(FindingService::class)->createFinding('https://projection.test/?fixture='.$case);
+            $raw = '<p>Pr&eacute;face 😀</p> <p>Whoops!   There was an error</p>';
+            $capture = [
+                'schema' => 1, 'contentType' => 'text/html', 'httpStatus' => 500,
+                'finalUrl' => $finding->getPocUrl(), 'redirectChain' => [], 'headers' => [],
+                'rawHtml' => $raw, 'rawHtmlBytes' => strlen($raw), 'rawHtmlTruncated' => false,
+                'domText' => $dom, 'domTextBytes' => $dom === null ? null : strlen($dom), 'domTextTruncated' => false,
+            ];
+            $pin = WorkerProofResolver::requestContextSha256($finding);
+            if ($case === 'legacy') {
+                $observation = $store->store($finding, $capture, requestContextSha256: $pin);
+                $claims->attachClassification($observation, [
+                    'classifierVersion' => 'cribrum-1.3.10',
+                    'suggestions' => [['claim' => 'error_disclosure', 'spans' => [[
+                        'representation' => 'text', 'start' => mb_strpos($text, $phrase, 0, 'UTF-8'),
+                        'length' => mb_strlen($phrase, 'UTF-8'), 'excerpt' => $text,
+                    ]]]],
+                ]);
+            } else {
+                $observation = $processor->process($finding, $capture, requestContextSha256: $pin);
+            }
+            self::assertNotNull($observation);
+            $component = ['code' => 'error_disclosure', 'evidenceRefs' => [[
+                'kind' => 'http_observation', 'claim' => 'error_disclosure',
+                'id' => $observation->getId(), 'contentSha256' => $observation->getArtifactSha256(),
+            ]]];
+            self::assertSame(['error_disclosure' => $case === 'legacy' ? $text : $phrase], $projection->observationExcerpts($finding, [$component], []));
+        }
     }
 }

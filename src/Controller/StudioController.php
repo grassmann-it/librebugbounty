@@ -19,6 +19,7 @@ use App\Repository\FindingReadRepository;
 use App\Repository\RetestRunRepository;
 use App\Repository\ScreenshotJobRepository;
 use App\Entity\Finding;
+use App\Entity\FindingClaim;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -49,6 +50,8 @@ final class StudioController
         private readonly \App\Service\ContactDiscoveryService $contacts,
         private readonly \App\Service\ContactRouteService $contactRoutes,
         private readonly \App\Service\DisclosureRecordService $disclosureRecords,
+        private readonly \App\Service\GmailFollowUpService $gmailFollowUps,
+        private readonly \App\Service\DisclosureStageQueue $disclosureStages,
         private readonly \App\Service\FollowUpStatisticsService $followUpStatistics,
         private readonly \App\Service\ReviewQueueService $reviewQueue,
         private readonly \App\Service\FindingStatusProjection $findingStatus,
@@ -57,6 +60,14 @@ final class StudioController
         private readonly RetestRunRepository $retestRuns,
         private readonly ?\App\Service\ReportProjectionService $reportProjections = null,
         private readonly ?\App\Service\CribrumClaimService $cribrumClaims = null,
+        private readonly ?\App\Service\CribrumReviewSelectionService $cribrumSelection = null,
+        private readonly ?\App\Service\ContactResearchQueue $contactResearch = null,
+        private readonly ?\App\Service\ContactWorklist $contactWorklist = null,
+        private readonly ?\App\Service\FindingAnalysisStore $findingAnalyses = null,
+        private readonly ?\App\Service\FindingAnalysisSuggestion $findingAnalysisSuggestions = null,
+        private readonly ?\App\Service\DisclosureStageQueue $stages = null,
+        private readonly ?\App\Service\ReviewContactHandoff $contactHandoff = null,
+        private readonly ?\App\Service\ErrorLeadReview $errorLeads = null,
     ) {
     }
 
@@ -152,8 +163,13 @@ final class StudioController
             && $viewQuery !== ['scope' => 'active'];
         $csrfToken = fn (string $tokenId): string => $this->csrf->getToken($tokenId)->getValue();
         $csrfField = fn (string $tokenId): string => '<input type="hidden" name="_token" value="'.$escape($csrfToken($tokenId)).'">';
+        $inventoryBoardAvailable = $this->contactWorklist?->available() ?? false;
+        $inventoryContactToken = $inventoryBoardAvailable ? $csrfToken('contact_worklist') : '';
+        $inventoryResearchAvailable = $this->contactResearch?->available() ?? false;
         $inventoryExportToken = $csrfToken('inventory_export');
         $batchToken = $csrfToken(FindingBatchController::CSRF_TOKEN_ID);
+        $inventoryStages = $this->stages?->available() ?? false;
+        $inventoryCribrum = $this->findingAnalysisSuggestions?->configured() ?? false;
         $batchLimit = $this->settings->getInventoryBatchLimit();
         return StudioView::response('inventory', get_defined_vars());
     }
@@ -167,6 +183,7 @@ final class StudioController
             return $this->errorPage->render($request, Response::HTTP_BAD_REQUEST, $exception->getMessage(), '/statistics', 'Statistikfilter zurücksetzen');
         }
         $followUpStats = $this->followUpStatistics->get($view['filters']['tld'] ?? '');
+        $gmailFeedbackStats = $this->gmailFollowUps->stats();
         $isFirstStart = $this->findings->count([]) === 0;
         $languageReturnPath = $request->getRequestUri();
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -229,7 +246,7 @@ final class StudioController
         $input = $request->request->all();
         $tab = match ($form) {
             'contact-manual', 'contact-suggestion' => 'contacts',
-            'activity', 'reminder', 'reminder-complete', 'disclosure' => 'disclosure',
+            'activity', 'reminder', 'reminder-complete', 'disclosure', 'gmail-follow-up' => 'disclosure',
             default => null,
         };
         if (!$exception instanceof FindingFormException) {
@@ -259,6 +276,9 @@ final class StudioController
             $this->screenshotJobs,
             $this->retestRuns,
         )[$id];
+        $errorLeadProposals = $this->errorLeads?->open($view->finding) ?? [];
+        $findingAnalysis = $this->findingAnalyses?->view($view->finding);
+        $findingAnalysisAiReady = !empty($findingAnalysis['aiAvailable']) && $this->findingAnalysisSuggestions?->configured();
         $reportProjection = $this->reportProjections?->current($view->finding);
         $reportProjectionCurrent = $this->reportProjections?->isCurrent($view->finding);
         $cribrumClaims = $this->cribrumClaims?->readClaims($view->finding) ?? [];
@@ -269,7 +289,15 @@ final class StudioController
         $workState = $this->followUp->state($view->finding);
         $workHistory = $this->followUp->history($view->finding);
         $contactProviders = $this->contacts->providers();
+        $contactProviderOptions = $this->contacts->providerOptions($view->finding);
         $contactHistory = $this->contacts->history($view->finding);
+        $contactResearchAvailable = $this->contactResearch?->available() ?? false;
+        $worklistAvailable = $this->contactWorklist?->available() ?? false;
+        $reviewContactBoard = $worklistAvailable && $this->settings->getBool('review.contact_board');
+        $reviewStageTarget = $this->contactHandoff?->stageDefault($view->finding);
+        $onContactList = $worklistAvailable && $this->contactWorklist->contains($id);
+        $contactListPage = $onContactList ? $this->contactWorklist->pageOf($id) : 1;
+        $contactResearchJobs = $this->contactResearch?->history($view->finding) ?? [];
         $contactRoute = $this->contactRoutes->state($view->finding);
         $disclosureRecord = $this->disclosureRecords->state($view->finding);
         try {
@@ -290,6 +318,13 @@ final class StudioController
         $activeTab = is_string($requestedTab) && isset($caseTabs[$requestedTab])
             ? $requestedTab
             : (isset($query['compare_before']) || isset($query['compare_after']) ? 'evidence' : 'overview');
+        $manualSql = $this->cribrumSelection?->manualOptions($view->finding, FindingClaim::SQL_SUSPICION);
+        // Legacy fragments select panels in the browser. Render their data even without a tab query.
+        $gmailTracking = $this->gmailFollowUps->forFinding($id);
+        $contactRun = $this->disclosureStages->current($id);
+        $contactOverrideRevision = ($contactRun['reason'] ?? null) === 'operator_contacted'
+            ? $this->disclosureStages->contactOverrideRevision($id) : null;
+        $contactChoice = ($contactRun['finding_id'] ?? null) === $id ? ($contactRun['details']['contactChoice'] ?? null) : null;
         $findingPath = '/findings/'.$id;
         $tabParameters = array_filter(['return_to' => $returnPath]);
         $comparisonParameters = array_intersect_key($query, array_flip(['compare_before', 'compare_after']));
@@ -299,14 +334,13 @@ final class StudioController
             '&',
             PHP_QUERY_RFC3986,
         );
+        $contactResearchRefresh = $this->navigation->findingReturnPath($id, $query).'#kontakte';
         $diagnosticsUrl = $findingPath.'/diagnostics'
             .($returnPath === null ? '' : '?'.http_build_query(['return_to' => $returnPath], '', '&', PHP_QUERY_RFC3986));
         $languageReturnPath = $formError === null ? $request->getRequestUri() : $tabUrl($activeTab);
         $poc = $view->finding->getPocUrl();
-        $pocParts = parse_url($poc);
         $canInteractiveReview = !$workState['checksBlocked'] && !$view->finding->isDiscarded()
-            && in_array(strtolower($pocParts['scheme'] ?? ''), ['http', 'https'], true)
-            && ($pocParts['host'] ?? '') !== '' && !preg_match('/[\x00-\x1f\x7f]/', $poc);
+            && \App\Service\ValidationService::findingBrowserUrlMatches($poc, $view->finding->getDomain()->getHostname());
 
         return StudioView::response('finding', get_defined_vars(), $status);
     }

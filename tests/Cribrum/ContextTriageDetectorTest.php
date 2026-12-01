@@ -44,6 +44,12 @@ final class ContextTriageDetectorTest extends TestCase
         yield 'French .NET' => ['à Example.Controller.Run() dans C:\\inetpub\\app\\Controller.cs:ligne 42', 'stack_trace'];
         yield 'query' => ['Database error Query: SELECT secret_column FROM private_accounts', 'query'];
         yield 'HTML comment stack' => ['<!-- at app.service.Reader.read(Reader.java:22) -->', 'stack_trace'];
+        yield 'PHP deprecation under unlisted root' => ['<br /><b>Deprecated</b>:  strtolower(): Passing null to parameter #1 ($string) of type string is deprecated in <b>/kunden/site/shop/prodotti.php</b> on line <b>12</b><br />', 'internal_path'];
+        yield 'PHP plain warning under unlisted root' => ['Warning: Division by zero in /DISK2/WWW/site/nahradni.php on line 125', 'internal_path'];
+        yield 'PHP strict standards' => ['<b>Strict Standards</b>: Non-static method Cache::get() should not be called statically in <b>C:\inetpub\shop\lib\cache.inc</b> on line <b>9</b>', 'internal_path'];
+        yield 'PHP headers already sent' => ['Cannot modify header information - headers already sent by (output started at /usr/www/users/demo/includes/src/Limit.php:55)', 'internal_path'];
+        yield 'ColdFusion template frame' => ['at cfindex2ecfm1885855565.runPage(D:\home\demo\wwwroot\index.cfm:103)', 'stack_trace'];
+        yield 'ASP.NET compiled view frame' => ['at ASP.skin_aspx.__Render__control1(HtmlTextWriter __w, Control parameterContainer) in c:\inetpub\vhosts\demo\skin.aspx:line 78', 'stack_trace'];
     }
 
     #[DataProvider('shells')]
@@ -93,6 +99,12 @@ final class ContextTriageDetectorTest extends TestCase
         yield ['NinjaFirewall documentation: requests may be blocked and logged.'];
         yield ['Your request cannot be processed.<br />For security reasons, it was blocked and logged.'];
         yield ['SafeLine, Wordfence, ModSecurity and NinjaFirewall can block malicious traffic.'];
+        yield ['Warning: this offer ends soon in /sale/today on line 3'];
+        yield ['Notice: see the guide in /docs/guide.html on line 4'];
+        yield ['Example: <b>Warning</b>: Undefined variable $x in <b>/var/www/demo/index.php</b> on line <b>2</b>'];
+        yield ['Headers were sent (output started at line 3)'];
+        yield ['at app.modules.Reader.run(https://example.org/reader.cfc:12)'];
+        yield ['<script>console.log("Deprecated: foo() in /var/www/demo/a.php on line 3")</script>'];
     }
 
     #[DataProvider('blocks')]

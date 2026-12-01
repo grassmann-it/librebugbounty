@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "id": "behavior-triage",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "rules": [
     {
       "id": "sql-triage-v1",

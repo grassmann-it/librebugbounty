@@ -101,13 +101,18 @@ final class FindingService
         );
     }
 
-    public function storeIntakeBatch(callable $store): array
+    /**
+     * @template T
+     * @param callable(): T $store
+     * @return T
+     */
+    public function storeFindingsAtomically(callable $store): mixed
     {
-        $atomicStore = function () use ($store): array {
+        $atomicStore = function () use ($store): mixed {
             try {
                 return $this->intakeTransaction($store);
             } catch (\Throwable $error) {
-                // Earlier ORM flushes may have succeeded before the batch rolled back.
+                // Earlier ORM flushes may have succeeded before the transaction rolled back.
                 $this->entityManager->clear();
                 throw $error;
             }
@@ -166,9 +171,35 @@ final class FindingService
                 $finding->changeExpectedEvidence($marker !== '' ? $marker : null);
             }
             $this->entityManager->flush();
+            if ($this->reportProjection?->available()) {
+                $profileChanges = [];
+                if (isset($changes['declaredType']) && $changes['declaredType'] !== $current['declaredType']) {
+                    $profileChanges = self::declaredIntakeProfile($changes['declaredType']);
+                }
+                if (isset($changes['payload']) && ($finding->getExpectedEvidence() ?? '') !== $current['payload']) {
+                    $profileChanges['markerSource'] = $finding->getExpectedEvidence() === null ? null : 'finding.expected_evidence:legacy_adapter';
+                }
+                if ($profileChanges !== []) {
+                    $this->reportProjection->setIntakeProfile($finding, $profileChanges, merge: true);
+                }
+            }
 
             return true;
         });
+    }
+
+    private static function declaredIntakeProfile(string $type): array
+    {
+        $declared = $type === 'xss' ? 'reflected_xss' : $type;
+
+        return [
+            'declaredClaims' => in_array($declared, ['unclassified', 'other'], true) ? [] : [$declared],
+            'payloadKind' => match ($declared) {
+                'reflected_xss' => 'xss',
+                'sql_injection' => 'sql',
+                default => 'unknown',
+            },
+        ];
     }
 
     private function intakeTransaction(callable $store): mixed
@@ -290,12 +321,10 @@ final class FindingService
             $this->entityManager->persist($initialScreenshotJob);
             $this->entityManager->flush();
             if ($this->reportProjection?->available()) {
-                $declared = $type === 'xss' ? 'reflected_xss' : $type;
                 $this->reportProjection->setIntakeProfile($finding, [
                     'schemaVersion' => 1,
                     'sourceKind' => 'manual',
-                    'declaredClaims' => in_array($declared, ['unclassified', 'other'], true) ? [] : [$declared],
-                    'payloadKind' => in_array($type, ['xss', 'reflected_xss'], true) ? 'xss' : ($type === 'sql_injection' ? 'sql' : 'unknown'),
+                    ...self::declaredIntakeProfile($type),
                 ]);
             }
 
@@ -355,37 +384,62 @@ final class FindingService
     public function deleteFinding(Finding $finding): void
     {
         $delete = function () use ($finding): void {
-            // SQLite foreign-key enforcement is not guaranteed for every
-            // existing Doctrine connection. Remove every dependent record
-            // explicitly so deleting a finding cannot create new orphans.
-            $relatedClasses = [FindingClaimRevision::class, FindingClaim::class, HttpObservation::class, FindingAssessment::class, ScreenshotJob::class, Evidence::class, RetestRun::class];
-            if ($this->entityManager->getConnection()->fetchOne("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'finding_poc_revision'")) {
-                array_unshift($relatedClasses, \App\Entity\FindingPocRevision::class);
-            }
-            if (ReviewDispositionService::available($this->entityManager->getConnection())) {
-                array_unshift($relatedClasses, \App\Entity\ReviewDisposition::class, \App\Entity\ReviewSkip::class);
-            }
-            if (FindingWorkPolicy::available($this->entityManager->getConnection())) {
-                array_unshift($relatedClasses, \App\Entity\FindingFollowUp::class, \App\Entity\ContactDiscovery::class);
-            }
-            if (\App\Service\ContactRouteService::available($this->entityManager->getConnection())) { array_unshift($relatedClasses, \App\Entity\FindingContactRoute::class); }
-            if (\App\Service\DisclosureRecordService::available($this->entityManager->getConnection())) { array_unshift($relatedClasses, \App\Entity\DisclosureActivity::class, \App\Entity\DisclosureReminder::class); }
-            if ($this->reviewNotices?->available()) { array_unshift($relatedClasses, FindingReviewAcknowledgement::class); }
-            if (AssessmentHistoryProjection::available($this->entityManager->getConnection())) {
-                foreach ($this->entityManager->getRepository(FindingAssessmentReset::class)->findBy(['finding' => $finding]) as $reset) {
-                    foreach ($this->entityManager->getRepository(FindingAssessmentCancellation::class)->findBy(['reset' => $reset]) as $cancellation) {
-                        $this->entityManager->remove($cancellation);
+            $this->entityManager->getConnection()->transactional(function (Connection $connection) use ($finding): void {
+                // SQLite foreign-key enforcement is not guaranteed for every
+                // existing Doctrine connection. Remove every dependent record
+                // explicitly so deleting a finding cannot create new orphans.
+                $relatedClasses = [FindingClaimRevision::class, FindingClaim::class, HttpObservation::class, FindingAssessment::class, ScreenshotJob::class, Evidence::class, RetestRun::class];
+                if ($connection->fetchOne("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'finding_poc_revision'")) {
+                    array_unshift($relatedClasses, \App\Entity\FindingPocRevision::class);
+                }
+                if (ReviewDispositionService::available($connection)) {
+                    array_unshift($relatedClasses, \App\Entity\ReviewDisposition::class, \App\Entity\ReviewSkip::class);
+                }
+                if (FindingWorkPolicy::available($connection)) {
+                    array_unshift($relatedClasses, \App\Entity\FindingFollowUp::class, \App\Entity\ContactDiscovery::class);
+                }
+                if ($connection->fetchOne("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'contact_research_job'")) {
+                    array_unshift($relatedClasses, \App\Entity\ContactResearchJob::class);
+                }
+                if (\App\Service\ContactRouteService::available($connection)) { array_unshift($relatedClasses, \App\Entity\FindingContactRoute::class); }
+                if (\App\Service\DisclosureRecordService::available($connection)) { array_unshift($relatedClasses, \App\Entity\DisclosureActivity::class, \App\Entity\DisclosureReminder::class); }
+                if ($this->reviewNotices?->available()) { array_unshift($relatedClasses, FindingReviewAcknowledgement::class); }
+                if (AssessmentHistoryProjection::available($connection)) {
+                    foreach ($this->entityManager->getRepository(FindingAssessmentReset::class)->findBy(['finding' => $finding]) as $reset) {
+                        foreach ($this->entityManager->getRepository(FindingAssessmentCancellation::class)->findBy(['reset' => $reset]) as $cancellation) {
+                            $this->entityManager->remove($cancellation);
+                        }
+                        $this->entityManager->remove($reset);
                     }
-                    $this->entityManager->remove($reset);
                 }
-            }
-            foreach ($relatedClasses as $entityClass) {
-                foreach ($this->entityManager->getRepository($entityClass)->findBy(['finding' => $finding]) as $related) {
-                    $this->entityManager->remove($related);
+                $tables = array_fill_keys($connection->fetchFirstColumn("SELECT name FROM sqlite_master WHERE type = 'table'"), true);
+                $id = $finding->getId();
+                foreach ([
+                    ['cribrum_rule_review_event', 'hint_id', 'cribrum_rule_review_hint'],
+                    ['cribrum_review_selection_event', 'selection_id', 'cribrum_review_selection'],
+                ] as [$child, $foreignKey, $parent]) {
+                    if (isset($tables[$child], $tables[$parent])) {
+                        $connection->executeStatement("DELETE FROM $child WHERE $foreignKey IN (SELECT id FROM $parent WHERE finding_id = ?)", [$id]);
+                    }
                 }
-            }
-            $this->entityManager->remove($finding);
-            $this->entityManager->flush();
+                foreach ([
+                    'cribrum_rule_review_hint', 'cribrum_review_selection', 'finding_report_revision',
+                    'finding_behavior_fact', 'finding_report_context', 'source_review_lease', 'source_review',
+                    'finding_review_batch_deferral',
+                    'contact_workflow_receipt', 'disclosure_stage_run', 'gmail_draft_follow_up',
+                ] as $table) {
+                    if (isset($tables[$table])) {
+                        $connection->delete($table, ['finding_id' => $id]);
+                    }
+                }
+                foreach ($relatedClasses as $entityClass) {
+                    foreach ($this->entityManager->getRepository($entityClass)->findBy(['finding' => $finding]) as $related) {
+                        $this->entityManager->remove($related);
+                    }
+                }
+                $this->entityManager->remove($finding);
+                $this->entityManager->flush();
+            });
             try {
                 $this->storage->deleteForFinding($finding);
             } catch (\Throwable $exception) {

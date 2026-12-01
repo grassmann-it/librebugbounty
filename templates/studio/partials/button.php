@@ -19,4 +19,4 @@ foreach ($buttonAttributes + ($button['attributes'] ?? []) as $buttonAttribute =
         echo ' '.$escape($buttonAttribute).($buttonValue === true ? '' : '="'.$escape($buttonValue).'"');
     }
 }
-?>><?= $escape($button['label']) ?><?php if (isset($button['shortcut'])): ?> <kbd><?= $escape($button['shortcut']) ?></kbd><?php endif; ?></<?= $buttonTag ?>>
+?>><?= $escape($button['label']) ?><?php if (isset($button['shortcut'])): ?> <kbd<?= isset($button['attributes']['aria-keyshortcuts']) ? ' aria-hidden="true"' : '' ?>><?= $escape($button['shortcut']) ?></kbd><?php endif; ?></<?= $buttonTag ?>>

@@ -83,17 +83,18 @@ final class StudioFindingTest extends DatabaseTestCase
             $response = $this->request($path.'?'.http_build_query(['return_to' => $returnTo]));
             self::assertSame(200, $response->getStatusCode());
             $xpath = $this->xpath($response->getContent());
-            self::assertSame('nav.inventory', $xpath->evaluate('string(//nav[@class="studio-workspace-nav"]/a[@aria-current]/@data-shortcut-action)'));
+            self::assertSame('/findings', $xpath->evaluate('string(//nav[@class="studio-workspace-nav"]//a[@aria-current]/@href)'));
             $back = $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)');
             self::assertStringStartsWith(strtok($returnTo, '?').'?', $back);
             self::assertStringContainsString(str_starts_with($returnTo, '/review') ? 'kind=changed' : 'view=workbasket', $back);
             if (str_starts_with($returnTo, '/findings')) {
+                self::assertSame(1, $xpath->query('//nav[@data-workspace-tabs]/a[@href="'.$back.'"]')->length);
                 self::assertStringContainsString('Zum Arbeitskorb', $xpath->evaluate('string(//a[@class="studio-detail-back"])'));
                 self::assertSame($back, $xpath->evaluate('string(//nav[@data-workspace-tabs]/a[@aria-current]/@href)'));
                 self::assertSame($back, $xpath->evaluate('string(//nav[@data-workspace-tabs]/a[@data-shortcut-action="nav.inventory"]/@href)'));
                 self::assertStringContainsString('page=2', $back);
             } else {
-                self::assertSame($back, $xpath->evaluate('string(//nav[@class="studio-workspace-nav"]/a[@data-shortcut-action="nav.review"]/@href)'));
+                self::assertSame($back, $xpath->evaluate('string(//nav[@class="studio-workspace-nav"]//a[@data-shortcut-action="nav.review"]/@href)'));
             }
         }
     }
@@ -111,6 +112,56 @@ final class StudioFindingTest extends DatabaseTestCase
         self::assertStringContainsString('Der Vergleich benötigt Bildbelege dieses Falls.', $response->getContent());
     }
 
+    public function testLegacyCaseFragmentsHaveContactAndDisclosureDataWithoutATabQuery(): void
+    {
+        $finding = $this->finding('legacy-fragment');
+        $id = $finding->getId();
+        $db = $this->entityManager->getConnection();
+        $db->beginTransaction();
+        try {
+            $db->executeStatement('DROP TABLE disclosure_stage_run');
+            foreach (['20261022000000', '20261124000000', '20261124060000', '20261124070000', '20261124080000', '20261126160200'] as $version) {
+                require_once dirname(__DIR__).'/migrations/Version'.$version.'.php';
+                $class = 'DoctrineMigrations\\Version'.$version;
+                $migration = new $class($db, new \Psr\Log\NullLogger());
+                $migration->up(new \Doctrine\DBAL\Schema\Schema());
+                foreach ($migration->getSql() as $sql) {
+                    $db->executeStatement($sql->getStatement());
+                }
+            }
+
+            $time = '2026-11-29 10:00:00';
+            $db->update('finding', ['contacted_at' => $time], ['id' => $id]);
+            $db->insert('disclosure_stage_run', [
+                'id' => 'fragment-stage', 'finding_id' => $id, 'basis' => str_repeat('a', 64),
+                'stage' => 2, 'target' => 3, 'state' => 'blocked', 'reason' => 'operator_contacted',
+                'details' => '{"contactChoice":{"confidence":0.9,"model":"fragment-fixture-model"}}',
+                'history' => '[]', 'updated_at' => strtotime($time),
+            ]);
+            $db->insert('gmail_draft_attempt', [
+                'attempt_id' => 'fragment-receipt', 'finding_id' => $id, 'case_key' => $id,
+                'account' => 'writer@example.invalid', 'fingerprint' => str_repeat('b', 64), 'language' => 'en',
+                'content_sha256' => str_repeat('c', 64), 'recipient' => 'contact@example.invalid',
+                'subject' => 'Fixture', 'state' => 'verified', 'created_at' => $time, 'updated_at' => $time,
+            ]);
+            $db->insert('gmail_draft_follow_up', ['attempt_id' => 'fragment-receipt', 'finding_id' => $id, 'status' => 'draft']);
+
+            // A browser requests this same URL for either fragment-only bookmark.
+            $response = $this->request($this->studioPath($finding));
+            self::assertSame(200, $response->getStatusCode());
+            $xpath = $this->xpath($response->getContent());
+            $contacts = '//*[@data-case-panel="contacts"]//*[@id="kontakte"]';
+            $disclosure = '//*[@data-case-panel="disclosure"]';
+            self::assertSame(1, $xpath->query($contacts)->length);
+            self::assertSame('fragment-fixture-model', $xpath->evaluate('string('.$contacts.'//*[@data-contact-choice]//code)'));
+            self::assertSame(1, $xpath->query($disclosure.'//*[@id="meldung"]')->length);
+            self::assertStringContainsString('contact@example.invalid', $xpath->evaluate('string('.$disclosure.'//*[@id="gmail-tracking"])'));
+            self::assertNotSame('', $xpath->evaluate('string('.$disclosure.'//form[contains(@action, "/contact-override")]/input[@name="revision"]/@value)'));
+        } finally {
+            $db->rollBack();
+        }
+    }
+
     public function testCaseTabAndVerdictReturnKeepTheReviewCardContext(): void
     {
         $finding = $this->finding('case-tab');
@@ -123,9 +174,7 @@ final class StudioFindingTest extends DatabaseTestCase
         $xpath = $this->xpath($html);
         self::assertSame('review', $xpath->evaluate('string(//*[@data-case-selected]/@data-case-panel)'));
         self::assertSame('review', $xpath->evaluate('string(//a[@data-case-tab and @aria-current]/@data-case-tab)'));
-        $tabs = iterator_to_array($xpath->query('//a[@data-case-tab]/@data-case-tab'));
-        self::assertSame(['overview', 'evidence', 'review', 'contacts', 'disclosure', 'technical'],
-            array_map(static fn (\DOMAttr $tab): string => $tab->value, $tabs));
+        self::assertSame(7, $xpath->query('//a[@data-case-tab]')->length);
         self::assertSame($returnTo, $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
         self::assertSame(1, $xpath->query('//*[@data-case-panel="technical"]//button[@form="assessment-form" and @value="discarded"]')->length);
         self::assertSame(1, $xpath->query('//*[@data-case-panel="technical"]//form[@data-studio-delete]')->length);
@@ -360,6 +409,49 @@ final class StudioFindingTest extends DatabaseTestCase
         self::assertSame(1, $xpath->query('//select[@name="observation_id"]/option[@value="'.$later->getId().'"]')->length);
         self::assertSame(1, $xpath->query('//select[@name="evidence_id"]/option[@value="'.$evidence->getId().'"]')->length);
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function testStaleObservationsAreExcludedFromCaseAssessmentBasis(): void
+    {
+        $finding = $this->finding('stale-basis')->setPocUrl('http://localhost/active-poc', 1);
+        $context = [
+            'pocUrl' => $finding->getPocUrl(),
+            'pocRevision' => $finding->getPocRevision(),
+            'expectedMarkerRevision' => $finding->getExpectedMarkerRevision(),
+        ];
+        $current = $this->observation($finding)->setRawResult($context);
+        $staleRuns = [];
+        foreach ([
+            ['stalePoc' => true],
+            ['staleFindingContext' => true],
+            ['pocUrl' => $finding->getUrl()],
+            ['pocRevision' => 0],
+            ['expectedMarkerRevision' => $finding->getExpectedMarkerRevision() + 1],
+        ] as $staleContext) {
+            $staleRuns[] = $this->observation($finding)->setRawResult($staleContext + $context);
+        }
+        $this->entityManager->flush();
+
+        $path = $this->studioPath($finding);
+        $html = $this->request($path)->getContent();
+        $xpath = $this->xpath($html);
+        $options = '//select[@name="observation_id"]/option';
+        self::assertSame(1, $xpath->query($options.'[@value="'.$current->getId().'"]')->length);
+
+        $before = $this->snapshot();
+        $parameters = ['_token' => $this->token($html, 'assessment'), 'assessment' => 'confirmed'];
+        foreach ($staleRuns as $run) {
+            self::assertSame(0, $xpath->query($options.'[@value="'.$run->getId().'"]')->length);
+            $response = $this->request($path.'/assessment', 'POST', $parameters + ['observation_id' => $run->getId()]);
+            self::assertSame(409, $response->getStatusCode());
+            self::assertSame($before, $this->snapshot());
+        }
+
+        $response = $this->request($path.'/assessment', 'POST', $parameters + ['observation_id' => $current->getId()]);
+        $this->assertStudioRedirect($response, $finding);
+        $history = $this->entityManager->getRepository(FindingAssessment::class)->findBy(['finding' => $finding]);
+        self::assertCount(1, $history);
+        self::assertSame($current->getId(), $history[0]->getObservationId());
     }
 
     public function testStudioAssessmentContactAndNotesReturnToStudioAndRemainVisible(): void

@@ -66,6 +66,25 @@ final class RetestPocBindingTest extends DatabaseTestCase
         self::assertNotNull($this->entityManager->find(RetestRun::class, $run->getId()));
     }
 
+    public function testFailedRetestWriteRemovesItsScreenshot(): void
+    {
+        $finding = $this->finding();
+        $client = $this->createMock(BrowserRetestClientInterface::class);
+        $client->method('retest')->willReturn(new RetestResultData(RetestResult::FIXED, screenshotBase64: base64_encode('fixture image')));
+        $db = $this->entityManager->getConnection();
+        $db->executeStatement("CREATE TEMP TRIGGER fail_retest BEFORE INSERT ON retest_run BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+
+        try {
+            $this->service($client)->retest($finding, screenshot: true);
+            self::fail('The fixture must reject the retest.');
+        } catch (\Doctrine\DBAL\Exception $error) {
+            self::assertStringContainsString('fixture failure', $error->getMessage());
+        }
+
+        self::assertSame([], glob(APP_TEST_ROOT.'/artifacts/'.$finding->getId().'/*'));
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM evidence WHERE finding_id = ?', [$finding->getId()]));
+    }
+
     public function testSameUrlWithNewRevisionCannotReceiveAnOldResult(): void
     {
         $finding = $this->finding();

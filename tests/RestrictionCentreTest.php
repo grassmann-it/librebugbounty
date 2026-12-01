@@ -30,7 +30,16 @@ final class RestrictionCentreTest extends DatabaseTestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame($before, $this->rows(), 'GET is read-only');
         self::assertStringContainsString('Verbleibende Fälle: 0', $response->getContent());
+        $document = new \DOMDocument();
+        @$document->loadHTML($response->getContent(), LIBXML_NONET);
+        self::assertSame(2, (new \DOMXPath($document))->query(
+            '//*[@data-restriction-scope="domain"]//form[@data-restriction-action]//input[@type="checkbox" and @name="lift" and @required and not(@checked)]'
+        )->length);
         $post = $this->form($response, 'domain', 'checks_blocked');
+        $unconfirmed = $this->request('/settings/restrictions', 'POST', array_diff_key($post, ['lift'=>true]));
+        self::assertSame(303, $unconfirmed->getStatusCode());
+        self::assertStringContainsString('?error=', $unconfirmed->headers->get('Location'));
+        self::assertSame($before, $this->rows());
         self::assertSame(303, $this->request('/settings/restrictions', 'POST', $post)->getStatusCode());
         $state = $this->policy->restrictions();
         self::assertCount(1, $state['domains']);
@@ -131,7 +140,8 @@ final class RestrictionCentreTest extends DatabaseTestCase
     }
     private function form(Response $response, string $scope, string $field): array
     {
-        return $this->fields($response, '//li[@data-restriction-scope="'.$scope.'"]//form[@data-restriction-action="'.$field.'"]');
+        return $this->fields($response, '//li[@data-restriction-scope="'.$scope.'"]//form[@data-restriction-action="'.$field.'"]')
+            + ['lift'=>$field];
     }
     private function detailForm(Response $response, string $scope): array { return $this->fields($response, '//form[@data-follow-up="'.$scope.'"]'); }
     private function fields(Response $response, string $selector): array

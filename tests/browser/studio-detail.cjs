@@ -100,11 +100,17 @@ async function main() {
     assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height, `${width}: decision action cannot be reached`);
     if ([720, 390].includes(width)) await screenshot(`studio-detail-${width}-decision.png`, false);
     await page.locator('[data-case-tab=technical]').click();
-    await expand('[data-studio-history]');
-    await expand('.studio-basis');
+    const history = page.locator('[data-studio-history]');
+    await history.locator(':scope > summary').click();
+    await history.locator('.studio-detail-fold > summary').first().click();
+    for (const raw of await history.locator('pre:visible').all()) {
+      assert.equal(await raw.evaluate(node => getComputedStyle(node).overflowX), 'auto');
+      const box = await raw.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width, `${width}: history data is clipped`);
+    }
     await noOverflow(width);
     if (width === 720) {
-      await page.locator('[data-studio-history]').scrollIntoViewIfNeeded();
+      await history.scrollIntoViewIfNeeded();
       await screenshot('studio-detail-720-history.png', false);
     }
     await page.locator('[data-case-tab=evidence]').click();
@@ -173,8 +179,10 @@ async function main() {
     await popup.close();
     mark('Original image opens its local artifact in a separate tab');
 
-    await page.goto(base + studioPath + '#verlauf');
+    const historyUrl = base + studioPath + '?tab=overview#verlauf';
+    await page.goto(historyUrl);
     assert.equal(await page.locator('[data-studio-history]').evaluate((node) => node.open), true);
+    assert.equal(await page.locator('[data-case-tab][aria-current]').getAttribute('data-case-tab'), 'technical');
     assert.match(await page.locator('[data-studio-history]').innerText(), /Browser-Schutz erkannt.*beendet/);
     assert.equal(await page.evaluate(() => window.__fixtureExecuted), undefined);
     mark('History navigation expands stored details and challenge metadata safely');
@@ -203,6 +211,9 @@ async function main() {
     assert.equal(await fallback.locator('[data-studio-notes] textarea').inputValue(), main.initialNotes);
     await fallback.goto(base + studioPath + '#entscheidung');
     assert.equal(new URL(fallback.url()).hash, '#entscheidung');
+    await fallback.goto(historyUrl);
+    await fallback.locator('#verlauf').waitFor({ state: 'visible' });
+    assert.equal(await fallback.locator('[data-case-panel=overview]').isVisible(), false);
     await noJs.close();
     mark('Without JavaScript all images, native forms and section anchors remain available');
     assert.deepEqual((await fixture()).snapshot, initial.snapshot, 'All detail reads and image/history selections must leave persisted records unchanged');

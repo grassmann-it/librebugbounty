@@ -56,6 +56,7 @@ final class PlaywrightObservationTransportTest extends TestCase
             [...self::observation(), 'domText' => str_repeat('a', 524289), 'domTextBytes' => 524289],
             [...self::observation(), 'rawHtmlTruncated' => 1],
             [...self::observation(), 'rawHtmlBytes' => 42],
+            [...self::observation(), 'rawHtmlCharset' => 'windows-1252 invalid'],
         ];
         foreach ($cases as $case) {
             self::assertNull(ObservationTransport::normalize($case));
@@ -86,6 +87,7 @@ final class PlaywrightObservationTransportTest extends TestCase
             'domText' => 'You have an error in your SQL syntax',
             'domTextBytes' => 36,
             'domTextTruncated' => false,
+            'rawHtmlCharset' => 'utf-8',
         ];
     }
 

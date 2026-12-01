@@ -4,17 +4,13 @@ namespace App\Tests;
 
 use App\Entity\Setting;
 use App\Service\SettingsService;
-use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\Persistence\ObjectRepository;
-use PHPUnit\Framework\TestCase;
 
-final class SettingsServiceTest extends TestCase
+
+final class SettingsServiceTest extends DatabaseTestCase
 {
     public function testDefaultsAreAvailableWhenUnset(): void
     {
-        $store = [];
-        $repo = null;
-        $service = new SettingsService($this->createEntityManager($store, $repo));
+        $service = new SettingsService($this->entityManager);
 
         self::assertSame('OPENBUGBOUNTY', $service->getDefaultPayload());
         self::assertSame(45000, $service->getReviewScanTimeoutMs());
@@ -28,9 +24,7 @@ final class SettingsServiceTest extends TestCase
 
     public function testSettingsCanBeSavedAndReloaded(): void
     {
-        $store = [];
-        $repo = null;
-        $service = new SettingsService($this->createEntityManager($store, $repo));
+        $service = new SettingsService($this->entityManager);
         $service->save([
             'intake.default_payload' => 'PAYLOAD123',
             'review.scan_timeout_ms' => '30000',
@@ -54,9 +48,7 @@ final class SettingsServiceTest extends TestCase
 
     public function testScreenshotTimeoutIsAlwaysClampedToTheWorkerLimits(): void
     {
-        $store = [];
-        $repo = null;
-        $service = new SettingsService($this->createEntityManager($store, $repo));
+        $service = new SettingsService($this->entityManager);
 
         $service->save(['review.scan_timeout_ms' => '999']);
         self::assertSame(1000, $service->getReviewScanTimeoutMs());
@@ -66,9 +58,7 @@ final class SettingsServiceTest extends TestCase
 
     public function testDecisionPauseOnlyUsesSupportedDurations(): void
     {
-        $store = [];
-        $repo = null;
-        $service = new SettingsService($this->createEntityManager($store, $repo));
+        $service = new SettingsService($this->entityManager);
 
         foreach (['0', '3', '5'] as $value) {
             $service->save(['review.decision_delay_seconds' => $value]);
@@ -82,26 +72,23 @@ final class SettingsServiceTest extends TestCase
 
     public function testReviewPreloadCountAcceptsTheRangeWithoutChangingStoredValues(): void
     {
-        $store = [];
-        $service = new SettingsService($this->createEntityManager($store));
+        $service = new SettingsService($this->entityManager);
 
         foreach (['0', '5', '30', '50', ' 30 ', '030', '000'] as $value) {
             $service->save(['review.preload_count' => $value]);
             self::assertSame((int) $value, $service->getReviewPreloadCount());
-            self::assertSame($value, $store['review.preload_count']->getValue());
+            self::assertSame($value, $this->entityManager->find(Setting::class, 'review.preload_count')->getValue());
         }
         foreach ([null, '', ' ', '-1', '51', '30.0', '3e1', '+30', 'invalid', str_repeat('9', 100)] as $value) {
             $service->save(['review.preload_count' => $value]);
             self::assertSame(5, $service->getReviewPreloadCount());
-            self::assertSame($value, $store['review.preload_count']->getValue());
+            self::assertSame($value, $this->entityManager->find(Setting::class, 'review.preload_count')->getValue());
         }
     }
 
     public function testInvalidStoredPreferencesFallBackWithoutRepairingTheDatabase(): void
     {
-        $store = [];
-        $repo = null;
-        $service = new SettingsService($this->createEntityManager($store, $repo));
+        $service = new SettingsService($this->entityManager);
         foreach ([
             [null, null, null],
             ['', '', ''],
@@ -117,61 +104,9 @@ final class SettingsServiceTest extends TestCase
             self::assertSame('25', $service->getInventoryPageSize());
             self::assertSame('report', $service->getExportProfile());
             self::assertSame('latest', $service->getExportScreenshotMode());
-            self::assertSame($pageSize, $store['inventory.page_size']->getValue());
-            self::assertSame($profile, $store['export.default_profile']->getValue());
-            self::assertSame($screenshots, $store['export.screenshot_mode']->getValue());
+            self::assertSame($pageSize, $this->entityManager->find(Setting::class, 'inventory.page_size')->getValue());
+            self::assertSame($profile, $this->entityManager->find(Setting::class, 'export.default_profile')->getValue());
+            self::assertSame($screenshots, $this->entityManager->find(Setting::class, 'export.screenshot_mode')->getValue());
         }
-    }
-
-    /**
-     * @param array<string, Setting> $store
-     */
-    private function createEntityManager(array &$store, ?ObjectRepository &$repo = null): EntityManagerInterface
-    {
-        $repo = new class($store) implements ObjectRepository {
-            public function __construct(private array &$store)
-            {
-            }
-
-            public function find(mixed $id): ?object
-            {
-                return $this->store[(string) $id] ?? null;
-            }
-
-            public function findAll(): array
-            {
-                return array_values($this->store);
-            }
-
-            public function findBy(array $criteria, ?array $orderBy = null, $limit = null, $offset = null): array
-            {
-                return array_values($this->store);
-            }
-
-            public function findOneBy(array $criteria): ?object
-            {
-                return null;
-            }
-
-            public function getClassName(): string
-            {
-                return Setting::class;
-            }
-        };
-
-        $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->method('find')->willReturnCallback(static function (string $class, mixed $id) use (&$store) {
-            return $class === Setting::class ? ($store[(string) $id] ?? null) : null;
-        });
-        $entityManager->method('getRepository')->willReturnCallback(static fn (string $class) => $repo);
-        $entityManager->method('persist')->willReturnCallback(static function (object $entity) use (&$store): void {
-            if ($entity instanceof Setting) {
-                $store[$entity->getId()] = $entity;
-            }
-        });
-        $entityManager->method('flush')->willReturnCallback(static function (): void {
-        });
-
-        return $entityManager;
     }
 }

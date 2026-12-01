@@ -32,7 +32,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
 $interactiveCsrfToken = $fixture['token'];
 $returnPath = '/review?card='.$fixture['id'].'&images=all';
 if ($fixture['embedded']) {
-    echo '<!doctype html><html lang="'.$locale.'"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/studio.css"></head><body data-studio><main style="max-width:1000px;margin:auto;padding:16px"><h1>Review fixture</h1>';
+    echo '<!doctype html><html lang="'.$locale.'"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/studio.css"><link rel="stylesheet" href="/css/studio-review-interactive.css"></head><body data-studio><main style="max-width:1000px;margin:auto;padding:16px"><h1>Review fixture</h1>';
     require getcwd().'/templates/studio/review-novnc-panel.php';
     echo '</main></body></html>';
 } else { require getcwd().'/templates/studio/review-novnc.php'; }
@@ -243,7 +243,17 @@ function render(locale = 'en', embedded = false) {
     assert.notEqual(statuses.at(-1).channel, channel); await other.close();
     mark('Embedded and dedicated real templates mount read-only; tab channel persists only in its tab');
 
+    await page.route('**/lease/acquire', route => route.fulfill({ status: 403, json: { state: 'revoked', reason: 'csrf_invalid' } }), { times: 1 });
+    await button(page, 'acquire').click();
+    await page.waitForFunction(() => document.querySelector('[data-novnc-notice]').textContent.toLowerCase().includes('reload'));
+    await refresh(page);
+    assert.match(await page.locator('[data-novnc-notice]').textContent(), /reload/i);
+    assert.equal(posts.length, 0);
+    await page.route('**/vendor/novnc/core/rfb.js', route => route.fulfill({ status: 503, body: 'Synthetic module failure' }), { times: 1 });
     await button(page, 'acquire').click(); await waitState(page, 'own_active');
+    await button(page, 'reconnect').waitFor();
+    assert.equal(sockets.length, 0);
+    await button(page, 'reconnect').click();
     await page.waitForFunction(() => document.querySelector('[data-novnc-connection]').textContent.includes('Live connection'));
     assert.equal(await page.locator('[data-novnc-capture-state]').textContent(), 'Waiting for a dialog');
     assert.equal(await button(page, 'dialog-arm').isDisabled(), true);
@@ -297,7 +307,8 @@ function render(locale = 'en', embedded = false) {
     setState({ state: 'busy', revision: 3, reconnect: false, canTakeover: true }); await refresh(page);
     assert.equal(await page.locator('[data-novnc-screen]').isVisible(), false);
     await button(page, 'takeover').click(); assert.equal(posts.length, 1);
-    await page.locator('[data-novnc-confirm-no]').click(); assert.equal(posts.length, 1);
+    assert.equal(await page.locator('[data-novnc-confirm-no]').evaluate(node => node === document.activeElement), true);
+    await page.keyboard.press('Escape'); assert.equal(posts.length, 1);
     await button(page, 'takeover').click(); await page.locator('[data-novnc-confirm-yes]').click(); await waitState(page, 'own_active');
     assert.equal(posts.at(-1).body.expectedRevision, '3');
     setState({ state: 'busy', revision: 6, canTakeover: false, requiresEndStart: true, reconnect: false }); await refresh(page);
@@ -309,6 +320,8 @@ function render(locale = 'en', embedded = false) {
     await page.locator('[data-novnc-confirm-yes]').click(); await waitState(page, 'busy');
     await page.waitForFunction(() => document.querySelector('[data-novnc-notice]').textContent.includes('status has changed'));
     assert.equal(await panel(page).getAttribute('data-revision'), '11');
+    await refresh(page);
+    assert.match(await page.locator('[data-novnc-notice]').textContent(), /status has changed/);
     await button(page, 'takeover').click(); setState({ revision: 12 }); await refresh(page);
     assert.equal(await page.locator('[data-novnc-confirm]').isVisible(), false);
     mark('Takeover and destructive end-and-start need explicit confirmation; stale revision never automatically repeats an action');
@@ -336,7 +349,7 @@ function render(locale = 'en', embedded = false) {
     const previewsBefore = previews.length;
     holdPreview = true;
     await page.locator('[data-novnc-preview-open]').click();
-    await page.waitForFunction(() => !document.querySelector('[data-novnc-preview]').hidden);
+    await page.waitForFunction(() => document.querySelector('[data-novnc-preview]').open);
     for (let poll = 0; poll < 80 && previews.length === previewsBefore; ++poll) await page.waitForTimeout(10);
     assert.equal(previews.length, previewsBefore + 1, 'The old candidate preview request reached the fixture');
     setState({ retainedDialog: { ...candidate, id: candidateIds.second, message: 'Same timestamp, new dialog' },

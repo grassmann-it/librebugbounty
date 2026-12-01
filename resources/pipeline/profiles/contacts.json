@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "key": "contacts",
+  "name": "Nur Ansprechpartner",
+  "mode": "live",
+  "selection": {
+    "source": "selected",
+    "from": null,
+    "until": "run_cutoff",
+    "geo": "research_scope",
+    "order": "source_date_desc_id_asc",
+    "kind": "eligible",
+    "chunk": 25
+  },
+  "steps": [
+    "select",
+    "guard",
+    "cribrum.read",
+    "operator.resolve",
+    "bundle.claim",
+    "contact.research",
+    "contact.select"
+  ],
+  "routes": {
+    "research": "research-gpt-6.2-sol"
+  },
+  "style": null,
+  "language": "policy_or_correspondence",
+  "hunter": "authorized_supplement",
+  "limits": {
+    "parallel": 2,
+    "runMicroUsd": 0,
+    "itemMicroUsd": 0,
+    "maxRevisions": 1,
+    "quotaReservePct": 15
+  }
+}

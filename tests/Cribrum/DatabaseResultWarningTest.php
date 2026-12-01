@@ -3,6 +3,8 @@
 namespace App\Tests\Cribrum;
 
 use App\Cribrum\Detector\RuntimeDiagnosticFamilies;
+use App\Cribrum\CribrumClassifier;
+use App\Cribrum\Detector\SqlTriageDetector;
 use App\Cribrum\EvidenceSignal;
 use App\Cribrum\ObservationInput;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -21,7 +23,7 @@ final class DatabaseResultWarningTest extends TestCase
     }
 
     #[DataProvider('nativeWarnings')]
-    public function testNativeDatabaseResultWarningIsRuntimeEvidenceOnly(string $function, string $expected, string $given, string $path): void
+    public function testNativeDatabaseResultWarningRetainsRuntimeEvidence(string $function, string $expected, string $given, string $path): void
     {
         $warning = self::warning($function, $expected, $given, $path);
         $body = 'Ä😀<html><body><div class="results">'.$warning.'<br />';
@@ -43,6 +45,40 @@ final class DatabaseResultWarningTest extends TestCase
                 self::assertSame(hash('sha256', $body), $span['representationSha256']);
             }
         }
+    }
+
+    #[DataProvider('sqlDiagnostics')]
+    public function testSqlResultDiagnosticsAndRequestBinding(string $body, string $query, bool $observed, bool $suspected): void
+    {
+        $input = ObservationInput::fromArray(['url' => 'https://example.invalid/?'.$query, 'rawHtml' => $body]);
+        $signals = (new SqlTriageDetector())->detect($input);
+        self::assertSame($observed, in_array('sql_error_observed', array_column($signals, 'code'), true));
+        self::assertNotContains('sql_input_structure_indication', array_column($signals, 'code'));
+        foreach ($signals as $signal) EvidenceSignal::validateAgainstInput($signal, $input);
+        foreach (['shadow', 'active'] as $mode) {
+            $result = (new CribrumClassifier('/nonexistent', dirname(__DIR__, 2).'/resources/cribrum/candidates', $mode))->classify($input);
+            $claims = array_column($result->toArray()['suggestions'], null, 'claim');
+            self::assertSame($suspected ? 'suspected' : null, $claims['sql_injection']['state'] ?? null);
+            if ($suspected) self::assertContains('builtin/sql-failed-query-input', $claims['sql_injection']['ruleIds']);
+            if ($observed) self::assertContains('builtin/sql_observation', $claims['error_disclosure']['ruleIds']);
+        }
+    }
+
+    public static function sqlDiagnostics(): iterable
+    {
+        $warning = self::warning();
+        $bound = str_replace('bool given in', 'bool given for parameter q: "fixture\'value" in', $warning);
+        yield 'mysqli result' => [$warning, 'q=fixture%27value', true, false];
+        yield 'mysqli bound to the submitted parameter' => [$bound, 'q=fixture%27value', true, true];
+        yield 'mysqli names another parameter' => [$bound, 'other=fixture%27value', true, false];
+        yield 'mysqli names a duplicated parameter' => [$bound, 'q=fixture%27value&q=other', true, false];
+        yield 'mysqli reflected diagnostic' => [$warning, 'q='.rawurlencode(strip_tags($warning)), false, false];
+        yield 'mysqli documentation' => ['<code>'.$warning.'</code>', 'q=fixture%27value', false, false];
+        yield 'mysqli fetch result' => [self::warning('mysqli_fetch_assoc'), 'q=fixture', true, false];
+        yield 'PDO statement' => ['Warning: renderRows() expects parameter 1 to be PDOStatement, false given in /srv/fixture/page.php on line 8', 'q=fixture', true, false];
+        yield 'fetch called on false' => ['Fatal error: Call to a member function fetchAll() on false in /srv/fixture/page.php on line 8', 'q=fixture', true, false];
+        yield 'explicit failed query with bound parameter' => ['<p>Database query failed for parameter q: "fixture\'value"</p>', 'q=fixture%27value', true, true];
+        yield 'unrelated warning' => ['Notice: Undefined index: q in /srv/fixture/page.php on line 8', 'q=fixture%27value', false, false];
     }
 
     public function testRepeatedWarningsRetainSeparateNativeFileLineEvidence(): void

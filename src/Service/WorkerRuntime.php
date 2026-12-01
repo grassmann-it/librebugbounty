@@ -13,6 +13,7 @@ final class WorkerRuntime
     private ?array $identity = null;
     private ?string $schemaState = null;
     private int $nextHeartbeat = 0;
+    private int $heartbeatInterval = 15;
     private bool $restart = false;
 
     public function __construct(
@@ -24,13 +25,15 @@ final class WorkerRuntime
     ) {
     }
 
-    public function start(string $kind, string $id, bool $continuous): void
+    public function start(string $kind, string $id, bool $continuous, bool $legacyReportHeartbeat = false): void
     {
         $this->startedAt = new \DateTimeImmutable();
         $this->generation = $this->code->current();
         $this->identity = $continuous ? [$kind, $id] : null;
         $this->schemaState = null;
-        $this->nextHeartbeat = 0;
+        $slowHeartbeat = $continuous && $kind === WorkerHeartbeatService::REPORT && !$legacyReportHeartbeat;
+        $this->heartbeatInterval = $slowHeartbeat ? 60 : 15;
+        $this->nextHeartbeat = $slowHeartbeat ? $this->startedAt->getTimestamp() + random_int(0, 15) : 0;
         $this->restart = false;
     }
 
@@ -48,7 +51,7 @@ final class WorkerRuntime
         // ledger is readable while an atomic upgrade is still in progress.
         if ($this->identity !== null && time() >= $this->nextHeartbeat && $this->schemaReady($output)) {
             $now = new \DateTimeImmutable();
-            $this->nextHeartbeat = $now->getTimestamp() + 15;
+            $this->nextHeartbeat = $now->getTimestamp() + $this->heartbeatInterval;
             try {
                 [$kind, $id] = $this->identity;
                 $this->heartbeats->signal($kind, $id, $now, $this->startedAt, $this->generation);

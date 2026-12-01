@@ -53,7 +53,7 @@
       sessionStorage.removeItem(entryKey);
     } catch (_) {}
     if (destination === location.href && !location.hash && document.activeElement === document.body) {
-      document.querySelector('main[tabindex]')?.focus({ preventScroll: true });
+      document.getElementById('main')?.focus({ preventScroll: true });
     }
   });
   const close = () => {

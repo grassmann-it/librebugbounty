@@ -2,7 +2,6 @@
 
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 
 const modules = process.env.PLAYWRIGHT_WORKER_NODE_MODULES || path.resolve(__dirname, '../../playwright-worker/node_modules');
@@ -30,7 +29,7 @@ async function main() {
       }
       if (route.request().method() === 'POST') {
         postPaths.push(url.pathname);
-        if (!isBatch(route.request())) return route.abort();
+        if (!isBatch(route.request()) && url.pathname !== '/export') return route.abort();
       }
       return route.continue();
     });
@@ -82,47 +81,94 @@ async function main() {
       assert.ok(await page.locator('#' + hint).textContent());
     }
 
-    for (const action of ['cribrum_reclassify', 'defer', 'export']) {
-      const responsePromise = batch();
-      const downloadPromise = action === 'export' ? page.waitForEvent('download') : null;
-      await bulkAction(action).click();
+    // Every selected case is hidden here, so only the full scope is offered and must be confirmed.
+    const scopeText = resultDialog.locator('[data-inventory-bulk-scope-text]');
+    const scopeOption = value => resultDialog.locator(`[data-inventory-bulk-scope-option][value="${value}"]`);
+    let kept = [...selected];
+    for (const action of ['board_add', 'cribrum_reclassify', 'defer']) {
       if (action === 'defer') {
-        await resultDialog.getByLabel('Reason').selectOption('evidence');
-        await resultDialog.getByRole('button', { name: 'Save deferral' }).click();
+        // Board addition has already removed eligible open cases from the UI selection.
+        kept = [...selected];
+        await page.evaluate(ids => sessionStorage.setItem('librebugbounty.inventory.selection.v1',
+          JSON.stringify(ids.map(id => [id, 'synthetic']))), kept);
+        await goto('?q=no-such-synthetic-case&pageSize=25');
       }
+      const responsePromise = batch();
+      await bulkAction(action).click();
+      assert.equal(await scopeText.textContent(), `${kept.length} cases are selected; ${kept.length} of them are hidden in this view.`);
+      assert.ok(await scopeOption('visible').isDisabled());
+      assert.ok(await scopeOption('all').isChecked());
+      if (action === 'defer') await resultDialog.getByLabel('Reason').selectOption('evidence');
+      const confirmButton = resultDialog.locator('[data-inventory-bulk-confirm]');
+      assert.match(await confirmButton.textContent(), new RegExp(`${kept.length} cases$`));
+      await confirmButton.click();
       const response = await responsePromise;
       assert.equal(response.status(), 200);
       const sent = response.request().postDataJSON();
       assert.ok(sent._token);
       assert.equal(sent.action, action);
-      assert.deepEqual(sent.ids, selected);
+      assert.deepEqual(sent.ids, kept);
       const data = await response.json();
-      assert.deepEqual(data.results.map(item => item.id), selected);
+      assert.deepEqual(data.results.map(item => item.id), kept);
       assert.ok(data.results.every(item => typeof item.message === 'string' && item.message.length > 0));
       await finished();
-      assert.equal(await result.count(), 30);
-      assert.equal(await resultDialog.locator('[data-inventory-bulk-progress-text]').textContent(), '30 of 30 processed');
-      assert.match(await summary.textContent(), /succeeded .* skipped .* failed/);
+      assert.equal(await result.count(), kept.length);
+      assert.equal(await resultDialog.locator('[data-inventory-bulk-progress-text]').textContent(), `${kept.length} of ${kept.length} processed`);
+      const applied = new Set(data.results.filter(item => item.status === 'applied').map(item => item.id));
+      kept = kept.filter(id => !applied.has(id));
+      assert.match(await summary.textContent(), new RegExp(`succeeded .* skipped .* failed · ${applied.size} successfully processed cases removed from the selection, ${kept.length} remain selected`));
       const reasons = new Set(data.results.map(item => item.reason));
-      if (action === 'cribrum_reclassify') {
+      if (action === 'board_add') {
+        assert.ok(reasons.has('board_added') || reasons.has('already_on_board'));
+        assert.ok(reasons.has('contact_unavailable'));
+      } else if (action === 'cribrum_reclassify') {
         assert.ok(reasons.has('no_observation') || reasons.has('reclassified'));
       } else if (action === 'defer') {
         assert.equal(sent.reason, 'evidence');
-        assert.ok(reasons.has('deferred'));
-      } else if (downloadPromise) {
-        const download = await downloadPromise;
-        assert.equal(download.suggestedFilename(), 'librebugbounty-findings.json');
-        const file = JSON.parse(await readFile(await download.path(), 'utf8'));
-        assert.deepEqual(file, data.export);
-        assert.equal(file.schemaVersion, 1);
-        assert.equal(file.includePrivateNotes, false);
-        assert.deepEqual(file.findings.map(finding => finding.id).sort(), [...selected].sort());
+        assert.ok(reasons.has('deferred'), [...reasons].join(', '));
       }
       await close.click();
+      if (kept.length === 0) break;
     }
-    assert.deepEqual(postPaths, Array(4).fill('/findings/batch'));
+    assert.ok(postPaths.length >= 1 && postPaths.every(item => item === '/findings/batch'));
+    assert.ok(kept.length > 0, 'The synthetic fixtures keep skipped or failed cases selected');
+    assert.match(await count.textContent(), new RegExp(`^${kept.length} selected · ${kept.length} hidden`));
+
+    // Only the visible part of a mixed selection is sent when the operator chooses it.
+    const hiddenId = randomUUID();
+    await page.evaluate(entry => {
+      const key = 'librebugbounty.inventory.selection.v1';
+      sessionStorage.setItem(key, JSON.stringify([...JSON.parse(sessionStorage.getItem(key)), entry]));
+    }, [hiddenId, 'synthetic']);
     await goto('?pageSize=25');
-    assert.equal(await page.locator('[data-inventory-select]:checked').count(), 25);
+    await rows.first().locator('[data-inventory-select]').check();
+    const visibleIds = await page.locator('[data-inventory-row][data-inventory-selected]').evaluateAll(list => list.map(row => row.dataset.findingId));
+    const visibleOnly = batch();
+    await bulkAction('cribrum_reclassify').click();
+    assert.match(await scopeText.textContent(), /of them are hidden in this view/);
+    assert.ok(await scopeOption('visible').isChecked());
+    assert.match(await resultDialog.locator('[data-inventory-bulk-confirm]').textContent(), new RegExp(` ${visibleIds.length} cases$`));
+    await resultDialog.locator('[data-inventory-bulk-confirm]').click();
+    assert.deepEqual((await visibleOnly).request().postDataJSON().ids, visibleIds);
+    await finished();
+    await close.click();
+    const batchPosts = postPaths.length;
+
+    // The selection export opens the existing profile picker with the ZIP report and the selected IDs.
+    const exportIds = await page.evaluate(() => JSON.parse(sessionStorage.getItem('librebugbounty.inventory.selection.v1')).map(entry => entry[0]));
+    const exportRequest = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/export');
+    await Promise.all([page.waitForURL('**/export'), bulkAction('export').click()]);
+    const posted = new URLSearchParams((await exportRequest).postData());
+    assert.ok(posted.get('_token'));
+    assert.equal(posted.get('profile'), 'report');
+    assert.deepEqual(JSON.parse(posted.get('ids')), exportIds);
+    assert.equal(await page.locator('.studio-export-profiles [aria-current="page"][value="report"]').count(), 1);
+    assert.equal(await page.locator('.studio-export-profiles [name="ids"]').inputValue(), JSON.stringify(exportIds));
+    assert.equal(postPaths.length, batchPosts + 1);
+
+    // The filter export link stays a direct GET to the profile picker.
+    await goto('?pageSize=25');
+    assert.match(await page.locator('[data-export-selection]:visible').getAttribute('href'), /^\/export\?/);
     await bulkAction('clear').click();
     await page.locator('[data-inventory-bulk]').waitFor({ state: 'hidden' });
     await page.evaluate(ids => sessionStorage.setItem('librebugbounty.inventory.selection.v1', JSON.stringify(ids)),
@@ -130,15 +176,16 @@ async function main() {
     await goto('?q=no-such-synthetic-case&pageSize=25');
     assert.match(await count.textContent(), /maximum selection size .* 200/);
     const limited = batch();
-    await bulkAction('export').click();
+    await bulkAction('defer').click();
+    await resultDialog.locator('[data-inventory-bulk-confirm]').click();
     assert.equal((await limited).status(), 422);
     await finished();
     assert.equal(await result.count(), 0);
     assert.match(await summary.textContent(), /maximum selection size .* 200/);
-    assert.equal(postPaths.length, 5);
+    assert.equal(postPaths.length, batchPosts + 2);
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
-    console.log('PASS cross-page selection, three batch actions, JSON download, disabled controls and selection limit');
+    console.log('PASS cross-page selection, confirmed batch scope, processed IDs leave the selection, selection export via profile picker, disabled controls and selection limit');
   } finally {
     await browser.close();
   }

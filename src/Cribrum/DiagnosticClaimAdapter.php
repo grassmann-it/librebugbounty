@@ -12,10 +12,10 @@ use App\Cribrum\Detector\SqlTriageDetector;
 /** Narrow core suggestions from captured diagnostics; never activates candidate facts. */
 final class DiagnosticClaimAdapter
 {
-    /** @return array{suggestions:list<ClaimSuggestion>,issues:list<array>} */
+    /** @return array{suggestions:list<ClaimSuggestion>,issues:list<array>,sqlObservations:list<array>} */
     public function evaluate(ObservationInput $input): array
     {
-        $suggestions = []; $issues = [];
+        $suggestions = []; $issues = []; $sqlObservations = [];
         $evaluators = [
             'sql_observation' => fn (): DetectorEvaluation => (new SqlTriageDetector())->evaluate($input, 'shadow'),
             'runtime_observation' => fn (): DetectorEvaluation => (new ContextTriageDetector())->evaluateDiagnostics($input, 'shadow'),
@@ -45,6 +45,7 @@ final class DiagnosticClaimAdapter
                     };
                     if ($claim === null || $signal['spans'] === [] || $this->isSuppliedDiagnostic($signal, $input)) continue;
                     EvidenceSignal::validateAgainstInput($signal, $input);
+                    if ($signal['code'] === 'sql_error_observed') $sqlObservations[] = $signal;
                     $spans = array_map(static fn (array $span): array => [
                         'representation' => $span['representation'] === 'dom_text' ? 'text' : $span['representation'],
                         'start' => $span['start'], 'length' => $span['length'], 'excerpt' => $span['excerpt'],
@@ -58,6 +59,10 @@ final class DiagnosticClaimAdapter
                     $suggestions[] = new ClaimSuggestion($claim, Taxonomy::OBSERVED, 86,
                         ['builtin/'.($databaseResultError ? 'database-result-runtime' : $stage)], [$reason],
                         $spans);
+                    if (($signal['attributes']['detailKind'] ?? null) === 'stack_trace') {
+                        $suggestions[] = new ClaimSuggestion(Taxonomy::STACK_TRACE, Taxonomy::OBSERVED, 96,
+                            ['builtin/stack-trace'], ['The response contains structured stack frames.'], $spans);
+                    }
                     } catch (\Throwable) {
                         // One bad emission cannot discard a later independent source.
                         $issues[] = ['code' => 'invalid_evidence_candidate', 'stage' => 'builtin_'.$stage,
@@ -69,7 +74,7 @@ final class DiagnosticClaimAdapter
                     'stage' => 'builtin_'.$stage, 'representation' => $input->rawHtml !== null ? 'raw' : 'dom_text', 'status' => 'failed'];
             }
         }
-        return ['suggestions' => $suggestions, 'issues' => $issues];
+        return ['suggestions' => $suggestions, 'issues' => $issues, 'sqlObservations' => $sqlObservations];
     }
 
     /** Reflecting a complete diagnostic supplied by the request proves no server diagnosis. */

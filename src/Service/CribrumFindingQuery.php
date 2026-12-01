@@ -34,9 +34,16 @@ final class CribrumFindingQuery
     public static function claimCurrentSql(string $claimAlias='bc',string $findingAlias='f',bool $reportsAvailable=true,bool $observationsAvailable=true): string
     {
         $c=self::alias($claimAlias); $f=self::alias($findingAlias);
-        return "($c.state NOT IN ('rejected','resolved','stale') AND ($c.source<>'classifier' OR (".self::freshness($f,$reportsAvailable)."<>'stale' AND ".self::observationCurrentSql($c,$f,$observationsAvailable).' IS NOT 0)))';
+        $observation = self::observationCurrentSql($c,$f,$observationsAvailable);
+        $manualCurrent = "$observation IS 1";
+        if ($reportsAvailable) {
+            $manualCurrent .= " AND EXISTS (SELECT 1 FROM finding_report_current mr JOIN json_each(mr.snapshot_json,'$.claims') mc
+                WHERE mr.finding_id=$f.id AND mr.is_current=1 AND json_extract(mc.value,'$.claim')=$c.claim
+                AND json_extract(mc.value,'$.observationId')=$c.observation_id AND json_extract(mc.value,'$.artifactSha256') IS NOT NULL)";
+        }
+        return "($c.state NOT IN ('rejected','resolved','stale') AND ($c.claim<>'sqli_suspected' OR ($manualCurrent)) AND ($c.source<>'classifier' OR (".self::freshness($f,$reportsAvailable)."<>'stale' AND ".$observation.' IS NOT 0)))';
     }
-    public static function badgeRows(string $alias='f',bool $reportsAvailable=true,bool $history=false,bool $historyAvailable=false,bool $claimHistoryAvailable=false,bool $observationsAvailable=true,bool $diagnosticMetadataAvailable=false,bool $machineOnly=false): string
+    public static function badgeRows(string $alias='f',bool $reportsAvailable=true,bool $history=false,bool $historyAvailable=false,bool $claimHistoryAvailable=false,bool $observationsAvailable=true,bool $diagnosticMetadataAvailable=false,bool $machineOnly=false,bool $distinctManual=false): string
     {
         $alias=self::alias($alias); $terminal="'rejected','resolved','stale'";
         $fresh=self::freshness($alias,$reportsAvailable);
@@ -50,7 +57,8 @@ final class CribrumFindingQuery
             $claimDateColumn = ", $claimDate AS evidence_at";
             $machineClaimFilter = " AND bc.source <> 'manual'";
         }
-        $sql="SELECT ".self::canonicalSql('bc.claim')." AS code, bc.state AS state, CASE WHEN NOT $claimCurrent THEN 'historical' WHEN $fresh='missing' THEN 'unknown' ELSE 'current' END AS freshness, 'claim' AS origin$claimDateColumn FROM finding_claim bc WHERE bc.finding_id=$alias.id".($history?'':" AND $claimCurrent").$machineClaimFilter;
+        $claimCode = $distinctManual ? "CASE WHEN bc.claim='sqli_suspected' THEN bc.claim ELSE ".self::canonicalSql('bc.claim').' END' : self::canonicalSql('bc.claim');
+        $sql="SELECT $claimCode AS code, bc.state AS state, CASE WHEN NOT $claimCurrent THEN 'historical' WHEN $fresh='missing' THEN 'unknown' ELSE 'current' END AS freshness, 'claim' AS origin$claimDateColumn FROM finding_claim bc WHERE bc.finding_id=$alias.id".($history?'':" AND $claimCurrent").$machineClaimFilter;
         if ($diagnosticMetadataAvailable) {
             $diagnosticCurrent='('.$claimCurrent.' AND '.CribrumDiagnosticHints::currentSourceSql('bc',$alias,$reportsAvailable,$observationsAvailable).')';
             foreach (array_keys(CribrumDiagnosticHints::RULES) as $code) {
@@ -72,6 +80,9 @@ final class CribrumFindingQuery
                     $hintIneligible .= " OR hint_claim.source = 'manual'";
                 }
                 $hintCurrent="($code NOT LIKE 'claim:%' OR NOT EXISTS (SELECT 1 FROM finding_claim hint_claim WHERE hint_claim.finding_id=$alias.id AND hint_claim.claim=substr($code,7) AND ($hintIneligible)))";
+                if (($machineOnly || $distinctManual) && $path === '$.components') {
+                    $hintCurrent .= " AND json_extract(bj.value, '$.source') IS NOT 'manual'";
+                }
                 $sql.=' UNION ALL SELECT '.self::canonicalSql($code)." AS code, $state AS state, CASE WHEN rp.is_current=1 AND $hintCurrent THEN 'current' ELSE 'historical' END AS freshness, 'report' AS origin$reportDateColumn FROM finding_report_current rp JOIN json_each(rp.snapshot_json,'$path') bj WHERE rp.finding_id=$alias.id".($history?'':" AND rp.is_current=1 AND $hintCurrent");
             }
             $pending = "COALESCE(NULLIF(rp.snapshot_json -> '$.wafReview.pending', 'null'), rp.snapshot_json -> '$.wafBlockReview.pending', '[]')";

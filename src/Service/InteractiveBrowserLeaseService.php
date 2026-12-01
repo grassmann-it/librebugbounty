@@ -200,22 +200,25 @@ final class InteractiveBrowserLeaseService
 
             return $result;
         } catch (\Throwable $error) {
-            // Unwind any unfinished callback savepoints as well as our lock.
-            $rolledBack = false;
-            while ($this->connection->isTransactionActive()) {
-                $this->connection->rollBack();
-                $rolledBack = true;
-            }
-            if ($committing && !$rolledBack) {
-                // DBAL decrements nesting even if COMMIT failed with BUSY.
-                // Roll back through PDO (not raw SQL) to reset BOTH the native
-                // driver's flag and SQLite before this connection is reused.
-                $native = $this->connection->getNativeConnection();
-                if ($native instanceof \PDO) {
-                    if ($native->inTransaction()) { $native->rollBack(); }
-                } else {
-                    $this->connection->executeStatement('ROLLBACK');
+            try {
+                // Unwind callback savepoints and the lease transaction.
+                $rolledBack = false;
+                while ($this->connection->isTransactionActive()) {
+                    $this->connection->rollBack();
+                    $rolledBack = true;
                 }
+                if ($committing && !$rolledBack && $this->connection->isConnected()) {
+                    // App connections already close on COMMIT failure. Other
+                    // SQLite connections can still have an open transaction.
+                    $native = $this->connection->getNativeConnection();
+                    if ($native instanceof \PDO && $native->inTransaction()) {
+                        $native->rollBack();
+                    } else {
+                        $this->connection->executeStatement('ROLLBACK');
+                    }
+                }
+            } catch (\Throwable) {
+                $this->connection->close();
             }
             if ($error instanceof LockWaitTimeoutException) {
                 throw new \RuntimeException('Interactive browser lease is busy.', 409, $error);

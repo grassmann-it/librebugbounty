@@ -106,11 +106,15 @@ final class ReportPolicyTest extends TestCase
         self::assertContains('combined_component_excluded',(new ReportPolicy)->evaluate($c)['reasonCodes']);
         $c['reportSelection']=['mode'=>'exclude']; self::assertSame('no_mail',(new ReportPolicy)->evaluate($c)['gate']);
     }
-    public function testManualRejectionConflictsButAutomaticSelectionFalseDoesNot(): void
+    public function testOnlyExplicitManualRejectionRemovesConfirmedXss(): void
     {
         $c=$this->context(); $c['workerProof']=$this->proof($c); $c['claims']=[['claim'=>'xss','state'=>'stale','source'=>'classifier','reportSelected'=>false]];
         self::assertSame('eligible',(new ReportPolicy)->evaluate($c)['gate']);
-        $c['claims']=[['claim'=>'xss','state'=>'rejected','source'=>'manual']]; self::assertContains('manual_conflict',(new ReportPolicy)->evaluate($c)['reasonCodes']);
+        self::assertSame(['xss_confirmed'], array_column((new ReportPolicy)->evaluate($c)['components'], 'code'));
+        $c['claims']=[['claim'=>'xss','state'=>'rejected','source'=>'manual','reportSelected'=>false]];
+        $snapshot = (new ReportPolicy)->evaluate($c);
+        self::assertSame([], $snapshot['components']);
+        self::assertSame('no_mail', $snapshot['gate']);
     }
     public function testPureNeedsCurrentFullActiveCoverage(): void
     {
@@ -136,7 +140,7 @@ final class ReportPolicyTest extends TestCase
         $r=$p->evaluate($c); self::assertSame('hold',$r['gate']); self::assertSame('xss',$r['lane']); self::assertContains('new_waf_block_unreviewed',$r['reasonCodes']);
         $fp=$r['wafBlockFingerprint']; $c['workflow']['wafReview']['pending']=[$fp=>[]]; $c['facts']=[];
         self::assertSame('hold',$p->evaluate($c)['gate']);
-        $c['acknowledgements']=[['fingerprint'=>'other','actor'=>'tom','acknowledgedAt'=>'now']]; self::assertSame('hold',$p->evaluate($c)['gate']);
+        $c['acknowledgements']=[['fingerprint'=>'other','actor'=>'operator','acknowledgedAt'=>'now']]; self::assertSame('hold',$p->evaluate($c)['gate']);
         $c['acknowledgements'][0]['fingerprint']=$fp; self::assertSame('eligible',$p->evaluate($c)['gate']);
     }
     public function testVendorOrUnprovenChallengeDoesNotHoldAndFingerprintIgnoresRunIdentity(): void

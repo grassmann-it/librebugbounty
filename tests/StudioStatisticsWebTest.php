@@ -39,14 +39,12 @@ final class StudioStatisticsWebTest extends DatabaseTestCase
         foreach (['/', '/findings', '/findings/'.$finding->getId()] as $path) {
             $response = $this->request($path);
             self::assertSame(200, $response->getStatusCode());
-            $xpath = $this->xpath($response->getContent());
-            self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]/a[@href="/statistics"]')->length, $path);
-            self::assertSame(1, $xpath->query('//template[@data-palette-commands]/a[@href="/status"][1]')->length, $path);
+            self::assertSame(1, $this->xpath($response->getContent())->query('//nav[@class="studio-workspace-nav"]/a[@href="/statistics"]')->length, $path);
         }
         foreach (['', '?period=last_3_months&anchor=2026-10-03', '?period=week&anchor=2026-10-03', '?period=month&anchor=2026-10-03', '?period=year&anchor=2026-10-03&granularity=day', '?period=all&granularity=month', '?period=custom&from=2026-10-01&to=2026-10-03&granularity=week'] as $query) {
             $response = $this->request('/statistics'.$query);
             self::assertSame(200, $response->getStatusCode(), $query);
-            self::assertSame('/statistics', $this->xpath($response->getContent())->evaluate('string(//nav[@class="studio-workspace-nav"]/a[@aria-current="true"]/@href)'));
+            self::assertSame('/statistics', $this->xpath($response->getContent())->evaluate('string(//nav[@class="studio-workspace-nav"]/a[@aria-current]/@href)'));
             self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
             $data = $this->payload($response->getContent());
             self::assertSame('Europe/Berlin', $data['period']['timezone']);

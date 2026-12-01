@@ -156,7 +156,10 @@ async function main() {
     for (const item of dimensions.items) {
       assert.ok(item.x >= -1 && item.right <= width + 1, `${width}px: navigation item ${item.label} falls outside viewport`);
       assert.ok(item.text.x >= item.x - 1 && item.text.right <= item.right + 1, `${width}px: navigation label ${item.label} falls outside its slot`);
-      assert.ok(item.right <= dimensions.settings.x + 1, `${width}px: ${item.label} overlaps settings`);
+      const settings = dimensions.settings;
+      const separate = item.right <= settings.x + 1 || item.x >= settings.right - 1
+        || item.bottom <= settings.y + 1 || item.y >= settings.bottom - 1;
+      assert.ok(separate, `${width}px: ${item.label} overlaps settings`);
     }
   };
   const checkDeleted = (before, after, id) => {
@@ -222,9 +225,11 @@ async function main() {
     await getExport('profile=state');
     await page.locator('#export-filters [name="contact"]').selectOption('yes');
     await counts(7, 4);
+    assert.equal(await page.locator('[data-export-download]').isDisabled(), true);
+    await submitPreview();
     const contacted = await download('contacted-current-form', [f.contacted.id]);
     assert.equal(contacted.filters.contact, 'yes');
-    mark('Download uses current form filters even before refreshing the preview');
+    mark('Changed filters require a refreshed preview before download');
 
     await getExport('profile=state&page=3&pageSize=10&assessment=confirmed&domain=uncontacted.localhost&exact_domain=1');
     await counts(3, 1);
@@ -248,6 +253,7 @@ async function main() {
     await getExport('profile=state');
     await page.locator('#export-filters [name="q"]').fill('Literal');
     await page.locator('#export-include-notes').check();
+    await submitPreview();
     const withNotes = await download('explicit-private-notes', [f.keep.id]);
     assert.equal(withNotes.includePrivateNotes, true);
     assert.equal(withNotes.findings[0].privateNotes, f.keep.notes);
@@ -267,7 +273,7 @@ async function main() {
     await page.locator('#export-filters [name="q"]').fill('no-such-local-fixture');
     await submitPreview();
     await counts(0, 0);
-    assert.match(await page.locator('[role="status"]').innerText(), /Keine Fälle/);
+    assert.equal(await page.getByRole('status').filter({hasText: /Keine Fälle/}).count(), 1);
     await download('empty-selection', []);
     mark('Archive selection is explicit and empty selections remain usable JSON downloads');
 
@@ -360,7 +366,8 @@ async function main() {
     await open.click();
     await page.setViewportSize({ width: 375, height: 844 });
     await geometry(375);
-    assert.equal(await page.locator('.studio-workspace-nav a').count(), 3);
+    assert.equal(await page.locator('.studio-workspace-nav a').count(), 4);
+    assert.equal(await page.locator('.studio-workspace-nav a[href="/ai"]').count(), 1);
     await snapshot('detail-workspace-links-375.png');
     await page.locator('[data-case-tab=technical]').click();
     await page.locator('[data-studio-delete-section] summary').click();

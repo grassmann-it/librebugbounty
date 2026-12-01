@@ -31,4 +31,7 @@ class IntakeRequestReceipt
 
     #[ORM\Column(type: 'integer', nullable: true)]
     public ?int $generation;
+
+    #[ORM\Column(length: 64, nullable: true)]
+    public ?string $requestHash = null;
 }

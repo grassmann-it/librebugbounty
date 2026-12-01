@@ -2418,10 +2418,10 @@ test('a key abandoned behind a failed native dialog cannot send keyup after dism
 // ---- Cribrum observation transport (C2) ---------------------------------
 
 // A stand-in for the main-document response Playwright hands back from
-// page.goto(). `text` is only read through response.text(), which serves the
+// page.goto(). The bytes are only read through response.body(), which serves the
 // body the browser already buffered; nothing here may reach the target again.
 function createObservationResponse(options = {}) {
-  const calls = { text: 0 };
+  const calls = { body: 0 };
   const chain = (options.redirects || []).map((redirectUrl) => ({
     url: () => redirectUrl,
     redirectedFrom: () => null,
@@ -2436,13 +2436,13 @@ function createObservationResponse(options = {}) {
     request: () => request,
   };
   if (options.url !== undefined) response.url = () => options.url;
-  if (options.text !== undefined) {
-    response.text = async () => {
-      calls.text += 1;
+  if (options.text !== undefined || options.body !== undefined) {
+    response.body = async () => {
+      calls.body += 1;
       if (options.textDelayMs) {
         await new Promise((resolve) => { setTimeout(resolve, options.textDelayMs); });
       }
-      return typeof options.text === 'function' ? options.text() : options.text;
+      return options.body ?? Buffer.from(typeof options.text === 'function' ? await options.text() : options.text);
     };
   }
   return { response, calls };
@@ -2521,7 +2521,7 @@ test('a screenshot reports the main-document observation without contacting the 
 
   assert.equal(result.captureMethod, 'desktop-page');
   assert.equal(fetchCalls, 0);
-  assert.equal(fixture.calls.text, 1);
+  assert.equal(fixture.calls.body, 1);
   assert.equal(harness.textContentCalls().length, 1);
 
   const observation = result.observation;
@@ -2538,10 +2538,34 @@ test('a screenshot reports the main-document observation without contacting the 
   assert.equal(observation.rawHtml, html);
   assert.equal(observation.rawHtmlBytes, Buffer.byteLength(html, 'utf8'));
   assert.equal(observation.rawHtmlTruncated, false);
+  assert.equal(observation.rawHtmlCharset, 'utf-8');
   assert.equal(observation.domText, domText);
   assert.equal(observation.domTextBytes, Buffer.byteLength(domText, 'utf8'));
   assert.equal(observation.domTextTruncated, false);
   assert.equal(observation.error, undefined);
+});
+
+test('observation raw HTML honors BOM, HTTP charset, and early HTML meta declarations', async () => {
+  const diagnostic = 'Falsche Syntax in der Nähe von „Beispiel“';
+  const latin1 = Buffer.from('Falsche Syntax in der Nähe von ', 'latin1');
+  const windows1252 = Buffer.concat([latin1, Buffer.from([0x84]), Buffer.from('Beispiel'), Buffer.from([0x93])]);
+  for (const [contentType, prefix, bytes, expectedCharset] of [
+    ['text/html; charset="ISO-8859-1"', '<meta charset=utf-8><p>', windows1252, 'iso-8859-1'],
+    ['text/html', '<!-- <meta charset=utf-8> --><script>"<meta charset=utf-8>"</script><body><meta charset=windows-1252><p>', windows1252, 'windows-1252'],
+    ['text/html; charset=unknown', '<meta content="text/html; charset=windows-1252" http-equiv=content-type><p>', windows1252, 'windows-1252'],
+    ['text/html; charset=windows-1252', '\uFEFF<p>', Buffer.from(diagnostic), 'utf-8'],
+    ['text/html; charset=unknown', '<p>', Buffer.from(diagnostic), undefined],
+  ]) {
+    const fixture = createObservationResponse({
+      headers: { 'content-type': contentType },
+      body: Buffer.concat([Buffer.from(prefix), bytes, Buffer.from('</p>')]),
+    });
+    const observation = await buildHttpObservation({ response: fixture.response, domText: 'fixture' });
+    assert.equal(observation.rawHtml, `${prefix.replace(/^\uFEFF/, '')}${diagnostic}</p>`);
+    assert.equal(observation.rawHtmlCharset, expectedCharset);
+    assert.equal(observation.rawHtmlBytes, Buffer.byteLength(observation.rawHtml, 'utf8'));
+    assert.equal(fixture.calls.body, 1);
+  }
 });
 
 test('an inconclusive retest uses the stored response as its HTTP fallback without a second request', async () => {
@@ -2660,7 +2684,7 @@ test('content-length remains available for the body-size guard', async () => {
 
   const result = await runScreenshot({ url: 'https://fixture.test/huge' }, harness.dependencies);
 
-  assert.equal(fixture.calls.text, 0);
+  assert.equal(fixture.calls.body, 0);
   assert.equal(result.observation.headers['content-length'], String(OBSERVATION_MAX_BODY_READ_BYTES + 1));
   assert.match(result.observation.error, /raw_html_skipped_oversize/);
 });
@@ -2737,7 +2761,7 @@ test('binary and oversized bodies are skipped instead of read', async () => {
 
   const binaryResult = await runScreenshot({ url: 'https://fixture.test/logo' }, binaryHarness.dependencies);
 
-  assert.equal(binary.calls.text, 0);
+  assert.equal(binary.calls.body, 0);
   assert.equal(binaryResult.observation.rawHtml, null);
   assert.equal(binaryResult.observation.rawHtmlTruncated, false);
   assert.equal(binaryResult.observation.domText, 'rendered text');
@@ -2754,7 +2778,7 @@ test('binary and oversized bodies are skipped instead of read', async () => {
 
   const oversizeResult = await runScreenshot({ url: 'https://fixture.test/huge' }, oversizeHarness.dependencies);
 
-  assert.equal(oversize.calls.text, 0);
+  assert.equal(oversize.calls.body, 0);
   assert.equal(oversizeResult.observation.rawHtml, null);
   assert.equal(oversizeResult.observation.rawHtmlBytes, null);
   assert.equal(oversizeResult.observation.rawHtmlTruncated, true);
@@ -2853,7 +2877,7 @@ test('a retest reports its observation and reuses the DOM text it already read',
 
   assert.equal(result.result, 'still_vulnerable');
   assert.equal(harness.calls.textContent, 1);
-  assert.equal(fixture.calls.text, 1);
+  assert.equal(fixture.calls.body, 1);
   assert.equal(harness.calls.fallback, 0);
   assert.equal(result.observation.schema, OBSERVATION_SCHEMA);
   assert.equal(result.observation.httpStatus, 200);
@@ -2907,7 +2931,7 @@ test('buildHttpObservation clamps an injected read timeout and never throws', as
     headers: () => { throw new Error('headers exploded'); },
     url: () => { throw new Error('url exploded'); },
     request: () => { throw new Error('request exploded'); },
-    text: async () => 'body',
+    body: async () => Buffer.from('body'),
   };
 
   const observation = await buildHttpObservation(

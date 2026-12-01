@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Cribrum;
 
 use App\Cribrum\CribrumClassifier;
+use App\Cribrum\Detector\SqlTriageDetector;
 use App\Cribrum\ObservationInput;
 use App\Cribrum\SqlDisclosedQueryInputSuspicion;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -61,7 +62,7 @@ final class SqlDisclosedQueryInputSuspicionTest extends TestCase
         $url = 'https://fixture.invalid/'.rawurlencode(self::VALUE);
         $classifier = new CribrumClassifier('/nonexistent');
         $result = $classifier->classify($this->input($this->body(self::QUERY), ['url' => $url]))->toArray();
-        self::assertSame('cribrum-1.3.8', $result['classifierVersion']);
+        self::assertSame('cribrum-1.3.11', $result['classifierVersion']);
         self::assertSame([], $result['diagnostics']);
         $claims = array_column($result['suggestions'], null, 'claim');
         self::assertSame('suspected', $claims['sql_injection']['state']);
@@ -69,6 +70,68 @@ final class SqlDisclosedQueryInputSuspicionTest extends TestCase
         self::assertSame('observed', $claims['information_disclosure']['state']);
         self::assertSame(['builtin/sql-query-echo'], $claims['information_disclosure']['ruleIds']);
         self::assertSame('suspected', $claims['xss']['state']);
+    }
+
+    #[DataProvider('preambleFormats')]
+    public function testMultilineQueryBeforeTheDocumentPreservesDisclosureAndRetainedInput(bool $encode, string $boundary): void
+    {
+        $prefix = <<<'TEXT'
+-->fixture-é'"></probe><probe
+TEXT;
+        $value = $prefix.' data-fixture="marker">';
+        $escaped = addslashes($prefix);
+        $query = "SELECT a.id\nFROM `fixture_entries` a, `fixture_meta` b\nWHERE a.id = b.id AND (\n"
+            ."a.name LIKE '%".$escaped."%' OR\n"
+            ."a.reference LIKE '%".$escaped."%' OR\n"
+            ."a.kind IN (SELECT id FROM fixture_kinds WHERE title LIKE '%".$escaped."%'))";
+        $render = static fn (string $text): string => $encode ? htmlspecialchars($text, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $text;
+        $raw = " \n".$render($query)."\n".$boundary.'<body>Fixture response</body></html>';
+        $input = $this->input($raw, [
+            'url' => 'https://fixture.invalid/search?q='.rawurlencode($value),
+            'domText' => str_replace($escaped, addslashes($value), $query).' Fixture response',
+            'dialogSeen' => true, 'dialogText' => 'fixtureMARK',
+        ]);
+        $classifier = new CribrumClassifier('/nonexistent');
+        $result = $classifier->classify($input);
+        $claims = array_column($result->suggestions, null, 'claim');
+        self::assertSame('observed', $claims['xss']->state ?? null);
+        self::assertSame('observed', $claims['information_disclosure']->state ?? null);
+        self::assertSame('suspected', $claims['sql_injection']->state ?? null);
+        self::assertSame([SqlDisclosedQueryInputSuspicion::RULE_ID], $claims['sql_injection']->ruleIds);
+        self::assertSame(['query', 'input'], array_column($claims['sql_injection']->spans, 'role'));
+        self::assertSame([$render($query), $render($escaped)], array_column($claims['sql_injection']->spans, 'excerpt'));
+        $this->assertExactSpans($input, $claims['sql_injection']->spans);
+
+        $unbound = $this->input($raw, ['url' => 'https://fixture.invalid/search?q=unrelated']);
+        $withoutInput = array_column($classifier->classify($unbound)->suggestions, 'state', 'claim');
+        self::assertSame(['information_disclosure' => 'observed'], $withoutInput);
+        $evidence = (new SqlTriageDetector())->evaluateQueryDisclosures($unbound)->signals;
+        self::assertSame(['query_disclosure_is_not_sql_injection'], $evidence[0]['attributes']['limitations']);
+
+        $supplied = $this->input($raw, ['payload' => $query.' appended request text']);
+        self::assertSame([], $classifier->classify($supplied)->suggestions);
+    }
+
+    public static function preambleFormats(): iterable
+    {
+        yield 'raw before HTML' => [false, '<html>'];
+        yield 'entities before doctype' => [true, '<!DOCTYPE html><html>'];
+        yield 'line break before doctype' => [false, '<br/><!DOCTYPE html><html>'];
+    }
+
+    public function testQuotedProseBeforeHtmlDoesNotSupplyARelationalQuery(): void
+    {
+        $raw = "SELECT 'sample FROM fixture_entries WHERE enabled=1'\n<html><body>Fixture response</body></html>";
+        self::assertSame([], (new SqlTriageDetector())->evaluateQueryDisclosures($this->input($raw))->signals);
+    }
+
+    public function testLikeOperandInAQueryCommentDoesNotBindInput(): void
+    {
+        $prefix = "fixture'quote";
+        $value = $prefix.' remaining';
+        $raw = "SELECT id FROM fixture_entries WHERE active=1 /* label LIKE '%".addslashes($prefix)."%'\n<html></html>";
+        $input = $this->input($raw, ['url' => 'https://fixture.invalid/search?q='.rawurlencode($value)]);
+        self::assertSame([], $this->helper()->evaluate($input, [$value])['suggestions']);
     }
 
     #[DataProvider('requestCarriers')]

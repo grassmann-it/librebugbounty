@@ -1,0 +1,41 @@
+Security report: 4 XSS vulnerabilities on www.example.com, shop.example.com
+
+Hello,
+
+I found four cross-site scripting vulnerabilities on www.example.com and shop.example.com and would like to report them to you confidentially. If a different team handles site maintenance, could you send them this notice?
+
+A cross-site scripting (XSS) flaw lets an attacker supply code that a visitor’s browser runs with the website’s privileges.
+
+That code can alter the page or collect information a visitor enters, including through a fake sign-in form. The impact can include session or account takeover, depending on the application.
+
+Opening each proof-of-concept URL below caused JavaScript to run in the browser:
+
+The following findings affect www.example.com:
+
+1. XSS – parameter “q” on “/search”.
+XSS proof-of-concept URL:
+https://www.example.com/search?q=sample-1
+
+2. XSS – parameter “title” on “/preview”.
+XSS proof-of-concept URL:
+https://www.example.com/preview?title=sample-4
+
+The following findings affect shop.example.com:
+
+3. XSS – parameter “filter” on “/products”.
+XSS proof-of-concept URL:
+https://shop.example.com/products?filter=sample-2
+
+4. XSS – parameter “topic” on “/help”.
+XSS proof-of-concept URL:
+https://shop.example.com/help?topic=sample-3
+
+Trace the parameter value to the point where the page renders it. That output may be missing encoding for its context.
+
+Encode the value for the context where it is rendered. If it belongs in plain text, use a browser API such as textContent.
+
+The OWASP XSS Prevention Cheat Sheet describes encoding and safe rendering options:
+
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+Please confirm receipt of this report. I can provide more details or help verify a fix.

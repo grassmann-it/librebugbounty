@@ -26,6 +26,11 @@ $workspaceGroup = match ($workspace) {
     'review' => 'review',
     'inbox' => 'inbox',
     'inventory', 'finding', 'export' => 'cases',
+    'ai' => match ($workspaceSection) {
+        'workflow', 'contacts', 'rounds' => 'report',
+        'gmail-follow-up' => 'drafts',
+        default => 'ai',
+    },
     'statistics' => 'statistics',
     'status', 'errors' => 'services',
     default => '',
@@ -34,8 +39,11 @@ $workspaceGroup = match ($workspace) {
 $workspaceGroups = [
     'intake' => ['/#studio-url', $t('nav.intake'), 'plus', 'nav.intake'],
     'review' => [$reviewPath, $t('Prüfen'), 'check-circle', 'nav.review'],
-    'inbox' => [\App\Service\WorkInbox::PATH, $t('inbox.title'), 'calendar'],
+    'inbox' => [\App\Service\WorkInbox::PATH, $t('inbox.title'), 'inbox'],
     'cases' => [$workbasket ? '/findings' : $inventoryPath, $t('Fälle'), 'review', 'nav.inventory'],
+    'report' => [\App\Service\DisclosureStageOverview::PATH, $t('Melden'), 'send', 'nav.ai'],
+    'ai' => ['/ai/models', $t('KI'), 'settings'],
+    'drafts' => ['/ai/gmail-follow-up', $t('Entwürfe'), 'mail'],
     'statistics' => ['/statistics', $t('Statistik'), 'activity', 'nav.statistics'],
     'export' => [$exportPath, $t('Export'), 'download', 'nav.export'],
 ];
@@ -50,10 +58,28 @@ $workspaceTabsByGroup = [
     'inbox' => [
         'inbox' => [\App\Service\WorkInbox::PATH, $t('Alle')],
         'workbasket' => ['/findings?view=workbasket', $t('Arbeitskorb')],
+        'gmail-follow-up' => ['/ai/gmail-follow-up', $t('Wiedervorlagen')],
     ],
     'cases' => [
         'inventory' => [$workbasket ? '/findings' : $inventoryPath, $t('Bestand'), $workbasket ? null : 'nav.inventory'],
         'workbasket' => [$workbasket ? $inventoryPath : '/findings?view=workbasket', $t('Arbeitskorb'), $workbasket ? 'nav.inventory' : null],
+    ],
+    'report' => [
+        'workflow' => [\App\Service\DisclosureStageOverview::PATH, $t('workflow.board')],
+        'contacts' => ['/ai/contact-queue', $t('Kontaktboard')],
+        'rounds' => ['/ai?filter=open#ai-rounds-heading', $t('Berichtsrunden')],
+    ],
+    'ai' => [
+        'models' => ['/ai/models', $t('Modelle & Routen')],
+        'costs' => [\App\Service\WorkflowCosts::PATH, $t('costs.title')],
+        'workflow-rules' => ['/settings/ai/workflow-rules', $t('Ablaufregeln')],
+        'usage' => ['/ai/usage', $t('Nutzung & Abos')],
+        'profiles' => ['/settings/ai', $t('Schreibprofile')],
+        'overview' => ['/ai', $t('KI & E-Mail')],
+        'workflow' => [\App\Service\DisclosureStageOverview::PATH, $t('Workflow ansehen')],
+    ],
+    'drafts' => [
+        'gmail-follow-up' => ['/ai/gmail-follow-up', $t('Wiedervorlagen')],
     ],
     'services' => [
         'system' => ['/status', $t('Systemstatus')],

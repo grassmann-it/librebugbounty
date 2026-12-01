@@ -85,7 +85,12 @@ if ($path === '/__studio_first_start_fixture') {
     ksort($snapshot['artifacts']);
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
-    echo json_encode(['isolated' => true, 'fixtures' => $fixtures, 'snapshot' => $snapshot], JSON_THROW_ON_ERROR);
+    echo json_encode([
+        'isolated' => true,
+        'release' => ['version' => App\AppInfo::VERSION, 'name' => App\AppInfo::RELEASE_NAME],
+        'fixtures' => $fixtures,
+        'snapshot' => $snapshot,
+    ], JSON_THROW_ON_ERROR);
     return;
 }
 $public = realpath(dirname(__DIR__, 2).'/public');

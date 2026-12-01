@@ -7,6 +7,7 @@ use App\Dto\FindingCreateResult;
 use App\Entity\Finding;
 use App\Repository\FindingRepository;
 use App\Service\FindingService;
+use App\Service\IntakeReceiptConflict;
 use App\Service\IntakeReceiptGone;
 use App\Service\IntakeStatusService;
 use App\Service\IntakeActivityService;
@@ -28,6 +29,7 @@ final class FindingIntakeApiController
     private const MAX_BATCH_ENTRIES = 25;
     private const INVALID_URL = 'Die URL oder ihre Domain ist ungültig.';
     private const INVALID_KEY = 'Für die Erfassung ist eine gültige Anfrage-ID erforderlich.';
+    private const RECEIPT_CONFLICT = 'Diese Anfrage-ID wurde bereits mit anderen Erfassungsdaten verwendet.';
     private const RECEIPT_GONE = 'Der bereits gespeicherte Fall wurde inzwischen entfernt.';
 
     public function __construct(
@@ -55,6 +57,8 @@ final class FindingIntakeApiController
 
         try {
             $receipt = $this->store($request, $input, $clientId);
+        } catch (IntakeReceiptConflict) {
+            return $this->error(self::RECEIPT_CONFLICT, Response::HTTP_CONFLICT);
         } catch (IntakeReceiptGone) {
             return $this->error(self::RECEIPT_GONE, Response::HTTP_GONE);
         } catch (\InvalidArgumentException) {
@@ -133,11 +137,13 @@ final class FindingIntakeApiController
         }
 
         try {
-            $receipts = $valid === [] ? [] : $this->findingService->storeIntakeBatch(function () use ($request, $valid, &$results): array {
+            $receipts = $valid === [] ? [] : $this->findingService->storeFindingsAtomically(function () use ($request, $valid, &$results): array {
                 $receipts = [];
                 foreach ($valid as $index => [$input, $clientId]) {
                     try {
                         $receipts[$index] = $this->store($request, $input, $clientId);
+                    } catch (IntakeReceiptConflict) {
+                        $results[$index] = $this->invalidEntry(self::RECEIPT_CONFLICT) + ['status' => Response::HTTP_CONFLICT];
                     } catch (IntakeReceiptGone) {
                         $results[$index] = $this->invalidEntry(self::RECEIPT_GONE) + ['status' => Response::HTTP_GONE];
                     } catch (\InvalidArgumentException) {
@@ -212,7 +218,8 @@ final class FindingIntakeApiController
         );
         $scope = $browserIntake ? $this->activity->browserId($request, true) : null;
         if ($scope !== null || $clientId !== null) {
-            return $this->activity->capture($scope, $create, clientId: $clientId) + ['scope' => $scope];
+            $requestHash = $clientId === null ? null : hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+            return $this->activity->capture($scope, $create, clientId: $clientId, requestHash: $requestHash) + ['scope' => $scope];
         }
 
         return ['result' => $create()];

@@ -3,6 +3,7 @@
 const panels = new Map();
 const states = new Set(['available', 'own_active', 'busy', 'activating', 'revoked', 'closing', 'expired', 'worker_unavailable']);
 let rfbModule;
+let rfbImportAttempt = 0;
 
 function tabChannel() {
   const key = 'lbb.review.interactive.channel';
@@ -57,29 +58,41 @@ export function mountInteractivePanel(element) {
     } catch (_) { return false; }
   };
   const say = (name, text) => { get(name).textContent = text || ''; };
-  const notice = text => { say('notice', text); get('notice').hidden = !text; };
+  let actionNotice = false;
+  const notice = (text, fromAction = false) => {
+    actionNotice = fromAction;
+    say('notice', text);
+    get('notice').hidden = !text;
+  };
+  const reasonMessage = data => {
+    const reason = { checks_blocked: 'policy_blocked', stale_revision_or_busy: 'stale_revision', stale_dialog_revision: 'stale_revision', operation_failed: 'actionError' }[data.reason] || data.reason;
+    return messages[reason] || messages.actionError;
+  };
   const on = (target, name, fn, options = {}) => target.addEventListener(name, fn, { ...options, signal: lifecycle.signal });
   let retainedKey = null, previewUrl = null, previewRequest = null;
-  const clearPreview = () => {
+  const preview = get('preview'), previewOpen = get('preview-open');
+  const resetPreview = () => {
     previewRequest?.abort(); previewRequest = null;
-    get('preview').hidden = true;
     get('preview-image').hidden = true;
     get('preview-image').removeAttribute('src');
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
     say('preview-status', '');
   };
-  on(get('preview-close'), 'click', () => { clearPreview(); get('preview-open').focus(); });
-  on(element, 'keydown', event => {
-    if (event.key === 'Escape' && !get('preview').hidden) {
-      event.preventDefault(); clearPreview(); get('preview-open').focus();
-    }
+  const clearPreview = () => {
+    resetPreview();
+    if (preview.open) preview.close();
+  };
+  on(preview, 'close', () => {
+    if (preview.open) return;
+    resetPreview();
+    if (!disposed && previewOpen.getClientRects().length) previewOpen.focus();
   });
-  on(get('preview-open'), 'click', async () => {
-    if (disposed || status?.state !== 'own_active' || !retainedKey) return;
-    clearPreview();
-    get('preview').hidden = false;
-    get('preview-close').focus();
+  on(get('preview-close'), 'click', () => preview.close());
+  on(previewOpen, 'click', async () => {
+    if (disposed || preview.open || status?.state !== 'own_active' || !retainedKey) return;
+    resetPreview();
+    preview.showModal();
     const key = retainedKey, revision = status.revision;
     const request = new AbortController(); previewRequest = request;
     try {
@@ -133,11 +146,21 @@ export function mountInteractivePanel(element) {
   });
   on(document, 'fullscreenchange', syncFullscreen);
   on(document, 'keydown', event => {
-    if (document.querySelector('dialog[open]')) return;
-    if (layoutFullscreen && event.key === 'Escape') {
-      event.preventDefault(); event.stopImmediatePropagation();
-      leaveLayoutFullscreen(); fullscreenButton.focus();
+    if (event.key !== 'Escape') return;
+    const openDialog = document.querySelector('dialog:modal');
+    if (openDialog && openDialog !== preview) return;
+    if (preview.open) {
+      preview.close();
+    } else if (confirmation && (element.contains(event.target) || layoutFullscreen)) {
+      get('confirm-no').click();
+    } else if (layoutFullscreen && !(event.target === liveCanvas && rfb && !screen.hidden)) {
+      leaveLayoutFullscreen();
+      fullscreenButton.focus();
+    } else {
+      return;
     }
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }, { capture: true });
 
   // Let noVNC's canvas and native controls handle events before stopping them
@@ -264,6 +287,7 @@ export function mountInteractivePanel(element) {
     say('expiry', messages.expires.replace('{value}', `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`));
     if (seconds === 0 && status?.state === 'own_active') {
       status = { ...status, state: 'expired', reconnect: false };
+      notice('');
       disconnect(); closeConfirmation(); clearPreview(); retainedKey = null;
       get('retained').hidden = true; get('dialog').hidden = true; get('capture').hidden = true; say('state', messages.expired);
       element.dataset.state = 'expired'; showButtons();
@@ -275,7 +299,14 @@ export function mountInteractivePanel(element) {
     const revision = status.revision;
     say('connection', messages.connecting); showButtons();
     try {
-      rfbModule ||= import('/vendor/novnc/core/rfb.js');
+      if (!rfbModule) {
+        const source = '/vendor/novnc/core/rfb.js' + (rfbImportAttempt ? '?retry=' + rfbImportAttempt : '');
+        rfbModule = import(source).catch(error => {
+          rfbModule = undefined;
+          ++rfbImportAttempt;
+          throw error;
+        });
+      }
       const { default: RFB } = await rfbModule;
       if (disposed || pending || status?.state !== 'own_active' || status.revision !== revision || status.captureLocked) return;
       const url = new URL(`${base}/vnc`, location.origin);
@@ -290,7 +321,7 @@ export function mountInteractivePanel(element) {
         if (rfb !== client || disposed) return;
         connecting = false;
         liveCanvas = screen.querySelector('canvas');
-        if (liveCanvas) { liveCanvas.tabIndex = 0; liveCanvas.setAttribute('aria-label', screen.getAttribute('aria-label')); }
+        if (liveCanvas) { liveCanvas.tabIndex = 0; liveCanvas.setAttribute('aria-label', screen.dataset.novncScreenLabel); }
         lastFrame.hidden = true; get('placeholder').hidden = true;
         say('connection', messages.connected); showButtons();
       });
@@ -320,6 +351,7 @@ export function mountInteractivePanel(element) {
     if (status && (status.revision !== data.revision || status.state !== data.state || Boolean(status.captureLocked) !== Boolean(data.captureLocked)
       || status.captureFinalized !== data.captureFinalized || status.dialogCapture?.revision !== data.dialogCapture?.revision
       || selectedCandidate(status) !== selectedCandidate(data) || pocSnapshot(status) !== pocSnapshot(data))) closeConfirmation();
+    const stateChanged = element.dataset.state !== data.state || element.dataset.revision !== String(data.revision);
     status = data;
     element.dataset.state = data.state;
     element.dataset.revision = String(data.revision);
@@ -355,10 +387,13 @@ export function mountInteractivePanel(element) {
     get('retained').hidden = !retained;
     say('retained-message', typeof retained?.message === 'string' ? retained.message.slice(0, 10000) : '');
     say('retained-meta', retained ? [retained.capturedAt, retained.pageUrl].filter(value => typeof value === 'string').join(' · ') : '');
-    const reason = { checks_blocked: 'policy_blocked', stale_revision_or_busy: 'stale_revision', stale_dialog_revision: 'stale_revision', operation_failed: 'actionError' }[data.reason] || data.reason;
-    notice(reason ? (messages[reason] || messages.actionError) : '');
+    if (data.reason) notice(reasonMessage(data), actionNotice && !stateChanged);
+    else if (stateChanged || !actionNotice) notice('');
     showButtons();
-    if (own && !data.captureLocked) void connect();
+    if (own && !data.captureLocked) {
+      if (rfb && socketRevision === data.revision) rfb.viewOnly = false;
+      else void connect();
+    }
   };
   const refresh = () => {
     if (disposed || !channel || pending) return Promise.resolve();
@@ -377,7 +412,7 @@ export function mountInteractivePanel(element) {
     } catch (_) {
       if (!disposed && version === epoch && !pending) {
         disconnect(true); closeConfirmation(); status = undefined;
-        say('state', messages.statusError); clearPreview(); retainedKey = null; get('retained').hidden = true; get('dialog').hidden = true; get('capture').hidden = true; notice(messages.statusError); showButtons();
+        say('state', messages.statusError); clearPreview(); retainedKey = null; get('retained').hidden = true; get('dialog').hidden = true; get('capture').hidden = true; if (!actionNotice) notice(messages.statusError); showButtons();
       }
     } finally { statusRequest = undefined; }
     })();
@@ -402,7 +437,7 @@ export function mountInteractivePanel(element) {
       || (status.captureLocked && !finalized()))) { void refresh(); return; }
     if (expected.revision !== undefined && expected.revision !== status.revision) { void refresh(); return; }
     const revision = status.revision;
-    pending = true; ++epoch; closeConfirmation(); showButtons();
+    pending = true; ++epoch; notice(''); closeConfirmation(); showButtons();
     // Stop local input immediately; the gateway enforces the authoritative gate.
     if (rfb) rfb.viewOnly = true;
     const body = new URLSearchParams({
@@ -419,6 +454,7 @@ export function mountInteractivePanel(element) {
       body.set('pocMode', expected.pocMode);
       if (expected.pocMode !== 'keep') body.set('pocUrl', expected.pocUrl);
     }
+    let redirected = false, applied = false;
     try {
       const response = await fetch(action === 'save' ? `${base}/save` : isDialogAction ? `${base}/dialog/${action.slice(7)}` : `${base}/lease/${action}`, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store', body,
@@ -426,20 +462,35 @@ export function mountInteractivePanel(element) {
         signal: AbortSignal.any([lifecycle.signal, AbortSignal.timeout(120000)]),
       });
       if (disposed) return;
-      if (response.redirected && response.ok && redirect(response.url)) return;
+      if (response.redirected && response.ok && redirect(response.url)) {
+        redirected = true;
+        return;
+      }
       const data = await response.json();
-      if (response.ok && redirect(data.redirect)) return;
+      if (response.ok && redirect(data.redirect)) {
+        redirected = true;
+        return;
+      }
+      if (!response.ok && !Number.isSafeInteger(data.revision)) {
+        notice(response.status === 503 ? messages.worker_unavailable : reasonMessage(data), true);
+        return;
+      }
       pending = false;
       applyStatus(data);
-      if (!response.ok) notice(messages[['stale_dialog_revision', 'stale_revision_or_busy'].includes(data.reason) ? 'stale_revision' : data.reason] || messages.actionError);
-      // A successful operation may keep the same authorized stream (e.g. an
-      // unsuccessful capture); reopen only after fresh status confirms ownership.
+      applied = true;
+      if (!response.ok) notice(reasonMessage(data), true);
       if (rfb && status.state === 'own_active' && !status.captureLocked && status.revision === revision) rfb.viewOnly = false;
     } catch (_) {
-      if (!disposed) { disconnect(true); status = undefined; clearPreview(); retainedKey = null; get('retained').hidden = true; get('dialog').hidden = true; get('capture').hidden = true; notice(messages.actionError); }
+      if (!disposed) { disconnect(true); notice(messages.actionError, true); }
     } finally {
       pending = false;
-      if (!disposed) { showButtons(); void refresh(); }
+      if (!disposed && !redirected) {
+        showButtons();
+        if (!applied) {
+          await statusRequest;
+          void refresh();
+        }
+      }
     }
   };
   let polling = false;
@@ -456,7 +507,7 @@ export function mountInteractivePanel(element) {
     if (action === 'save') showPocSelection();
     get('confirm').hidden = false; showButtons();
     if (action === 'save') (get('poc').querySelector('input[type="radio"]:checked') || get('poc').querySelector('input[type="radio"]:not(:disabled)'))?.focus();
-    else get('confirm-yes').focus();
+    else get(['release', 'end-and-start', 'takeover', 'dialog-dismiss'].includes(action) ? 'confirm-no' : 'confirm-yes').focus();
   });
   on(get('confirm-yes'), 'click', () => {
     if (confirmation && confirmation.revision === status?.revision && confirmation.dialogRevision === dialogCapture()?.revision
@@ -469,9 +520,6 @@ export function mountInteractivePanel(element) {
     const action = confirmation?.action;
     closeConfirmation(); showButtons();
     buttons.find(button => button.dataset.novncAction === action)?.focus();
-  });
-  on(element, 'keydown', event => {
-    if (event.key === 'Escape' && confirmation) { event.preventDefault(); get('confirm-no').click(); }
   });
   const handle = {
     refresh() { if (!polling) { polling = true; return poll(); } return refresh(); },

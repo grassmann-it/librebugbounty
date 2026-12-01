@@ -25,7 +25,7 @@ final class ObservationTransport
         if (!is_array($value) || ($value['schema'] ?? null) !== 1) {
             return null;
         }
-        $allowed = [...self::REQUIRED_KEYS, 'error'];
+        $allowed = [...self::REQUIRED_KEYS, 'error', 'rawHtmlCharset'];
         if (array_diff(array_keys($value), $allowed) !== [] || array_diff(self::REQUIRED_KEYS, array_keys($value)) !== []) {
             return null;
         }
@@ -34,6 +34,11 @@ final class ObservationTransport
         $rawHtml = $value['rawHtml'];
         $domText = $value['domText'];
         $error = $value['error'] ?? null;
+        $charset = $value['rawHtmlCharset'] ?? null;
+        if (array_key_exists('rawHtmlCharset', $value)
+            && ($rawHtml === null || !is_string($charset) || preg_match('/^[a-z0-9][a-z0-9._:-]{0,63}$/D', $charset) !== 1)) {
+            return null;
+        }
         if (!self::nullableString($contentType, 255) || !self::nullableString($finalUrl, 8192)
             || !self::nullableString($rawHtml, 1048576) || !self::nullableString($domText, 524288)
             || !self::nullableString($error, 500)) {
@@ -87,6 +92,7 @@ final class ObservationTransport
             'domTextTruncated' => $value['domTextTruncated'],
         ];
         if ($error !== null) $normalized['error'] = $error;
+        if ($charset !== null) $normalized['rawHtmlCharset'] = $charset;
 
         return $normalized;
     }

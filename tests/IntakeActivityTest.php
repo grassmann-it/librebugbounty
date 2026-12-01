@@ -49,6 +49,7 @@ final class IntakeActivityTest extends DatabaseTestCase
         $empty = $this->activity->snapshot($this->browser, now: $now);
         self::assertNull($empty['activeSession']);
         self::assertNull($empty['resumableSession']);
+        self::assertSame(0, $empty['personalTodayCount']);
         self::assertSame(0, $empty['stats']['count']);
         self::assertSame($before, $this->rows());
         $global = $this->activity->snapshot($this->browser, 'today', 15, 'all', $now);
@@ -294,13 +295,20 @@ final class IntakeActivityTest extends DatabaseTestCase
     {
         $now = new \DateTimeImmutable('2026-10-18T00:15:00+02:00');
         $times = ['2026-10-17 21:59:59', '2026-10-17 22:00:00', '2026-10-17 22:14:59', '2026-10-17 22:15:01'];
+        $ids = [];
         foreach ($times as $index => $time) {
             $finding = $this->intake->createFinding('https://day.example.test/'.$index);
+            $ids[] = $finding->getId();
             $stored = (new \DateTimeImmutable($time.'Z'))
                 ->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
-            $this->entityManager->getConnection()->executeStatement('UPDATE finding SET submitted_at = ? WHERE id = ?', [$stored, $finding->getId()]);
+            $this->entityManager->getConnection()->update('finding', [
+                'submitted_at' => $index % 2 === 0 ? $stored : null,
+                'created_at' => $stored,
+            ], ['id' => $finding->getId()]);
         }
         $today = $this->activity->snapshot($this->browser, 'today', 15, 'all', $now);
+        self::assertSame(array_reverse($ids), array_column($today['history']['findings'], 'id'));
+        self::assertSame(0, $today['personalTodayCount']);
         self::assertSame(2, $today['stats']['count']);
         self::assertSame(2, $today['stats']['currentCount']);
         self::assertSame(0, $today['stats']['previousCount']);
@@ -309,6 +317,23 @@ final class IntakeActivityTest extends DatabaseTestCase
         self::assertSame(2, $window['stats']['count']);
         self::assertSame(1, $window['stats']['previousCount']);
         self::assertSame(0, $this->activity->snapshot($this->browser, now: $now)['stats']['count']);
+    }
+
+    public function testPersonalTodayCountsAcrossClosedSessionsAndStaysScopedToThisBrowser(): void
+    {
+        $midnight = new \DateTimeImmutable('2026-11-29T00:00:00+01:00');
+        $this->capture('https://personal.example.test/yesterday', $midnight->modify('-1 hour'));
+        $this->capture('https://personal.example.test/midnight', $midnight);
+        $this->capture('https://personal.example.test/later', $midnight->modify('+3 hours'));
+        $now = $midnight->modify('+4 hours');
+        $snapshot = $this->activity->snapshot($this->browser, now: $now);
+        self::assertSame(1, $snapshot['activeSession']['count']);
+        $this->activity->change($this->browser, 'end', $snapshot['activeSession']['id'], null, $snapshot['sessionGeneration'], $now);
+
+        $closed = $this->activity->snapshot($this->browser, now: $now);
+        self::assertNull($closed['activeSession']);
+        self::assertSame(2, $closed['personalTodayCount']);
+        self::assertSame(0, $this->activity->snapshot(null, now: $now)['personalTodayCount']);
     }
 
     #[DataProvider('sourceZoneDays')]

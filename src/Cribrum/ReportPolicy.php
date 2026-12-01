@@ -2,6 +2,8 @@
 
 namespace App\Cribrum;
 
+use App\Entity\FindingClaim;
+
 /** Pure evidence policy. No persistence, network, clock, model choice or claim mutation. */
 final class ReportPolicy
 {
@@ -97,16 +99,39 @@ final class ReportPolicy
         }
         $selection = $c['selection'] ?? [];
         $modes = [];
+        $manualComponents = [];
         foreach ($selection as $decision) if (is_array($decision) && isset($decision['component'])) $modes[$decision['component']] = $decision['mode'] ?? 'auto';
         $explicitX = ($c['explicitXssCandidate'] ?? $c['intake']['explicitXssCandidate'] ?? false) === true || ($modes['xss_confirmed'] ?? null) === 'include'
             || (bool) array_intersect(['xss', 'reflected_xss'], $c['intake']['declaredClaims'] ?? []);
         foreach (($c['claims'] ?? []) as $claim) {
             $name = $claim['claim'] ?? ''; $state = $claim['state'] ?? ''; $manual = ($claim['source'] ?? '') === 'manual';
+            $component = FindingClaim::REPORT_COMPONENTS[$name] ?? null;
+            if ($manual && $name === 'xss' && in_array($state, ['rejected', 'resolved'], true)) {
+                $modes['xss_confirmed'] = 'exclude';
+                $explicitX = false;
+                continue;
+            }
+            if ($manual && $component !== null && $name !== 'xss' && ($claim['reportSelected'] ?? false)
+                && in_array($state, ['observed', 'suspected', 'confirmed'], true)) {
+                $certainty = str_ends_with($component, '_suspected') ? 'suspected' : 'observed';
+                $manualComponents[$component] = true;
+                $components[$component] ??= $this->component($component, $certainty, []) + ['source' => 'manual'];
+                if (!empty($claim['observationId']) && $this->hash($claim['artifactSha256'] ?? null)) {
+                    $ref = $this->reference('http_observation', $claim['observationId'], $claim['artifactSha256'], $c);
+                    if (isset($claim['evidenceSpan'])) $ref['span'] = $claim['evidenceSpan'];
+                    $ref['claim'] = $name;
+                    $components[$component]['evidenceRefs'][] = $ref;
+                } elseif (!$components[$component]['evidenceRefs']) {
+                    $holds[] = $component === 'sqli_suspected' ? 'sql_basis_incomplete' : 'disclosure_basis_incomplete';
+                }
+                continue;
+            }
+            if (isset(FindingClaim::MANUAL_REPORT_TYPES[$name])) continue;
             $disclosureFacet = $disclosure && in_array($name, ['information_disclosure','error_disclosure','stack_trace'], true);
             if ($name !== 'xss' && !$disclosureFacet && !in_array($state, ['rejected','resolved','stale'], true)) $hints[] = 'claim:'.$name;
-            $component = ['xss' => 'xss_confirmed', 'sql_injection' => 'sqli_suspected', 'information_disclosure' => 'information_disclosure', 'local_file_inclusion' => 'lfi_suspected', 'remote_file_inclusion' => 'rfi_suspected'][$name] ?? null;
             if ($manual && in_array($state, ['rejected', 'resolved'], true) && $component && isset($components[$component])) $holds[] = 'manual_conflict';
-            if ($manual && ($claim['reportSelected'] ?? null) === false && $component && isset($components[$component]) && !isset($modes[$component])) $holds[] = 'selection_intent_unknown';
+            if ($manual && $name !== 'xss' && ($claim['reportSelected'] ?? null) === false
+                && $component && isset($components[$component]) && !isset($modes[$component])) $holds[] = 'selection_intent_unknown';
             if (!in_array($state, ['rejected', 'resolved', 'stale'], true) && in_array($name, ['local_file_inclusion','remote_file_inclusion'], true)) {
                 $hints[] = $name;
                 if (!isset($components[$component]) && (($modes[$component] ?? null) === 'include' || ($manual && ($claim['reportSelected'] ?? false)))) $holds[] = 'unsupported_claim';
@@ -118,15 +143,15 @@ final class ReportPolicy
             $a = $fact['attributes'] ?? [];
             if (($a['uncertaintyChangesComposition'] ?? false) === true) $holds[] = str_starts_with($fact['code'], 'sql') ? 'sql_basis_incomplete' : 'disclosure_basis_incomplete';
         }
-        $combined = $x && ($sql || $errors);
+        $combined = $x && ($modes['xss_confirmed'] ?? null) !== 'exclude' && (isset($components['sqli_suspected']) || $errors);
         foreach ($modes as $code => $mode) {
             if ($mode === 'include' && !isset($components[$code]) && $code !== 'xss_confirmed') $holds[] = $code === 'sqli_suspected' ? 'sql_basis_incomplete' : 'disclosure_basis_incomplete';
-            if ($mode === 'exclude' && isset($components[$code])) {
-                if ($combined && in_array($code, ['xss_confirmed','sqli_suspected','sql_error_observation'], true)) $holds[] = 'combined_component_excluded';
+            if ($mode === 'exclude' && isset($components[$code]) && !isset($manualComponents[$code])) {
+                if ($combined && in_array($code, ['sqli_suspected','sql_error_observation'], true)) $holds[] = 'combined_component_excluded';
                 else unset($components[$code]);
             }
         }
-        if (!isset($components['xss_confirmed'], $components['sqli_suspected']) && !isset($components['information_disclosure']) && !isset($components['xss_confirmed']) && !isset($components['sqli_suspected'])) unset($components['sql_error_observation']);
+        if (!array_intersect(['xss_confirmed', 'sqli_suspected', 'information_disclosure', 'error_disclosure'], array_keys($components))) unset($components['sql_error_observation']);
         $lane = $this->lane($components);
         $waf = $this->waf($c, $facts, $x);
         if ($waf['pending']) $holds[] = 'new_waf_block_unreviewed';
@@ -285,12 +310,13 @@ final class ReportPolicy
     private function component(string $code, string $certainty, array $refs): array { return ['code' => $code, 'certainty' => $certainty, 'evidenceRefs' => $refs]; }
     private function lane(array $p): string
     {
+        $disclosure = isset($p['information_disclosure']) || isset($p['error_disclosure']);
         if (isset($p['lfi_suspected']) || isset($p['rfi_suspected'])) {
             $suffix = isset($p['lfi_suspected'], $p['rfi_suspected']) ? 'file_inclusion_suspected' : (isset($p['lfi_suspected']) ? 'lfi_suspected' : 'rfi_suspected');
-            return isset($p['xss_confirmed']) ? 'xss_with_'.$suffix : (isset($p['sqli_suspected']) || isset($p['information_disclosure']) ? 'mixed' : $suffix);
+            return isset($p['xss_confirmed']) ? 'xss_with_'.$suffix : (isset($p['sqli_suspected']) || $disclosure ? 'mixed' : $suffix);
         }
-        if (isset($p['xss_confirmed'])) return isset($p['sqli_suspected']) ? 'xss_with_sqli_suspected' : (isset($p['sql_error_observation']) ? 'xss_with_sql_error' : (isset($p['information_disclosure']) ? 'xss_with_disclosure' : 'xss'));
-        return isset($p['sqli_suspected']) ? 'sqli_suspected' : (isset($p['information_disclosure']) ? 'information_disclosure' : 'none');
+        if (isset($p['xss_confirmed'])) return isset($p['sqli_suspected']) ? 'xss_with_sqli_suspected' : (isset($p['sql_error_observation']) ? 'xss_with_sql_error' : ($disclosure ? 'xss_with_disclosure' : 'xss'));
+        return isset($p['sqli_suspected']) ? 'sqli_suspected' : ($disclosure ? 'information_disclosure' : 'none');
     }
     private function coverage(array $c): array
     {

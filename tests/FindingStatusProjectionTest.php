@@ -31,6 +31,23 @@ final class FindingStatusProjectionTest extends DatabaseTestCase
         parent::tearDown();
     }
 
+    public function testPromotedCaptureUsesItsBoundPocUrlInTheBatchProjection(): void
+    {
+        $finding = $this->storedFinding('promoted-capture');
+        $poc = $finding->getUrl().'?promoted=1';
+        $finding->setPocUrl($poc, 1);
+        $promoted = (new ScreenshotJob())->setFinding($finding)->setUrl($finding->getUrl())
+            ->setStatus(ScreenshotJobStatus::AVAILABLE)->setCaptureMetadata(['pocUrl' => $poc, 'queuedPocRevision' => 1]);
+        $outdated = (new ScreenshotJob())->setFinding($finding)->setUrl($poc)
+            ->setStatus(ScreenshotJobStatus::FAILED)->setCaptureMetadata(['pocUrl' => $finding->getUrl(), 'queuedPocRevision' => 1]);
+        $this->entityManager->persist($promoted);
+        $this->entityManager->persist($outdated);
+        $this->entityManager->flush();
+
+        $latest = $this->entityManager->getRepository(ScreenshotJob::class)->latestCurrentForFindings([$finding->getId()]);
+        self::assertSame($promoted, $latest[$finding->getId()] ?? null);
+    }
+
     public function testMachineCanConfirmWhileTheHumanVerdictIsOpen(): void
     {
         $finding = $this->storedFinding('current');

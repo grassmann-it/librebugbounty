@@ -15,7 +15,7 @@ final class SystemHealthService
 {
     public const RECHECK_STALE_SECONDS = 600;
     public const SCREENSHOT_STALE_SECONDS = 300;
-    private const BACKGROUND_STALE_SECONDS = [WorkerHeartbeatService::UPDATE => 60];
+    private const BACKGROUND_STALE_SECONDS = [WorkerHeartbeatService::REPORT => 300, WorkerHeartbeatService::UPDATE => 60];
 
     public function __construct(
         private readonly Connection $connection,

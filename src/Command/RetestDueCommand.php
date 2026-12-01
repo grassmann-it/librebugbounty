@@ -4,6 +4,7 @@ namespace App\Command;
 
 use App\Repository\FindingRepository;
 use App\Service\RetestService;
+use App\Service\SettingsService;
 use App\Value\FindingStatus;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -18,6 +19,7 @@ final class RetestDueCommand extends Command
     public function __construct(
         private readonly FindingRepository $findings,
         private readonly RetestService $retestService,
+        private readonly SettingsService $settings,
     ) {
         parent::__construct();
     }
@@ -48,6 +50,11 @@ final class RetestDueCommand extends Command
         $olderThan = $this->parseAge((string) $input->getOption('older-than'));
         $limit = max(1, (int) $input->getOption('limit'));
         $execute = (bool) $input->getOption('execute');
+        if ($execute && !$this->settings->isPeriodicRecheckEnabled()) {
+            $io->note('Periodic rechecks are disabled.');
+
+            return Command::SUCCESS;
+        }
         $browser = (string) $input->getOption('browser');
         $screenshot = (bool) $input->getOption('screenshot');
         $timeout = (int) $input->getOption('timeout');

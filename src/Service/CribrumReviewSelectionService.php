@@ -19,7 +19,96 @@ final class CribrumReviewSelectionService
         private readonly CribrumClaimService $claims,
         private readonly CribrumObservationStore $observations,
         private readonly CribrumRuleReviewService $ruleReview,
+        private readonly ReportProjectionService $reports,
     ) {}
+
+    public const MISSED_SQL_RULE = 'manual/missed_sql_error';
+
+    public function manualOptions(Finding $finding, string $type, ?array $rows = null, bool $includeUpgrade = true): ?array
+    {
+        $state = FindingClaim::MANUAL_REPORT_TYPES[$type]['state'] ?? null;
+        if ($state === null || $finding->isDiscarded() || !$this->reports->available()) return null;
+
+        $db = $this->entityManager->getConnection();
+        $claim = $db->fetchAssociative('SELECT revision, state, observation_id FROM finding_claim WHERE finding_id=? AND claim=?', [$finding->getId(), $type]);
+        $active = ($claim['state'] ?? null) === $state;
+        $observation = $this->observations->latestStoredId($finding->getId(), $finding->getPocRevision(),
+            $finding->getPocUrl(), WorkerProofResolver::requestContextSha256($finding), $active ? $claim['observation_id'] : null);
+        $error = $includeUpgrade && $type === FindingClaim::SQL_SUSPICION ? $this->errorProposal($rows ?? $this->view($finding)['rows']) : null;
+        $upgrade = $error === null ? null : $this->entityManager->find(HttpObservation::class, $error['proposalObservationId']);
+
+        return [
+            'revision' => (int) ($claim['revision'] ?? 0),
+            'active' => $active,
+            'observationId' => $observation,
+            'canAdd' => $observation !== null && (!$active || $claim['observation_id'] !== $observation),
+            'upgradeId' => $upgrade?->getArtifactSha256() !== null && (!$active || $claim['observation_id'] !== $upgrade->getId()) ? $upgrade->getId() : null,
+        ];
+    }
+
+    public function changeManualClaim(Finding $finding, string $type, int $revision, ?string $observationId, string $excerpt, bool $promote = false): void
+    {
+        $db = $this->entityManager->getConnection();
+        $db->transactional(function () use ($db, $finding, $type, $revision, $observationId, $excerpt, $promote): void {
+            $db->executeStatement('UPDATE finding SET id=id WHERE id=?', [$finding->getId()]);
+            $this->entityManager->refresh($finding);
+            $options = $this->manualOptions($finding, $type, includeUpgrade: false);
+            if ($options === null || $options['revision'] !== $revision) {
+                throw new \UnexpectedValueException('manual_claim.changed');
+            }
+            if ($observationId === null) {
+                if (!$options['active']) throw new \UnexpectedValueException('manual_claim.changed');
+                $current = $this->entityManager->find(FindingClaim::class, ['finding' => $finding, 'claim' => $type]);
+                $this->entityManager->refresh($current);
+                $this->claims->apply($finding, $type, 'rejected', false, 'manual', reason: 'Manual claim removed',
+                    observationId: $current->observationId, expectedRevision: $revision, evidenceSpan: $current->evidenceSpan);
+            } else {
+                $error = $promote && $type === FindingClaim::SQL_SUSPICION ? $this->errorProposal($this->view($finding)['rows']) : null;
+                if ((!$promote && !$options['canAdd'])
+                    || $observationId !== ($promote ? ($error['proposalObservationId'] ?? null) : $options['observationId'])) {
+                    throw new \UnexpectedValueException('manual_claim.changed');
+                }
+                $observation = $this->entityManager->find(HttpObservation::class, $observationId);
+                if (!$observation instanceof HttpObservation || !$this->observations->matchesCurrentRequest($finding, $observation)) {
+                    throw new \UnexpectedValueException('manual_claim.changed');
+                }
+                try {
+                    $body = $this->observations->load($observation);
+                } catch (\RuntimeException|\JsonException|\InvalidArgumentException) {
+                    throw new \UnexpectedValueException('manual_claim.evidence_unavailable');
+                }
+                $span = trim($excerpt) === '' ? null : $this->locateExcerpt($body, $excerpt);
+                $this->claims->apply($finding, $type, FindingClaim::MANUAL_REPORT_TYPES[$type]['state'], true, 'manual', $error['ruleIds'] ?? [],
+                    $promote ? 'Promoted from error disclosure' : 'Manual finding recorded', $observationId,
+                    expectedRevision: $revision, evidenceSpan: $span);
+                if ($promote) {
+                    $classification = $observation->getClassification() ?? [];
+                    $version = $classification['classifierVersion'] ?? 'unknown';
+                    $evidence = array_merge(...array_column($error['ruleProvenance'], 'evidenceIds'));
+                    $this->ruleReview->raise($finding->getId(), $type, self::MISSED_SQL_RULE, $observationId,
+                        $version, $this->packVersion($classification, $error['ruleIds'][0] ?? ''), $evidence);
+                }
+            }
+            $this->reports->refresh($finding);
+        });
+    }
+
+    private function errorProposal(array $rows): ?array
+    {
+        $row = array_column($rows, null, 'claim')['error_disclosure'] ?? null;
+        return ($row['suggestedState'] ?? null) === 'observed' && !empty($row['proposalObservationId']) ? $row : null;
+    }
+
+    private function locateExcerpt(array $body, string $excerpt): array
+    {
+        foreach (['dom' => $body['domText'], 'html' => $body['rawHtml']] as $representation => $text) {
+            $start = $text === null ? false : strpos($text, $excerpt);
+            if ($start !== false) {
+                return ['representation' => $representation, 'startByte' => $start, 'endByte' => $start + strlen($excerpt)];
+            }
+        }
+        throw new \InvalidArgumentException('manual_claim.excerpt_missing');
+    }
 
     /** @return array{rows:list<array<string,mixed>>,observationId:?string} */
     public function view(Finding $finding): array
@@ -70,7 +159,8 @@ final class CribrumReviewSelectionService
                 if ($row['source'] === null || $row['source'] === 'classifier') $row['observationId'] = $observation->getId();
                 $legacyOnlyXss = $key === 'xss' && $row['ruleIds'] !== []
                     && array_diff($row['ruleIds'], ['builtin/reflection']) === [];
-                if ($row['source'] !== 'manual' && !$legacyOnlyXss && !in_array($row['state'], ['rejected', 'resolved', 'stale'], true)) {
+                if ($row['source'] !== 'manual' && !$legacyOnlyXss && $key !== 'sql_injection'
+                    && !in_array($row['state'], ['rejected', 'resolved', 'stale'], true)) {
                     $row['selectionSeeded'] = true;
                     $row['selectionSource'] = 'suggestion';
                 }
@@ -203,7 +293,7 @@ final class CribrumReviewSelectionService
                 } elseif ($row['selectionSeeded']) {
                     $state = $current?->state ?? $row['suggestedState'];
                     if (!in_array($state, ['observed', 'suspected', 'confirmed'], true)) throw new \UnexpectedValueException('Schwachstellenstatus hat sich geändert.');
-                    $this->claims->apply($finding, $name, 'rejected', false, 'manual', $row['ruleIds'], 'Does not apply to this case: explicit Review deselection', $row['observationId'], $current?->severity, $row['revision']);
+                    $this->claims->apply($finding, $name, 'rejected', false, 'manual', $row['ruleIds'], 'Does not apply to this case: explicit Review deselection', $row['observationId'], $current?->severity, $row['revision'], $current?->evidenceSpan);
                     $this->setFactReview($finding, $row, true);
                 }
             }

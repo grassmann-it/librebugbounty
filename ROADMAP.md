@@ -1,14 +1,19 @@
 # Roadmap
 
-This tracks the 2.2.0 “Cribrum” candidate and future directions. Candidate work
+This tracks the 2.3.0 “Officina” candidate and future directions. Candidate work
 is still subject to release acceptance; future items have no delivery date.
 Scope and order will develop through use and feedback.
 
-The current application uses SQLite, records completed contacts, and exports
-reports for manual sharing. It has no integrated email delivery or AI provider.
-See the [user guide](USAGE.md) for the current workflow.
+## 2.3.0 — Officina candidate
 
-## 2.2.0 — Cribrum candidate
+The candidate adds optional AI assistance for writing and reviewing disclosure
+emails, contact research, Gmail draft creation (drafts only, never sent
+automatically), an inbox for follow-ups and a report workflow. AI providers,
+budgets and Gmail are opt-in; without them the manual workflow works as before.
+See the [changelog](CHANGELOG.md) for the full list and the
+[user guide](USAGE.md) for the workflow.
+
+## 2.2.0 — Cribrum (released, historical)
 
 Implemented in the candidate:
 

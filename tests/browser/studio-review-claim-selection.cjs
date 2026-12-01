@@ -1,18 +1,22 @@
-/* Run with STUDIO_REVIEW_ONLY=claims python3 tests/browser/run_review.py. */
+/* Isolated mixed finding only:
+ *   ddev exec env STUDIO_BROWSER_ROOT=/tmp/librebugbounty-studio-review-claim-selection-RUN STUDIO_CLAIM_SELECTION_FIXTURE=1 php tests/Support/studio_review_browser_router.php init
+ *   ddev exec env STUDIO_BROWSER_ROOT=/tmp/librebugbounty-studio-review-claim-selection-RUN STUDIO_CLAIM_SELECTION_FIXTURE=1 php -S 0.0.0.0:8098 -t public tests/Support/studio_review_browser_router.php
+ *   docker exec -e STUDIO_BROWSER_BASE=http://web:8098 -e STUDIO_BROWSER_OUTPUT=/tmp/librebugbounty-review-claim-selection ddev-librebugbounty-playwright node /var/www/html/tests/browser/studio-review-claim-selection.cjs
+ */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium, request } = require('../../playwright-worker/node_modules/playwright');
 
-const base = process.env.STUDIO_BROWSER_BASE;
+const base = process.env.STUDIO_BROWSER_BASE || 'http://web:8098';
 const origin = new URL(base).origin;
 const output = process.env.STUDIO_BROWSER_OUTPUT || '/tmp/librebugbounty-review-claim-selection';
 assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
 
 (async () => {
   await fs.mkdir(output, { recursive: true });
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  const browser = await chromium.launch({ headless: true });
   const contexts = [], outside = [], errors = [];
   const api = await request.newContext();
   const snapshot = async () => {
@@ -100,6 +104,15 @@ assert.ok(['web', 'localhost', '127.0.0.1'].includes(new URL(base).hostname));
     assert.equal(await choice(page, 'sql_injection').isChecked(), true);
     assert.match(await badge(page, 'sql_injection').innerText(), /Verdacht/);
     assert.equal(await choice(page, 'component:sql_error_observation').isChecked(), true);
+    const manualClaim = page.locator('#manual-sql details');
+    await page.locator('#review-main').focus();
+    await page.keyboard.press('Meta+s');
+    assert.equal(await manualClaim.evaluate(element => element.open), false);
+    await page.keyboard.press('s');
+    assert.equal(await manualClaim.evaluate(element => element.open), true);
+    assert.equal(await page.locator('#manual-sql textarea').evaluate(element => element === document.activeElement), true);
+    await manualClaim.locator('summary').click();
+    await page.locator('#review-main').focus();
     assert.match(await badge(page, 'component:sql_error_observation').innerText(), /SQL-Fehler.*Beobachtet/s);
     assert.match(await badge(page, 'observation:input_reflected').innerText(), /Eingabe reflektiert/);
     assert.match(await page.locator('[data-review-claim-count]').innerText(), /^\d+\/\d+$/);

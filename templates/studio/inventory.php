@@ -51,7 +51,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" class="studio-list-main" id="findings"<?= !$isWorkbasket ? ' data-density="'.($compactInventory ? 'compact' : 'standard').'"' : '' ?>>
+    <main id="main" tabindex="-1" class="studio-list-main"<?= !$isWorkbasket ? ' data-density="'.($compactInventory ? 'compact' : 'standard').'"' : '' ?>>
       <div class="studio-list-heading">
         <h1><?= $escape($t($isWorkbasket ? 'Arbeitskorb' : 'Bestand')) ?></h1>
         <?php if ($message !== null && $message !== ''): ?><p class="studio-list-feedback" data-tone="success" role="status"><?= $escape($message) ?></p><?php endif; ?>
@@ -199,7 +199,7 @@ ob_start();
             </label>
             <nav class="lbb-segment studio-list-density" aria-label="<?= $escape($t('Dichte')) ?>">
               <?php foreach (['standard' => 'Standard', 'compact' => 'Kompakt'] as $density => $label): ?>
-                <a href="<?= $escape($returnPath.(str_contains($returnPath, '?') ? '&' : '?').'density='.$density) ?>"<?= $compactInventory === ($density === 'compact') ? ' aria-current="page"' : '' ?>><?= $escape($t($label)) ?></a>
+                <a href="<?= $escape($path.'?'.http_build_query(array_replace($listQuery, ['density' => $density]), '', '&', PHP_QUERY_RFC3986)) ?>"<?= $compactInventory === ($density === 'compact') ? ' aria-current="page"' : '' ?>><?= $escape($t($label)) ?></a>
               <?php endforeach; ?>
             </nav>
           <?php endif; ?>
@@ -230,7 +230,8 @@ ob_start();
           </div>
         <?php endif; ?>
 
-        <?php if (!$isWorkbasket) require __DIR__.'/inventory-selection.php'; ?>
+        <?php // The workbasket has no row checkboxes, so a stored Bestand selection must not become actionable there.
+        if (!$isWorkbasket) require __DIR__.'/inventory-selection.php'; ?>
         <div class="studio-list-pagination">
           <form method="get" action="<?= $escape($path) ?>" id="page-size-form" class="studio-list-page-size">
             <?php foreach ($view->filterQuery as $name => $value): ?><?php foreach (is_array($value) ? $value : [$value] as $item): ?><input type="hidden" name="<?= $escape($name.(is_array($value) ? '[]' : '')) ?>" value="<?= $escape($item) ?>"><?php endforeach; ?><?php endforeach; ?>
@@ -277,5 +278,4 @@ ob_start();
   <script src="/js/studio-inventory-selection.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/studio-inventory-selection.js'), 0, 16) ?>" defer></script>
 <?php
 $pageEnd = ob_get_clean();
-$mainId = 'findings';
 require __DIR__.'/layout.php';

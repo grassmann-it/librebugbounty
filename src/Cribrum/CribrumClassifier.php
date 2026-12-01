@@ -4,7 +4,8 @@ namespace App\Cribrum;
 
 final class CribrumClassifier
 {
-    private const VERSION = 'cribrum-1.3.8';
+    private const VERSION = 'cribrum-1.3.11';
+    private const SQL_ERROR_WINDOW = 512;
 
     private const DETECTOR_FAMILIES = [
         'reflection-triage-v1' => ['reflection'],
@@ -61,18 +62,41 @@ final class CribrumClassifier
         $text = $input->domText;
         if ($text === null && $raw !== null) {
             try {
-                $text = trim(Detector\CheckedRegex::replace('/\s+/u', ' ', html_entity_decode(strip_tags($raw), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+                $text = ObservationInput::textFromHtml($raw);
             } catch (\Throwable $error) {
                 $engineIssues[] = $this->engineIssue('text_preparation', 'raw', $error);
             }
         }
         $signals = [];
+        $reflectedQuery = Detector\ReflectedSqlQuery::representation($raw, $input->domText, $input->url, $input->payload);
+        if ($reflectedQuery !== null) {
+            $signals[] = ['kind' => Detector\ReflectedSqlQuery::REVIEW_HINT_KIND, 'code' => 'internal_information_exposed',
+                'pack' => 'builtin', 'version' => self::VERSION, 'rule' => 'reflected-sql-query',
+                'representation' => $reflectedQuery, 'phrase' => 'Request-bound SQL query text', 'mode' => 'active', 'shadow' => false];
+        }
         $merged = [];
         $detectorsEvaluated = [];
         $detectorFailure = false;
         $evaluationRuns = [];
         $queryValues = [...$this->queryValues($input->url, $engineIssues, 'input_url_query'), ...$this->queryValues($input->finalUrl ?? '', $engineIssues, 'final_url_query')];
         $context = $this->context($input, $raw, $text, $engineIssues, $queryValues);
+        ['raw' => $reflectionRaw, 'dom_text' => $reflectionText] = $input->serverRepresentations();
+        if ($input->domText === null && $reflectionRaw !== null) $reflectionText = $text;
+        $reflectionContext = $reflectionRaw === $raw && $reflectionText === $text
+            ? $context : $this->context($input, $reflectionRaw, $reflectionText, $engineIssues, $queryValues);
+        $localSqlError = null;
+        try { $localSqlError = $this->sqlErrorWithRequestValue($input, $queryValues); }
+        catch (\Throwable $error) { $engineIssues[] = $this->engineIssue('builtin_sql_error_request_value', null, $error); }
+        $observedDiagnostics = (new DiagnosticClaimAdapter())->evaluate($input);
+        $databaseError = Detector\DatabaseErrorText::representation($raw, $input->domText)
+            ?? Detector\DatabaseErrorText::fromObservations($observedDiagnostics['sqlObservations'], $raw ?? $input->domText ?? '');
+        if ($databaseError !== null) {
+            // This routes a stored response to Error Lead review without creating a claim or report fact.
+            $signals[] = ['kind' => Detector\DatabaseErrorText::REVIEW_HINT_KIND, 'code' => 'sql_error_observed',
+                'pack' => 'builtin', 'version' => self::VERSION, 'rule' => 'database-error-text',
+                'representation' => $databaseError, 'phrase' => 'Database diagnostic text', 'mode' => 'active', 'shadow' => false];
+        }
+        $hasStackFrames = array_any($observedDiagnostics['suggestions'], static fn (ClaimSuggestion $suggestion): bool => $suggestion->claim === Taxonomy::STACK_TRACE);
         // Source-bound carriers use a wider request-value set than the core
         // context: a payload is frequently carried in the path rather than the
         // query string. Path values stay out of the context needles, because a
@@ -82,6 +106,8 @@ final class CribrumClassifier
         foreach ($loaded['packs'] as $pack) {
             $shareCoreMatches = $this->repository->isShippedCore($pack);
             foreach ($pack->rules as $rule) {
+                $ruleRaw = $rule->claim === Taxonomy::XSS ? $reflectionRaw : $raw;
+                $ruleText = $rule->claim === Taxonomy::XSS ? $reflectionText : $text;
                 try {
                     if ($rule->detector !== null) {
                         $detector = match ($rule->detector) {
@@ -131,20 +157,38 @@ final class CribrumClassifier
                     $exclusion = null;
                     // Preserve ordered operands and gates; emission remains per original rule.
                     $matcherKey = $shareCoreMatches ? serialize([
-                        $rule->representation, $rule->any, $rule->all, $rule->excludes, $rule->context, $rule->minStatus,
+                        $rule->representation, $rule->any, $rule->all, $rule->excludes, $rule->context, $rule->minStatus, $rule->claim === Taxonomy::XSS,
                     ]) : null;
                     if ($matcherKey !== null && array_key_exists($matcherKey, $coreMatches)) {
                         [$match, $exclusion] = $coreMatches[$matcherKey];
                     } else {
-                        $match = $this->match($rule, $input, $raw, $text, $context, $exclusion);
+                        $match = $this->match($rule, $input, $ruleRaw, $ruleText,
+                            $rule->claim === Taxonomy::XSS ? $reflectionContext : $context, $exclusion);
                         // Exceptions follow each rule's existing catch path and are never cached.
                         if ($matcherKey !== null) $coreMatches[$matcherKey] = [$match, $exclusion];
+                    }
+                    if ($match !== null && $pack->id === 'core' && str_starts_with($rule->id, 'database/ora-')) {
+                        if (Detector\CheckedRegex::match('/\bORA-\d{5}\b/i', $rule->representation === 'raw' ? $ruleRaw : $ruleText, $oracle) === 1) {
+                            $match['phrase'] = $oracle[0];
+                        } else {
+                            $match = null;
+                            $exclusion = 'No numeric Oracle diagnostic code matched';
+                        }
+                    }
+                    if ($match !== null && $pack->id === 'core' && $rule->claim === Taxonomy::SQL_INJECTION
+                        && mb_stripos($localSqlError?->spans[0]['excerpt'] ?? '', $match['phrase'], 0, 'UTF-8') === false) {
+                        $match = null;
+                        $exclusion = 'No request value near a database diagnostic';
+                    }
+                    if ($match !== null && $pack->id === 'core' && str_starts_with($rule->id, 'stack/') && !$hasStackFrames) {
+                        $match = null;
+                        $exclusion = 'No structured stack frames matched';
                     }
                     if ($evaluations !== null) $evaluations[] = [
                         'pack' => $pack->id, 'version' => $pack->version, 'rule' => $rule->id,
                         'outcome' => $match === null ? 'excluded' : 'hit',
                         'exclusion' => $exclusion, 'shadow' => $rule->shadow,
-                        'span' => $match === null ? null : $this->span($rule->representation, $rule->representation === 'raw' ? $raw : $text, $match['phrase']),
+                        'span' => $match === null ? null : $this->span($rule->representation, $rule->representation === 'raw' ? $ruleRaw : $ruleText, $match['phrase']),
                     ];
                 } catch (\Throwable $error) {
                     if ($rule->detector !== null) {
@@ -178,7 +222,7 @@ final class CribrumClassifier
                 if ($rule->shadow) continue;
                 // Explicit active triage supersedes the old page-wide SQL/file suspicion heuristics.
                 if ($this->candidateMode === 'active' && in_array($rule->claim, [Taxonomy::SQL_INJECTION, Taxonomy::LOCAL_FILE_INCLUSION, Taxonomy::REMOTE_FILE_INCLUSION], true)) continue;
-                $span = $this->span($representation, $representation === 'raw' ? $raw : $text, $phrase);
+                $span = $this->span($representation, $representation === 'raw' ? $ruleRaw : $ruleText, $phrase);
                 $suggestion = new ClaimSuggestion($rule->claim, $rule->state, $rule->score, [$pack->id.'/'.$rule->id], [$rule->reason], $span === null ? [] : [$span]);
                 $key = $rule->claim;
                 $previous = $merged[$key] ?? null;
@@ -199,13 +243,14 @@ final class CribrumClassifier
         // Qualified diagnostics are meaningful even when a broken application
         // returns HTTP 200. This does not activate candidate facts or certify
         // candidate coverage, and never promotes a diagnostic to SQL injection.
-        $observedDiagnostics = (new DiagnosticClaimAdapter())->evaluate($input);
         $engineIssues = [...$engineIssues, ...$observedDiagnostics['issues']];
         foreach ($observedDiagnostics['suggestions'] as $suggestion) {
             $previous = $merged[$suggestion->claim] ?? null;
             if ($previous === null || $previous->state !== Taxonomy::OBSERVED || $suggestion->score > $previous->score) {
                 $merged[$suggestion->claim] = $suggestion;
-            } elseif ($suggestion->score === $previous->score) {
+            } elseif ($suggestion->score === $previous->score || in_array('builtin/sql_observation', $suggestion->ruleIds, true)) {
+                // Keep the SQL rule ID for the diagnostic badge even when
+                // a generic error rule supplies the higher score.
                 $merged[$suggestion->claim] = $this->merge($previous, $suggestion);
             }
             $rule = substr($suggestion->ruleIds[0], strlen('builtin/'));
@@ -236,12 +281,15 @@ final class CribrumClassifier
 
         $sqlError = null;
         try {
+            $syntaxDiagnostics = new SqlDiagnosticSuspicion();
             if ($this->candidateMode !== 'active') {
-                $sqlError = $this->sqlErrorWithRequestValue($input, $raw, $text, $queryValues)
-                    ?? (new SqlDiagnosticSuspicion())->suggest($input)
+                $sqlError = $localSqlError
+                    ?? $syntaxDiagnostics->suggest($input)
                     ?? (new SqlQueryInputSuspicion())->suggest($input)
-                    ?? (new SqlPhqlInputSuspicion())->suggest($input);
+                    ?? (new SqlPhqlInputSuspicion())->suggest($input)
+                    ?? $syntaxDiagnostics->suggestFromLocations($input, $observedDiagnostics['sqlObservations']);
             }
+            $sqlError ??= $syntaxDiagnostics->suggestFromFailedQueries($input, $observedDiagnostics['sqlObservations']);
         }
         catch (\Throwable $error) { $engineIssues[] = $this->engineIssue('builtin_sql_error_request_value', null, $error); }
         if ($sqlError !== null) {
@@ -256,7 +304,8 @@ final class CribrumClassifier
                 'representation' => $sqlError->spans[0]['representation'] ?? 'raw',
                 'phrase' => in_array(SqlPhqlInputSuspicion::RULE_ID, $sqlError->ruleIds, true)
                     ? 'PHQL parser error ... request value'
-                    : 'database syntax error ... request value',
+                    : (in_array(SqlDiagnosticSuspicion::FAILED_QUERY_RULE_ID, $sqlError->ruleIds, true)
+                        ? 'failed query diagnostic ... request parameter' : 'database syntax error ... request value'),
                 'shadow' => false,
             ];
         }
@@ -302,22 +351,23 @@ final class CribrumClassifier
             }
         }
 
-        foreach ($this->xss($input, $raw, $text) as $suggestion) {
+        foreach ($this->xss($input, $reflectionRaw, $reflectionText) as $suggestion) {
             if (!isset($merged[$suggestion->claim]) || $suggestion->score >= $merged[$suggestion->claim]->score) {
                 $merged[$suggestion->claim] = $suggestion;
             }
         }
-        foreach ($this->xssSignals($input, $raw, $text) as $signal) $signals[] = $signal;
+        foreach ($this->xssSignals($input, $reflectionRaw, $reflectionText) as $signal) $signals[] = $signal;
 
         if ($evaluations !== null) {
             $builtinExclusions = [
                 'sql-query-echo' => 'No returned SQL query disclosure matched',
                 'sql-error-request-value' => 'No request-bound database syntax diagnostic matched',
+                'sql-native-error-location' => 'No native error location retained a distinctive part of a modified parameter',
                 'dialog-marker' => 'Marker or native-dialog conditions not met',
                 'reflection' => 'Marker or representation conditions not met',
                 'reflection/entity-encoded' => 'Encoded marker conditions not met',
             ];
-            foreach (['sql-query-echo', 'sql-error-request-value', 'dialog-marker', 'reflection', 'reflection/entity-encoded'] as $builtin) {
+            foreach (array_keys($builtinExclusions) as $builtin) {
                 $hit = null;
                 foreach ($merged as $suggestion) {
                     if (in_array('builtin/'.$builtin, $suggestion->ruleIds, true)) $hit = $suggestion;
@@ -329,7 +379,7 @@ final class CribrumClassifier
                     'exclusion' => $hit !== null || $encoded ? null : $builtinExclusions[$builtin],
                     'span' => $hit?->spans[0] ?? ($builtin === 'dialog-marker' && $hit !== null
                         ? $this->span('dialog', $input->dialogText, trim((string) $input->expectedEvidence))
-                        : ($encoded ? $this->span('text', $text, trim((string) $input->expectedEvidence)) : null)),
+                        : ($encoded ? $this->span('text', $reflectionText, trim((string) $input->expectedEvidence)) : null)),
                 ];
             }
         }
@@ -535,17 +585,15 @@ final class CribrumClassifier
     /** @return array{representation:string,start:int,length:int,excerpt:string}|null */
     private function span(string $representation, ?string $subject, string $phrase): ?array
     {
-        if ($subject === null) return null;
-        $offset = mb_stripos($subject, $phrase);
+        if ($subject === null || !mb_check_encoding($subject, 'UTF-8')) return null;
+        $offset = mb_stripos($subject, $phrase, 0, 'UTF-8');
         if ($offset === false) return null;
-        $start = max(0, $offset - 60);
-        $length = min(160, mb_strlen($subject) - $start);
-        $excerpt = mb_substr($subject, $start, $length);
+        $excerpt = mb_substr($subject, $offset, mb_strlen($phrase, 'UTF-8'), 'UTF-8');
 
         return [
             'representation' => $representation,
             'start' => $offset,
-            'length' => mb_strlen($phrase),
+            'length' => mb_strlen($excerpt, 'UTF-8'),
             'excerpt' => $excerpt,
         ];
     }
@@ -681,57 +729,80 @@ final class CribrumClassifier
         return null;
     }
 
-    private function sqlErrorWithRequestValue(ObservationInput $input, ?string $raw, ?string $text, array $queryValues): ?ClaimSuggestion
+    private function sqlErrorWithRequestValue(ObservationInput $input, array $queryValues): ?ClaimSuggestion
     {
-        static $diagnostics = [
-            'You have an error in your SQL syntax',
-            'MySQLSyntaxErrorException',
-            'SQLException',
-            'PostgreSQL ERROR:',
-            'syntax error at or near',
-            'SQLite3::query',
-            'SQLITE_ERROR',
-            'Unclosed quotation mark after the character string',
-            'Microsoft SQL Server',
-        ];
         $needles = $this->requestNeedles($input, $queryValues);
         if ($needles === []) return null;
 
-        foreach ([['raw', $raw], ['text', $text]] as [$representation, $subject]) {
-            if (!is_string($subject)) continue;
-            // Oracle diagnostics have a numeric error code. A bare ORA- also
-            // matches ordinary names such as hedemora-dack in reflected links.
-            $subjectDiagnostics = $diagnostics;
-            if (Detector\CheckedRegex::matchAll('/\bORA-\d{5}\b/i', $subject, $oracleCodes) > 0) {
-                $subjectDiagnostics = [...$diagnostics, ...array_unique($oracleCodes[0])];
+        // Captured text can flatten distinct HTML blocks into a single line.
+        $representation = $input->rawHtml === null ? 'text' : 'raw';
+        $subject = $input->rawHtml ?? $input->domText;
+        if ($subject === null || !mb_check_encoding($subject, 'UTF-8')) return null;
+        $boundary = $representation === 'raw'
+            ? '~[\r\n]|</?(?:article|aside|blockquote|body|dd|div|dt|footer|form|h[1-6]|header|hr|li|main|nav|p|pre|section|table|td|th|tr)\b[^<>]*>~i'
+            : '~[\r\n]~';
+
+        $signature = '~You have an error in your SQL syntax|MySQLSyntaxErrorException|\bSQLException\b|PostgreSQL ERROR:|syntax error at or near'
+            .'|SQLite3::query|SQLITE_ERROR|Unclosed quotation mark after the character string|Microsoft SQL Server|\bORA-\d{5}\b~i';
+        $offset = 0;
+        $windowBytes = 4 * self::SQL_ERROR_WINDOW;
+        while (Detector\CheckedRegex::match($signature, $subject, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            [$diagnostic, $position] = $match[0];
+            $offset = $position + strlen($diagnostic);
+            // Restrict the scan to a local UTF-8 window without copying the whole preceding page.
+            $prefix = substr($subject, max(0, $position - $windowBytes), min($position, $windowBytes));
+            $prefix = mb_substr(ltrim($prefix, "\x80..\xBF"), -self::SQL_ERROR_WINDOW, null, 'UTF-8');
+            $suffix = mb_substr(mb_strcut($subject, $offset, $windowBytes, 'UTF-8'), 0, self::SQL_ERROR_WINDOW, 'UTF-8');
+            $parts = Detector\CheckedRegex::split($boundary, $prefix);
+            $before = end($parts);
+            $after = Detector\CheckedRegex::split($boundary, $suffix, 2)[0];
+            $excerpt = $before.$diagnostic.$after;
+            if (strcasecmp($diagnostic, 'Microsoft SQL Server') === 0
+                && !Detector\CheckedRegex::match('~\b(?:error|exception|fehler|SQLSTATE)\b~i', $excerpt)) continue;
+            if (strcasecmp($diagnostic, 'SQLException') === 0
+                && !Detector\CheckedRegex::match('~^\s*:~', $after)) continue;
+
+            $carriers = [[$before, $position - strlen($before)], [$after, $offset]];
+            if (strcasecmp($diagnostic, 'You have an error in your SQL syntax') === 0
+                && Detector\CheckedRegex::match('~^;\s+check the manual that corresponds to your\b~iu', $after)) {
+                // Native near clauses are handled by SqlDiagnosticSuspicion.
+                if (!Detector\CheckedRegex::match('~^\s*(?:SELECT|UPDATE|INSERT|DELETE)\b.+\s::\s*$~iu', $before)) continue;
+                $carriers = [[$before, $position - strlen($before)]];
             }
-            foreach ($subjectDiagnostics as $diagnostic) {
-                $offset = 0;
-                while (($position = mb_stripos($subject, $diagnostic, $offset)) !== false) {
-                    // The SQL statement normally precedes its diagnostic on the
-                    // same rendered line. A reflection elsewhere on the page is
-                    // not enough to turn documentation into SQLi suspicion.
-                    $lineStart = (int) mb_strrpos(mb_substr($subject, 0, $position), "\n");
-                    $lineEnd = mb_strpos($subject, "\n", $position);
-                    $line = mb_substr($subject, $lineStart === 0 ? 0 : $lineStart + 1, ($lineEnd === false ? mb_strlen($subject) : $lineEnd) - ($lineStart === 0 ? 0 : $lineStart + 1));
-                    foreach ($needles as $needle) {
-                        if ($representation === 'raw' ? mb_stripos($line, $needle) === false : !$this->needleInSqlContext($needle, $line)) continue;
-                        $span = $this->span($representation, $subject, $line);
-                        return new ClaimSuggestion(
-                            Taxonomy::SQL_INJECTION,
-                            Taxonomy::SUSPECTED,
-                            90,
-                            ['builtin/sql-error-request-value'],
-                            ['A request value appeared inside a database syntax diagnostic.'],
-                            $span === null ? [] : [$span],
-                        );
-                    }
-                    $offset = $position + mb_strlen($diagnostic);
-                }
+            foreach ($carriers as [$carrier, $carrierOffset]) {
+                $matched = $representation === 'raw'
+                    ? $this->rawSqlRequestValue($subject, $carrier, $carrierOffset, $needles)
+                    : array_any($needles, fn (string $needle): bool => $this->needleInSqlContext($needle, $carrier));
+                if (!$matched || ($representation === 'raw' && !Detector\HtmlDiagnosticContext::eligible($subject, $position))) continue;
+                $span = [
+                    'representation' => $representation,
+                    'start' => mb_strlen(substr($subject, 0, $position - strlen($before)), 'UTF-8'),
+                    'length' => mb_strlen($excerpt, 'UTF-8'),
+                    'excerpt' => $excerpt,
+                ];
+                return new ClaimSuggestion(Taxonomy::SQL_INJECTION, Taxonomy::SUSPECTED, 90,
+                    ['builtin/sql-error-request-value'], ['A request value appeared inside a database syntax diagnostic.'], [$span]);
             }
         }
 
         return null;
+    }
+
+    private function rawSqlRequestValue(string $raw, string $carrier, int $offset, array $needles): bool
+    {
+        $views = [['text'=>$carrier, 'endpoints'=>null]];
+        if (str_contains($carrier, '&')) $views[] = Detector\HtmlEntityComparison::decode($carrier);
+        foreach ($views as ['text'=>$text, 'endpoints'=>$endpoints]) {
+            foreach ($needles as $needle) {
+                $start = 0;
+                while (($position = mb_stripos($text, $needle, $start, 'UTF-8')) !== false) {
+                    $start = $position + 1;
+                    $byte = $endpoints === null ? strlen(mb_substr($text, 0, $position, 'UTF-8')) : ($endpoints[$position] ?? null);
+                    if ($byte !== null && Detector\HtmlDiagnosticContext::eligible($raw, $offset + $byte)) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private function needleInSqlContext(string $needle, string $statement): bool

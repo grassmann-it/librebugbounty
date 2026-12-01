@@ -37,6 +37,7 @@ final class ContextTriageDetector
                 return $run->finish();
             }
             $this->evaluateBody($input, $raw, $mode);
+            $this->evaluateCapturedLocations($input, $mode);
             return $run->finish();
         } finally {
             $this->run = null;
@@ -56,6 +57,7 @@ final class ContextTriageDetector
                 return $run->finish();
             }
             $this->evaluateBody($input, $raw, $mode, true);
+            $this->evaluateCapturedLocations($input, $mode);
             return $run->finish();
         } finally {
             $this->run = null;
@@ -63,7 +65,29 @@ final class ContextTriageDetector
         }
     }
 
-    private function evaluateBody(ObservationInput $input, string $raw, string $mode, bool $diagnosticsOnly = false): void
+    private function evaluateCapturedLocations(ObservationInput $input, string $mode): void
+    {
+        if ($input->rawHtml === null) return;
+        $text = $input->serverRepresentations()['dom_text'];
+        if ($text === null || $text === $input->rawHtml || !mb_check_encoding($text, 'UTF-8')) return;
+        $this->representation = 'dom_text';
+        $this->evaluateBody($input, $text, $mode, true, true);
+    }
+
+    private function allowsCapturedLocation(string $raw, string $excerpt): bool
+    {
+        // A verbatim raw match already had its context evaluated. A path split
+        // from its line by markup must still respect an enclosing code example.
+        if (str_contains($raw, $excerpt)) return false;
+        if (CheckedRegex::match(<<<'REGEX'
+~(?:[A-Za-z]:[\\/]|/)[^<>"'\r\n():]{1,280}\.(?:php\d?|phtml|inc|pyw?|[cm]?js|jsx|tsx?|cs|vb|java)\b~i
+REGEX, $excerpt, $location) !== 1) return true;
+        $offset = strpos($raw, $location[0]);
+
+        return $offset === false || ($this->diagnosticEligible($raw, $offset) && !self::inDiagnosticExample($raw, $offset));
+    }
+
+    private function evaluateBody(ObservationInput $input, string $raw, string $mode, bool $diagnosticsOnly = false, bool $locationsOnly = false): void
     {
         $run = $this->run;
         $representation = $this->representation;
@@ -95,10 +119,21 @@ final class ContextTriageDetector
         $patterns = [
             'stack_trace' => [
                 '~\#\d{1,5}\s+(?:[A-Za-z]:[\\\\/]|(?:\\\\?/)(?:var|home|homepages|customers|srv|opt|usr|app|www|mnt|data|Users|Applications|private|tmp|is|hp|html)(?:\\\\?/))[^\r\n<>]{1,350}?\(\d{1,8}\)\s*:\s*[^\r\n<>]{1,180}~i',
-                '~\bat\s+[\w$]+(?:[.$][\w$<>]+)+\s*\([\w.$ -]{1,100}\.(?:java|cfm|cfc):\d{1,8}\)~i',
-                '~\b(?:at|bei|à|en|in)\s+[\w.]+\([^\r\n<>]{0,180}\)\s+(?:in|dans|en)\s+(?:[A-Za-z]:[\\\\/]|/)[^\r\n<>]{1,280}?\.(?:cs|vb):\s*(?:(?:line|Zeile|ligne|línea)\s*)?\d{1,8}~iu',
+                '~\bat\s+(?:[\w.-]+(?:@[\w.+-]+)?/)?[\w$]+(?:[.$][\w$<>]+)+\s*\([\w.$ -]{1,100}\.(?:java|cfm|cfc):\d{1,8}\)~i',
+                // ColdFusion frames name the absolute template path instead of a bare file name.
+                '~\bat\s+[\w$]+(?:[.$][\w$<>]+)+\s*\((?:[A-Za-z]:[\\\\/]|/)[^()\r\n<>]{1,280}\.(?:cfm|cfc|cfml):\d{1,8}\)~i',
+                '~\b(?:at|bei|à|en|in)\s+[\w.]+\([^\r\n<>]{0,180}\)\s+(?:in|dans|en)\s+(?:[A-Za-z]:[\\\\/]|/)[^\r\n<>]{1,280}?\.(?:cs|vb|aspx|ascx|asmx|ashx|asax|master|cshtml|vbhtml):\s*(?:(?:line|Zeile|ligne|línea)\s*)?\d{1,8}~iu',
                 '~<tr\b[^>]{0,200}>\s*<td\b[^>]{0,100}>\s*\#?\d{1,5}\s*</td>[\s\S]{0,250}?<td\b[^>]{0,100}>\s*(?:[A-Za-z]:[\\\\/]|/(?:var|home|srv|app|www|opt)/)[^<>]{1,280}\.(?:php|cs|java)(?::|\()\d{1,8}\)?\s*</td>[\s\S]{0,250}?</tr>~i',
                 '~<(?:frame|call)\b[^>]{0,100}>\s*<file>\s*(?:[A-Za-z]:[\\\\/]|/(?:var|home|srv|app|www|opt)/)[^<>]{1,280}</file>\s*<line>\d{1,8}</line>\s*<(?:function|method)>[^<>]{1,180}</(?:function|method)>\s*</(?:frame|call)>~i',
+                <<<'REGEX'
+~\#\d{1,5}[ \t]+(?:[A-Za-z]:[\\/]|/)[^<>\r\n()]{1,280}\.(?:php\d?|phtml|inc)\([1-9]\d{0,7}\):[ \t]+[\w\\]+(?:(?:::|->)[\w]+)?\(~
+REGEX,
+                <<<'REGEX'
+~\bFile[ \t]+["'](?:[A-Za-z]:[\\/]|/)[^"'<>\r\n]{1,280}\.(?:py|pyw)["'],[ \t]+line[ \t]+[1-9]\d{0,7}(?:,[ \t]+in[ \t]+(?:[\w.]+|<module>|&lt;module&gt;))?(?=[\s<]|$)~
+REGEX,
+                <<<'REGEX'
+~\bat[ \t]+(?:async[ \t]+)?(?:[\w.$]*(?:<anonymous>)?[ \t]+\()?(?:(?:file:///)?[A-Za-z]:[\\/]|(?:file://)?/)[^<>\r\n():]{1,280}\.(?:[cm]?js|jsx|tsx?):[1-9]\d{0,7}:\d{1,8}(?:\))?(?=[\s<]|$)~
+REGEX,
             ],
             'internal_path' => [
                 '~(?:<b>\s*)?(?:Warning|Notice|Fatal\s+error|Parse\s+error)(?:\s*</b>)?\s*:\s*(?:Undefined (?:index|array key|variable)|Trying to access array offset|file_put_contents\(|mysqli_connect\()[^\r\n]{0,600}?\bin\s+(?:<b>\s*)?(?:[A-Za-z]:[\\/]|/(?:var|container|home|homepages|customers|srv|opt|usr|app|www|mnt|data|Users|Applications|private|tmp|is|hp|html)/)[^<>\r\n]{1,300}?(?:\s*</b>)?\s+on\s+line\s+(?:<b>\s*)?[1-9]\d{0,7}(?:\s*</b>)?~i',
@@ -109,6 +144,17 @@ final class ContextTriageDetector
 REGEX,
                 '~(?:Fatal\s+error|Warning|Notice|Parse\s+error|Uncaught\s+[\w\\\\]+(?:Exception|Error))[^\r\n]{0,600}?\bin\s+(?:<b>)?(?:[A-Za-z]:[\\\\/]|(?:\\\\?/)(?:var|home|homepages|customers|srv|opt|usr|app|www|mnt|data|Users|Applications|private|tmp|is|hp)(?:\\\\?/))[^<>\r\n]{1,300}?(?:</b>)?\s+(?:on\s+line|at\s+line)\s*(?:<b>)?\d{1,8}~i',
                 '~(?:Source\s+File|Quelldatei|Fichier\s+source)\s*:\s*(?:<[^>]{1,80}>\s*){0,3}(?:[A-Za-z]:[\\\\/]|/(?:var|home|srv|app|www|opt)/)[^<>\r\n]{1,280}?(?:\s|<[^>]{1,80}>){1,8}(?:Line|Zeile|Ligne)\s*:\s*\d{1,8}~iu',
+                // PHP diagnostics under any absolute root, including deprecations and plain-text output.
+                '~(?:<b>\s*)?(?<![\w-])(?:Warning|Notice|Deprecated|Strict\s+Standards|Fatal\s+error|Parse\s+error|Catchable\s+fatal\s+error|Recoverable\s+fatal\s+error)(?:\s*</b>)?\s*:\s*[^\r\n]{1,500}?\s+in\s+(?:<b>\s*)?(?:[A-Za-z]:[\\\\/]|/)[^<>\r\n]{1,300}?\.(?:php\d?|inc|phtml|module)(?:\s*</b>)?\s+on\s+line\s+(?:<b>\s*)?[1-9]\d{0,7}(?:\s*</b>)?~',
+                // "Headers already sent" names the file and line that produced output.
+                '~\(output\s+started\s+at\s+(?:[A-Za-z]:[\\\\/]|/)[^\s<>()]{1,300}:[1-9]\d{0,7}\)~i',
+                // Absolute source locations may use either the runtime's text or file:line notation.
+                <<<'REGEX'
+~\b(?:thrown\s+in|source\s+file\s*:|(?:Warning|Notice|Deprecated|Fatal\s+error|Parse\s+error|Uncaught\s+[\w\\]+(?:Exception|Error))[^\r\n]{0,500}?\bin)\s*(?:<(?:b|strong|span)>\s*)?(?:[A-Za-z]:[\\/]|/)[^<>\r\n]{1,280}?\.(?:php\d?|phtml|inc|py|[cm]?js|jsx|tsx?|cs|vb|java)(?:\s*</(?:b|strong|span)>)?\s*(?::\s*|(?:on|at)\s+line\s+)(?:<(?:b|strong|span)>\s*)?[1-9]\d{0,7}\b~i
+REGEX,
+                <<<'REGEX'
+~(?<![\w./:\\-])(?:[A-Za-z]:[\\/]|/(?:var|home|homepages|customers|container|srv|opt|usr|app|www|mnt|data|Users|Applications|private|tmp|is|hp)/)[^\s<>":'()]{1,280}\.(?:php\d?|phtml|inc|py|[cm]?js|jsx|tsx?|cs|vb|java):[1-9]\d{0,7}(?=[\s)<]|[.,;](?:\s|$)|$)~
+REGEX,
             ],
             'source_location' => [
                 '~(?:Microsoft\s+(?:VBScript|JET|OLE\s+DB)|Active\s+Server\s+Pages)[^<>\r\n]{0,220}?(?:error|Fehler)[\s\S]{0,350}?/(?:[\w.-]+/){0,12}[\w.-]+\.asp\s*,\s*(?:line|Zeile)\s+\d{1,8}~i',
@@ -117,11 +163,13 @@ REGEX,
         $this->family = 'disclosure';
         $seen = [];
         foreach ($patterns as $kind => $family) {
+            if ($locationsOnly && $kind === 'source_location') continue;
             foreach ($family as $index => $pattern) {
-                $this->stage('disclosure', 'signature.'.$kind.'.'.$index, $representation, function () use ($find, $pattern, $kind, $index, &$seen, $emit, $raw, $input): void {
+                $this->stage('disclosure', 'signature.'.$kind.'.'.$index, $representation, function () use ($find, $pattern, $kind, $index, &$seen, $emit, $raw, $input, $locationsOnly): void {
                     foreach ($find($pattern) as $match) {
                         $key = $kind.':'.$match[1];
-                        if ($kind === 'internal_path' && $index === 0 && (!$this->diagnosticEligible($raw, $match[1]) || self::inDiagnosticExample($raw, $match[1]))) { $this->excluded(); continue; }
+                        if ($locationsOnly && !$this->allowsCapturedLocation($input->rawHtml, $match[0])) { $this->excluded(); continue; }
+                        if ($kind === 'internal_path' && ($index === 0 || $index >= 4) && (!$this->diagnosticEligible($raw, $match[1]) || self::inDiagnosticExample($raw, $match[1]))) { $this->excluded(); continue; }
                         if (isset($seen[$key])) { $this->excluded(); continue; }
                         $seen[$key] = true;
                         if ($kind === 'source_location') {
@@ -134,6 +182,7 @@ REGEX,
                 });
             }
         }
+        if ($locationsOnly) return;
         foreach (['concreteDetails', 'additionalInternals', 'structuredPhpFrames', 'sourceBlocks', 'backendSourceWindows', 'jspSourceWindows', 'structuredScriptFrames'] as $helper) {
             $this->stage('disclosure', $helper, $representation, function () use ($helper, $raw, $emit): void {
                 foreach ($this->$helper($raw) as [$kind, $match]) {

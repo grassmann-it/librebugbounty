@@ -59,7 +59,7 @@ final class ObservationDiagnosticsTest extends DatabaseTestCase
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
         self::assertStringNotContainsString('<img src=x onerror=alert(1)>', $response->getContent());
         self::assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $response->getContent());
-        self::assertStringContainsString('core / 2026.10.19 /', $response->getContent());
+        self::assertStringContainsString('core / 2026.11.27 /', $response->getContent());
         self::assertStringContainsString("default-src 'none'", $response->headers->get('Content-Security-Policy'));
         self::assertStringContainsString("style-src 'self'; font-src 'self'", $response->headers->get('Content-Security-Policy'));
         $document = new \DOMDocument();
@@ -67,6 +67,8 @@ final class ObservationDiagnosticsTest extends DatabaseTestCase
         $xpath = new \DOMXPath($document);
         self::assertSame('width=device-width, initial-scale=1', $xpath->evaluate('string(/html/head/meta[@name="viewport"]/@content)'));
         self::assertSame(1, $xpath->query('//nav[@data-workspace-tabs]/a[@href="/findings"]')->length);
+        self::assertSame(1, $xpath->query('//main//nav//a[@aria-current="page"]')->length);
+        self::assertStringContainsString('Gekürzt:', $response->getContent());
         $other = (new Finding())->setTitle('Diagnostics fixture')->setType('xss')->setDomain($observation->getFinding()->getDomain())->setUrl('https://other.test/')->setPocUrl('https://other.test/', 1);
         $this->entityManager->persist($other);
         $this->entityManager->flush();

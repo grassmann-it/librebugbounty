@@ -11,13 +11,12 @@ ob_start();
 ?>
 <link rel="stylesheet" href="/css/studio-settings.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-settings.css'), 0, 16) ?>">
 <link rel="stylesheet" href="/css/studio-about.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-about.css'), 0, 16) ?>">
-<link rel="stylesheet" href="/css/studio-follow-up.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-follow-up.css'), 0, 16) ?>">
 <script src="/js/i18n.js?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/js/i18n.js'), 0, 16) ?>" defer></script>
 <?php
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" id="main" class="studio-settings-main">
+    <main id="main" tabindex="-1" class="studio-settings-main">
       <div class="studio-settings-content">
         <header class="studio-settings-heading lbb-pagehead">
           <div>

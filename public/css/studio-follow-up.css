@@ -66,4 +66,38 @@
   .studio-follow-up-grid > .studio-work-card,
   .studio-disclosure-record { padding: 1rem; }
 }
+.studio-work-card .research-origin { font-size: .88rem; overflow-wrap: anywhere; }
+.studio-work-card .research-origin :is(dl, p, ul) { margin: .4rem 0; }
+.studio-work-card .research-origin dl div { display: flex; align-items: baseline; flex-wrap: wrap; gap: .45rem; }
+.studio-work-card .research-origin :is(dt, small) { color: var(--studio-muted); }
+.studio-work-card .research-origin dd { margin: 0; }
+.studio-work-card .research-evidence { list-style: none; padding: 0; }
+.studio-work-card .research-evidence a { color: var(--studio-blue); }
+
+.ai-card.gmail-follow-up-card { border-radius: var(--r-card); }
+.gmail-follow-up-item {
+  padding: var(--s-3);
+  margin-block: var(--s-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-control);
+}
+.gmail-follow-up-item summary { cursor: pointer; }
+#gmail-tracking .studio-record { background: var(--c-panel); border-color: var(--c-line); }
+.gmail-follow-up-form { display: grid; gap: var(--s-3); margin-block: var(--s-3); }
+.gmail-follow-up-form label { display: grid; gap: var(--s-1); }
+.gmail-follow-up-form :is(select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--s-2);
+  font: inherit;
+  color: inherit;
+  background: var(--c-field);
+  border: 1px solid var(--line-field);
+  border-radius: var(--r-control);
+}
+.gmail-follow-up-form select { min-block-size: var(--h-touch); }
+.gmail-follow-up-form :is(select, textarea, button) { scroll-margin-block: var(--s-3); }
+.gmail-follow-up-form :is(select, textarea):is(:user-invalid, [aria-invalid="true"]) { border-color: var(--c-err); }
+.gmail-follow-up-error { margin: 0; color: var(--c-err); }
+.gmail-follow-up-form textarea { resize: vertical; }
 }

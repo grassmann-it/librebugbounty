@@ -85,6 +85,7 @@ final class IntakeActivityController
         [$period, $minutes, $history] = $this->selection($request);
         return $this->json($this->activity->snapshot($this->activity->browserId($request), $period, $minutes, $history) + [
             'reviewReadyCount' => $this->reviewQueue->readyCount(),
+            'reviewOverdueCount' => $this->reviewQueue->overdueCount(),
         ]);
     }
 

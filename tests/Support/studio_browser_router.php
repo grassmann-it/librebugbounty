@@ -55,13 +55,11 @@ $kernel = new class('dev', false) extends App\Kernel {
     protected function configureContainer(Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator $container): void
     {
         parent::configureContainer($container);
-        $container->extension('framework', [
-            'session' => ['save_path' => (string) getenv('STUDIO_BROWSER_ROOT').'/sessions'],
-        ]);
         $container->parameters()->set('app.health_workers', App\Tests\Support\StudioHealthFixture::workers());
         $container->services()->set(App\Tests\Support\StudioContactFixture::class);
         $container->services()->set(App\Service\ContactDiscoveryService::class)->autowire()
             ->arg('$providers', [Symfony\Component\DependencyInjection\Loader\Configurator\service(App\Tests\Support\StudioContactFixture::class)]);
+        $container->services()->set(App\Service\ContactResearchQueue::class)->autowire()->public();
 
         $container->services()->set('studio.health_http_client', Symfony\Component\HttpClient\MockHttpClient::class)
             ->factory([App\Tests\Support\StudioHealthFixture::class, 'httpClient']);
@@ -107,6 +105,14 @@ if (!is_file($root.'/database.sqlite')) {
 }
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if ($path === '/__studio_acceptance_contact_work') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit; }
+    $kernel->boot();
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    echo json_encode($kernel->getContainer()->get(App\Service\ContactResearchQueue::class)->once(), JSON_THROW_ON_ERROR);
+    return;
+}
 if (in_array($path, ['/__studio_acceptance_help_snapshot', '/__studio_acceptance_help_marker'], true)) {
     $database = new PDO('sqlite:'.$root.'/database.sqlite');
     if ($path === '/__studio_acceptance_help_marker') {
@@ -121,7 +127,10 @@ if (in_array($path, ['/__studio_acceptance_help_snapshot', '/__studio_acceptance
     $database->exec('PRAGMA query_only=ON');
     $rows = [];
     foreach ($database->query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN) as $table) {
-        $rows[$table] = $database->query('SELECT * FROM "'.str_replace('"', '""', $table).'" ORDER BY rowid')->fetchAll(PDO::FETCH_ASSOC);
+        $records = $database->query('SELECT * FROM "'.str_replace('"', '""', $table).'"')->fetchAll(PDO::FETCH_ASSOC);
+        // Some migrated tables have no rowid. Compare their contents in a stable order as well.
+        usort($records, static fn (array $a, array $b): int => strcmp(serialize($a), serialize($b)));
+        $rows[$table] = $records;
     }
     header('Content-Type: application/json');
     header('Cache-Control: no-store');

@@ -33,6 +33,21 @@ final class FollowUpStatisticsService
         $median = $n === 0 ? null : ($durations[intdiv($n - 1, 2)] + $durations[intdiv($n, 2)]) / 2;
         $rows = [];
         foreach ($reasons as $reason => $count) $rows[] = ['reason' => $reason, 'label' => PursuitStatus::REASONS[$reason], 'count' => $count, 'url' => '/findings?'.http_build_query(['scope' => 'all', 'pursuit' => 'closed', 'closure_reason' => $reason] + ($tld === '' ? [] : ['tld' => $tld]), '', '&', PHP_QUERY_RFC3986)];
-        return ['medianDays' => $median, 'sampleSize' => $n, 'coverage' => $coverage, 'reasons' => $rows, 'closed' => array_sum($reasons)];
+        return ['medianDays' => $median, 'sampleSize' => $n, 'coverage' => $coverage, 'reasons' => $rows, 'closed' => array_sum($reasons),
+            'draftFeedback'=>$this->draftFeedback($tld)];
+    }
+
+    private function draftFeedback(string $tld): array
+    {
+        if (!$this->connection->fetchOne("SELECT 1 FROM sqlite_master WHERE name='disclosure_stage_run'")) return [];
+        $totals = [];
+        foreach ($this->connection->iterateAssociative("SELECT d.hostname,json_extract(s.details,'$.feedback.reason') AS reason
+            FROM disclosure_stage_run s JOIN finding f ON f.id=s.finding_id JOIN domain d ON d.id=f.domain_id
+            WHERE json_type(s.details,'$.feedback')='object'") as $row) {
+            if ($tld !== '' && HostnameTld::key($row['hostname']) !== $tld) continue;
+            $reason = $row['reason'];
+            $totals[$reason] = ($totals[$reason] ?? 0) + 1;
+        }
+        return $totals;
     }
 }

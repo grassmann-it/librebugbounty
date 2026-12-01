@@ -26,10 +26,12 @@ final class ReportSourceWriterAtomicityTest extends TestCase
     private Connection $db;
     private EntityManager $em;
     private Finding $finding;
+    private FindingPocService $poc;
 
     protected function setUp(): void
     {
         $this->db = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $this->poc = new FindingPocService($this->db, new ValidationService(Validation::createValidator()));
         $config = ORMSetup::createAttributeMetadataConfiguration([dirname(__DIR__).'/src/Entity'], true);
         $config->setNamingStrategy(new \Doctrine\ORM\Mapping\UnderscoreNamingStrategy(CASE_LOWER));
         $this->em = new EntityManager($this->db, $config);
@@ -106,7 +108,7 @@ final class ReportSourceWriterAtomicityTest extends TestCase
         [$evidence, $job] = $this->screenshot(); $bytes = $this->snapshot(); $basis = $this->basis();
         $writer = $this->writer(); $this->db->beginTransaction();
         try {
-            (new FindingPocService($this->db, new ValidationService(Validation::createValidator())))->apply($this->finding, 'https://atomic.fixture.test/selected?q=%2F', 0, 'manual', $evidence, $job, $writer);
+            $this->poc->apply($this->finding, 'https://atomic.fixture.test/selected?q=%2F', 0, 'manual', $evidence, $job, $writer);
             self::assertSame($basis + 1, $this->basis()); self::assertSame(0, $this->current());
             self::assertSame(0, (int)$this->db->fetchOne('SELECT COUNT(*) FROM finding_poc_revision'));
             self::assertSame($bytes, $this->snapshotBytes());
@@ -121,11 +123,11 @@ final class ReportSourceWriterAtomicityTest extends TestCase
         [$evidence, $job] = $this->screenshot(); $this->snapshot(); $basis = $this->basis();
         $writer = $this->writer();
         $this->db->transactional(function () use ($writer, $evidence, $job): void {
-            self::assertNull((new FindingPocService($this->db, new ValidationService(Validation::createValidator())))->apply($this->finding, $this->finding->getPocUrl(), 0, 'manual', $evidence, $job, $writer));
+            self::assertNull($this->poc->apply($this->finding, $this->finding->getPocUrl(), 0, 'manual', $evidence, $job, $writer));
         });
         self::assertSame($basis, $this->basis()); self::assertSame(1, $this->current());
         try {
-            $this->db->transactional(fn() => (new FindingPocService($this->db, new ValidationService(Validation::createValidator())))->apply($this->finding, 'https://atomic.fixture.test/new', 4, 'manual', $evidence, $job, $writer));
+            $this->db->transactional(fn() => $this->poc->apply($this->finding, 'https://atomic.fixture.test/new', 4, 'manual', $evidence, $job, $writer));
             self::fail('Stale PoC revision accepted.');
         } catch (InteractiveCaptureInvalidatedException) { self::assertSame($basis, $this->basis()); self::assertSame(1, $this->current()); }
         finally { $writer->close(); }
@@ -138,7 +140,7 @@ final class ReportSourceWriterAtomicityTest extends TestCase
         $writer = $this->writer();
         try {
             $this->db->transactional(function () use ($writer, $evidence, $job): void {
-                (new FindingPocService($this->db, new ValidationService(Validation::createValidator())))->apply($this->finding, 'https://atomic.fixture.test/new', 0, 'manual', $evidence, $job, $writer);
+                $this->poc->apply($this->finding, 'https://atomic.fixture.test/new', 0, 'manual', $evidence, $job, $writer);
                 $writer->flush();
             }); self::fail('Expected history write failure.');
         } catch (\Doctrine\DBAL\Exception $error) { self::assertStringContainsString('forced atomic history failure', $error->getMessage()); }

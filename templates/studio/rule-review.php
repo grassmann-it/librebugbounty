@@ -17,7 +17,7 @@ ob_start();
         <div><p class="studio-eyebrow">Cribrum</p><h1><?= $escape($t('Regelprüfliste')) ?></h1></div>
         <a href="/review"><?= $escape($t('Zurück zum Review')) ?> →</a>
       </header>
-      <p class="rule-review-intro"><?= $escape($t('Beim Review abgewählte Vorschläge sind hier zur Prüfung vorgemerkt. Öffne den Fall und prüfe den gespeicherten Beleg zur auslösenden Regel.')) ?></p>
+      <p class="rule-review-intro"><?= $escape($t('Hier stehen abgewählte Vorschläge und Hinweise auf übersehene SQL-Fehler. Öffne den gespeicherten Beleg, um die Einordnung zu prüfen.')) ?></p>
       <p class="rule-review-intro"><?= $escape($t('Der Regelhinweis ist noch ungeprüft. Regeln bleiben aktiv; eine erledigte Prüfung ändert weder Regeln noch Fallbewertungen.')) ?></p>
       <?php if ($error !== null): ?><p role="alert" class="rule-review-error"><?= $escape($error) ?></p><?php endif; ?>
       <?php
@@ -44,8 +44,10 @@ ob_start();
       <?php foreach ($result['rows'] as $row):
         $casePath = '/findings/'.rawurlencode($row['finding_id']).'?'.http_build_query(['return_to' => $pageUrl($page)]);
         $claimCode = preg_replace('/^(?:claim|component|observation):/', '', $row['claim']);
-        $claimLabel = \App\Value\CribrumBadgeCatalog::entry($claimCode, $locale)['label'];
-        $ruleTitle = $row['rule_id'] ?: $t('Regelzuordnung offen');
+        $missedSql = $row['rule_id'] === \App\Service\CribrumReviewSelectionService::MISSED_SQL_RULE;
+        $claimLabel = $missedSql ? $t('SQL-Injection-Verdacht') : \App\Value\CribrumBadgeCatalog::entry($claimCode, $locale)['label'];
+        $ruleTitle = $missedSql ? $t('SQL-Fehler möglicherweise übersehen') : ($row['rule_id'] ?: $t('Regelzuordnung offen'));
+        $evidencePath = $missedSql ? '/findings/'.rawurlencode($row['finding_id']).'/diagnostics?observation='.rawurlencode($row['observation_id']) : $casePath;
       ?>
         <article class="rule-review-card" data-rule-review-id="<?= $escape($row['id']) ?>">
           <header><div><span class="rule-review-claim"><?= $escape($claimLabel) ?></span><h2><?= $escape($ruleTitle) ?></h2></div><span class="rule-review-status"><?= $escape($t($status === 'pending' ? 'Ungeprüfter Hinweis' : 'Geprüft')) ?></span></header>
@@ -56,7 +58,7 @@ ob_start();
             <div><dt><?= $escape($t('Beobachtung')) ?></dt><dd><?= $escape($row['observation_id']) ?></dd></div>
             <div><dt><?= $escape($t('Vorgemerkt')) ?></dt><dd><?= $escape($row['created_at']) ?></dd></div>
           </dl>
-          <a class="rule-review-evidence" href="<?= $escape($casePath) ?>"><?= $escape($t('Fall und gespeicherte Belege öffnen')) ?> →</a>
+          <a class="rule-review-evidence" href="<?= $escape($evidencePath) ?>"><?= $escape($missedSql ? $t('Gespeicherte Beobachtung öffnen') : $t('Fall und gespeicherte Belege öffnen')) ?> →</a>
           <?php if ($status === 'pending'): ?>
           <form method="post" action="/settings/cribrum/rule-review/<?= $escape($row['id']) ?>">
             <input type="hidden" name="_token" value="<?= $escape($ruleToken($row['id'])) ?>">

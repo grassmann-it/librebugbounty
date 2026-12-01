@@ -1,0 +1,16 @@
+@layer legacy {
+.report-rounds { max-width: 62rem; overflow-wrap: anywhere; }
+.report-rounds .ai-card, .round-history { margin-block: 1rem; }
+.report-rounds form { display: grid; gap: .75rem; margin-block: 1rem; justify-items: start; }
+.report-rounds label, .report-rounds select, .report-rounds textarea, .report-rounds fieldset { min-width: 0; max-width: 100%; }
+.report-rounds button:not(.lbb-btn) { background: var(--c-raised); color: var(--c-text); padding: .5rem; border: var(--stroke) solid var(--line-strong); border-radius: var(--r-control); font: inherit; }
+.report-rounds label { display: block; }
+.report-rounds select, .report-rounds textarea { background: var(--c-field); color: var(--studio-text); padding: .5rem; border: 1px solid var(--line-field); border-radius: .35rem; font: inherit; }
+.report-rounds textarea { display: block; min-width: min(30rem, 100%); }
+.report-rounds button, .report-rounds summary { cursor: pointer; }
+.report-rounds pre { font-family: var(--font-mono); padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--studio-bg); }
+.round-history { display: flex; flex-wrap: wrap; gap: 1rem; }
+.report-rounds dt { color: var(--studio-muted); }
+.report-rounds dd { margin: 0 0 .5rem; }
+.report-rounds summary, .report-rounds button { line-height: 1.5; }
+}

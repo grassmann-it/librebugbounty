@@ -9,7 +9,14 @@ use App\Cribrum\ObservationInput;
 final class SqlTriageDetector
 {
     public const ID = 'sql-triage-v1';
-    private const SIGNATURE = '~(?:(?:System\.Data\.)?SqlException\s*:[^\n]{1,160}|You have an error in your SQL syntax[^\n]{0,300}|ERROR:\s*(?:syntax error at or near|invalid input syntax for type|value too long for type|operator does not exist|relation [^\n]{1,120} does not exist)[^\n]{0,300}|(?:SQLSTATE\[[A-Z0-9]+\][^\n]{0,160})|(?:Falsche Syntax in der Nähe von|Incorrect syntax near|Unclosed quotation mark after the character string|Conversion failed when converting the varchar value|Fehler beim Konvertieren des varchar-Werts|String or binary data would be truncated|Cannot resolve the collation conflict|Illegal mix of collations|Can.t find FULLTEXT index matching the column list|Data too long for column|Incorrect (?:double|integer|string|datetime) value|Invalid object name|Unknown column|Table [^\n]{1,120} doesn.t exist|Data type mismatch in criteria expression)[^\n]{0,300}|Characters found after end of SQL statement\.|Syntaxfehler in Abfrageausdruck[^\n]{0,500}|Syntax error (?:\(missing operator\) )?in query expression[^\n]{0,500}|\bDB[ \t]+ERR[ \t]+(?=(?:SELECT|UPDATE|INSERT|DELETE)\b))~iu';
+    private const QUERY_FAILURE = '(?:Database query failed|Failed to execute (?:the )?SQL query|SQL query execution failed)\\b';
+    private const SQLITE_SYNTAX = '\bnear[ \t]+["\x27][^\r\n]{1,120}?["\x27]:[ \t]*syntax error\b';
+    private const SIGNATURE = '~(?:(?:System\.Data\.)?SqlException\s*:[^\n]{1,160}|You have an error in your SQL syntax[^\n]{0,300}|ERROR:\s*(?:syntax error at or near|invalid input syntax for type|value too long for type|operator does not exist|relation [^\n]{1,120} does not exist)[^\n]{0,300}|(?:SQLSTATE\[[A-Z0-9]+\][^\n]{0,160})|(?:Falsche Syntax in der Nähe von|Incorrect syntax near|Unclosed quotation mark\b|Conversion failed when converting the varchar value|Fehler beim Konvertieren des varchar-Werts|String or binary data would be truncated|Cannot resolve the collation conflict|Illegal mix of collations|Can.t find FULLTEXT index matching the column list|Data too long for column|Incorrect (?:double|integer|string|datetime) value|Invalid object name|Unknown column|Table [^\n]{1,120} doesn.t exist|Data type mismatch in criteria expression)[^\n]{0,300}|Characters found after end of SQL statement\.|Syntaxfehler in Abfrageausdruck[^\n]{0,500}|Syntax error (?:\(missing operator\) )?in query expression[^\n]{0,500}|'.self::SQLITE_SYNTAX.'|\bDB[ \t]+ERR[ \t]+(?=(?:SELECT|UPDATE|INSERT|DELETE)\b)|'.self::QUERY_FAILURE.')~iu';
+
+    public static function hasSignature(string $text): bool
+    {
+        return CheckedRegex::match(self::SIGNATURE, $text) === 1;
+    }
 
     /** Compatibility entry point; the full evaluation owns the single search. */
     public function detect(ObservationInput $input, string $mode = 'shadow'): array
@@ -28,6 +35,21 @@ final class SqlTriageDetector
         if (!mb_check_encoding($raw, 'UTF-8')) {
             $run->unavailable('sql', 'comparison', 'raw', 'representation_invalid');
             return $run->finish();
+        }
+        if (preg_match('~mysqli?_|PDO(?:::|Statement)|Call to a member function fetch~i', $raw)) {
+            $run->stage('sql', 'php_failed_result', 'raw', function () use ($input, $mode, $run): void {
+                $evaluation = (new RuntimeDiagnosticFamilies())->evaluate($input, $mode, databaseOnly: true);
+                foreach ($evaluation->signals as $signal) {
+                    $spans = $signal['spans'];
+                    $spans[0]['role'] = 'error';
+                    $run->add(EvidenceSignal::make('sql_error_observed', $input, $spans, [
+                        'diagnosticClass' => 'database_result_type', 'blockComplete' => true, 'assessment' => 'diagnostic_only',
+                    ], [], self::ID, $mode));
+                }
+                if (in_array($evaluation->status, ['limited', 'failed'], true)) {
+                    $run->{$evaluation->status}('sql', 'php_failed_result', 'raw', 'runtime_diagnostic_'.$evaluation->status);
+                }
+            });
         }
         $comparison = $run->stage('sql', 'comparison', 'raw', fn () => $this->comparison($raw, $run));
         if ($comparison === null) return $run->finish();
@@ -88,7 +110,9 @@ final class SqlTriageDetector
                 }
                 $seen[$start.':'.$end] = true;
                 $block = mb_substr($text, $start, $end - $start, 'UTF-8');
-                if ($genericDbError && $this->suppliedGenericDiagnostic($block, $input, $params ?? [])) {
+                $failedQuery = CheckedRegex::match('~^'.self::QUERY_FAILURE.'~iu', $signature) === 1;
+                if (($failedQuery && !CheckedRegex::match('~^\s*(?:(?:Warning|Error):\s*)?'.self::QUERY_FAILURE.'~iu', $block))
+                    || (($genericDbError || $failedQuery) && $this->suppliedGenericDiagnostic($block, $input, $params ?? []))) {
                     $run->count('sql', 'candidatesExcluded');
                     return null;
                 }
@@ -111,18 +135,22 @@ final class SqlTriageDetector
                 }
                 if (!$complete) $run->limited('sql', 'diagnostic', 'raw', 'context_incomplete', ['observed' => $end - $start, 'remaining' => null]);
                 $vendor = $genericDbError ? 'unknown' : $this->vendor($block);
-                $nonstructure = (bool) CheckedRegex::match('~FULLTEXT index|collation|convert|conversion|Konvertieren|invalid input syntax for type|too long|truncat|data too long|incorrect (?:string|double|datetime)|does not exist|doesn.t exist|Invalid object name|Unknown column|Data type mismatch|parameter|ParamValues|\balias\s*=\s*\?~iu', $block);
+                // Words quoted in a native near fragment do not change a
+                // MySQL syntax error into a conversion or parameter error.
+                $nativeMysqlSyntax = $vendor === 'mysql' && CheckedRegex::match('~You have an error in your SQL syntax;\s+check the manual that corresponds to your (?:MySQL|MariaDB) server version~iu', $block);
+                $nonstructure = !$nativeMysqlSyntax && (bool) CheckedRegex::match('~FULLTEXT index|collation|convert|conversion|Konvertieren|invalid input syntax for type|too long|truncat|data too long|incorrect (?:string|double|datetime)|does not exist|doesn.t exist|Invalid object name|Unknown column|Data type mismatch|parameter|ParamValues|\balias\s*=\s*\?~iu', $block);
                 // A generic failed-query wrapper gives no syntax/engine evidence,
                 // even when those words occur in a query identifier or value.
                 $syntax = !$genericDbError && (bool) CheckedRegex::match('~syntax|missing operator|unclosed quotation~iu', $block);
                 $attrs = ['vendor' => $vendor, 'diagnosticClass' => $genericDbError ? 'database_error' : ($nonstructure ? 'nonstructure' : ($syntax ? 'syntax' : 'database_error')), 'blockComplete' => $complete, 'assessment' => $syntax ? 'context_required' : 'diagnostic_only', 'inputAssessment' => 'context_required_no_supported_input_mapping', 'limitations' => ['offline_diagnostic_only', 'no_exploitation_or_xss_inference']];
+                if ($failedQuery) $attrs = array_replace($attrs, ['diagnosticClass' => 'query_failure', 'assessment' => 'diagnostic_only']);
                 $spans = [$this->mappedSpan($raw, $map, $start, $end - $start, 'diagnostic_block'), $this->mappedSpan($raw, $map, $at, min($end - $at, mb_strlen($signature, 'UTF-8')), 'error')];
                 foreach ($params ?? [] as $candidate) {
                     if ($candidate['ambiguous'] && $candidate['value'] !== '' && str_contains($block, $candidate['value'])) $attrs['inputAssessment'] = 'context_required_duplicate_parameter';
                 }
                 $run->add(EvidenceSignal::make('sql_error_observed', $input, $spans, $attrs, [], self::ID, $mode));
                 if ($genericDbError) $genericCarriers[] = [$start, $end];
-                return [$start, $block, $complete, $jsonBlock, $syntax, $nonstructure, $attrs, $spans, $source];
+                return [$start, $block, $complete, $jsonBlock, $syntax && !$failedQuery, $nonstructure, $attrs, $spans, $source];
             });
             if ($diagnostic === null) continue;
             [$start, $block, $complete, $jsonBlock, $syntax, $nonstructure, $attrs, $spans, $source] = $diagnostic;
@@ -263,7 +291,14 @@ final class SqlTriageDetector
         if ($representation === 'raw') {
             $existing = $run->finish()->signals;
             foreach ($run->stage('disclosure', 'response_statement_search', 'raw', fn () => $this->responseQueries($raw, $input->url, $run)) ?? [] as $candidate) {
-                if (!in_array($candidate['source'], ['hidden_squery', 'diagnostic_adjacent'], true)) continue;
+                if (!in_array($candidate['source'], ['hidden_squery', 'diagnostic_adjacent', 'document_preamble'], true)) continue;
+                if ($candidate['source'] === 'document_preamble') {
+                    $values = SqlQueryDiagnosticFamilies::requestValues($input, $run, 'response_statement_search');
+                    if ($values === null) continue;
+                    $values = [...$values, ...RequestPathValues::fromUrl($input->url), ...RequestPathValues::fromUrl($input->finalUrl ?? '')];
+                    $query = html_entity_decode($candidate['query'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if (SqlQueryDiagnosticFamilies::supplied($query, $values)) continue;
+                }
                 $covered = false;
                 foreach ($existing as $signal) {
                     if ($signal['code'] !== 'internal_information_exposed') continue;
@@ -503,6 +538,18 @@ final class SqlTriageDetector
             });
         }
         $candidates = [];
+        // Debug output can precede the actual document. Keep the whole bounded
+        // SELECT, including newlines and markup text inside SQL literals.
+        if (CheckedRegex::match('~\A[ \t\r\n]{0,128}(SELECT\b[\s\S]{1,4096}?)(?=<!DOCTYPE[ \t]+html\b|<html\b)~iu', $subject, $preamble, PREG_OFFSET_CAPTURE)) {
+            [$rawQuery, $byte] = $preamble[1];
+            $rawQuery = rtrim(CheckedRegex::replace('~(?:<br[ \t]*/?>[ \t\r\n]*){1,4}\z~iu', '', $rawQuery));
+            $query = html_entity_decode($rawQuery, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ($this->actualStatement($query) && $this->hasRelationalFrom($query) && $this->markupInsideSqlLiterals($query, true)
+                && CheckedRegex::match('~\b(?:WHERE|JOIN|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT)\b~iu', $query)
+                && !$this->requestContainsQuery($rawQuery, $requestValues) && !$this->requestContainsQuery($query, $requestValues)) {
+                $candidates[] = ['query' => $rawQuery, 'byte' => $byte, 'source' => 'document_preamble'];
+            }
+        }
         // A rendered statement may contain reflected HTML inside an SQL
         // literal. Read one response line, rather than ending it at the first
         // '<', and still require an active SQL-shaped line and local structure.
@@ -580,7 +627,7 @@ final class SqlTriageDetector
     }
 
     /** Tags in a rendered SQL line are only credible inside quoted values. */
-    private function markupInsideSqlLiterals(string $query): bool
+    private function markupInsideSqlLiterals(string $query, bool $requireClosedQuote = false): bool
     {
         $quote = null;
         for ($i = 0, $size = strlen($query); $i < $size; ++$i) {
@@ -596,7 +643,7 @@ final class SqlTriageDetector
             if ($char === "'" || $char === '"') { $quote = $char; continue; }
             if ($char === '<' && CheckedRegex::match('~^<(?:/?[A-Za-z]|!|\?)[^>]{0,512}>~', substr($query, $i))) return false;
         }
-        return true;
+        return !$requireClosedQuote || $quote === null;
     }
 
     private function requestContainsQuery(string $query, array $values): bool
@@ -605,6 +652,15 @@ final class SqlTriageDetector
         $query = $normalized($query);
         foreach ($values as $value) {
             if ($query === $normalized($value)) return true;
+        }
+        return false;
+    }
+
+    private function hasRelationalFrom(string $statement): bool
+    {
+        CheckedRegex::matchAll('~\bFROM\s+[\w.`"\[\]]{1,180}~iu', $statement, $froms, PREG_OFFSET_CAPTURE);
+        foreach ($froms[0] as [, $byte]) {
+            if ($this->sqlContext(substr($statement, 0, $byte)) === 'neutral') return true;
         }
         return false;
     }
@@ -627,7 +683,9 @@ final class SqlTriageDetector
         if (CheckedRegex::match('~\[PostgreSQL(?: (?:ODBC |JDBC )?Driver)?\]|\bPG::[A-Za-z]*Error\b|^\s*PostgreSQL\s*$~iu', $prefix)
             || CheckedRegex::match('~^ERROR:\s*(?:syntax error at or near|invalid input syntax for type|value too long for type character varying|relation [^\n]{1,120} does not exist)\b~iu', $message)) return 'postgresql';
         if (CheckedRegex::match('~\[SQLServer\]|\[ODBC SQL Server Driver\]|\[SQL Server\]|\bMicrosoft\s+(?:OLE DB Provider for SQL Server|(?:SQL\s+)?Server)\b~iu', $prefix)
-            || CheckedRegex::match('~^(?:System\.Data\.SqlException\s*:|Conversion failed when converting the varchar value|Fehler beim Konvertieren des varchar-Werts|Unclosed quotation mark after the character string|String or binary data would be truncated|Cannot resolve the collation conflict|Invalid object name)~iu', $message)) return 'sql_server';
+            || CheckedRegex::match('~^(?:System\.Data\.SqlException\s*:|Conversion failed when converting the varchar value|Fehler beim Konvertieren des varchar-Werts|Unclosed quotation mark\b|String or binary data would be truncated|Cannot resolve the collation conflict|Invalid object name)~iu', $message)) return 'sql_server';
+        if (CheckedRegex::match('~\bSQLite3::(?:query|prepare)\b|\bSQLITE_ERROR\b~iu', $prefix)
+            && CheckedRegex::match('~^'.self::SQLITE_SYNTAX.'~iu', $message)) return 'sqlite';
         // SQLSTATE, a generic ERROR prefix and framework names do not identify an engine.
         return 'unknown';
     }
@@ -942,14 +1000,7 @@ final class SqlTriageDetector
         $fragment = $markup === false ? $tail : substr($tail, 0, $markup);
         if (!CheckedRegex::match('~^DB[ \t]+ERR[ \t]+((?:SELECT|UPDATE|INSERT|DELETE)\b[\s\S]+)$~iu', $fragment, $match)
             || !$this->actualStatement($match[1])) return null;
-        if (CheckedRegex::match('~^SELECT\b~iu', $match[1])) {
-            CheckedRegex::matchAll('~\bFROM\s+[\w.`"\[\]]{1,180}~iu', $match[1], $froms, PREG_OFFSET_CAPTURE);
-            $relational = false;
-            foreach ($froms[0] as [, $byte]) {
-                if ($this->sqlContext(substr($match[1], 0, $byte)) === 'neutral') { $relational = true; break; }
-            }
-            if (!$relational) return null;
-        }
+        if (CheckedRegex::match('~^SELECT\b~iu', $match[1]) && !$this->hasRelationalFrom($match[1])) return null;
         $rawEnd = $rawAt + mb_strlen($fragment, 'UTF-8');
         $end = $at;
         $length = mb_strlen($text, 'UTF-8');

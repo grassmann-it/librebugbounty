@@ -94,9 +94,10 @@ class Acceptance:
         with self.connect() as connection:
             return [dict(row) for row in connection.execute(sql, parameters)]
 
-    def snapshot(self):
-        tables = [row["name"] for row in self.rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-        snapshot = {table: self.rows(f'SELECT * FROM "{table}" ORDER BY rowid') for table in tables}
+    def snapshot(self, read_rows=None):
+        read_rows = self.rows if read_rows is None else read_rows
+        tables = [row["name"] for row in read_rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        snapshot = {table: read_rows(f'SELECT * FROM "{table}" ORDER BY rowid') for table in tables}
         # Running daemons continuously refresh liveness, including across a
         # restart. Preserve every user setting; compare only durable app data.
         if "setting" in snapshot:
@@ -270,7 +271,7 @@ class Acceptance:
                         artifact = self.checkout / "storage/artifacts" / observation["artifact_path"]
                     self.check(artifact.is_file() and self.sha(artifact) == observation["artifact_sha256"],
                                f"{round_name}: observation artifact matches its private SHA256")
-                    self.check(json.loads(observation["classification"])["classifierVersion"] == "cribrum-1.3.8",
+                    self.check(json.loads(observation["classification"])["classifierVersion"] == "cribrum-1.3.11",
                                f"{round_name}: observation retains a completed local classification")
                 fixture_path = urllib.parse.urlsplit(initial_findings[finding_id]["url"]).path
                 self.check(fixture_path in ("/plain", "/dialog"),

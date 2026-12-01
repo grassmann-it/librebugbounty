@@ -151,11 +151,11 @@ final class StudioInventoryTest extends DatabaseTestCase
         $this->assertIds([$case->getId()], $html);
         $xpath = $this->xpath($html);
         self::assertSame(1, $xpath->query('//*[@data-status-stage="Maschine"]//*[normalize-space(text())="Offen"]')->length);
-        $exportLinks = $xpath->query('//footer//a[@data-shortcut-action="nav.export" and @data-export-selection]/@href');
-        self::assertSame(2, $exportLinks->length);
-        self::assertSame($exportLinks->item(0)->value, $exportLinks->item(1)->value);
-        self::assertSame(0, $xpath->query('//header//a[@data-shortcut-action="nav.intake" or @data-shortcut-action="nav.review" or @data-shortcut-action="nav.export"]')->length);
-        $export = $xpath->evaluate('string(//a[@data-export-selection]/@href)');
+        self::assertSame(0, $xpath->query('//nav[@data-workspace-tabs]/a[@data-shortcut-action="nav.review"]')->length);
+        $exports = $xpath->query('//footer//a[@data-export-selection]');
+        self::assertSame(2, $exports->length);
+        $export = $exports->item(0)->getAttribute('href');
+        self::assertSame($export, $exports->item(1)->getAttribute('href'));
         self::assertStringContainsString('machine=open', $export);
         self::assertSame(200, $this->request($export)->getStatusCode());
         $this->assertIds([], $this->request('/findings?machine=confirmed')->getContent());
@@ -212,6 +212,7 @@ final class StudioInventoryTest extends DatabaseTestCase
             $option = '//select[@name="event"]/option[@value="'.$event.'" and @selected]';
             self::assertSame($label, $inventory->evaluate('normalize-space('.$option.')'));
             self::assertStringContainsString($label, $inventory->evaluate('normalize-space(//*[@data-active-filter-summary]/a[contains(@aria-label, "Ereignis")])'));
+
             $export = $this->xpath($this->request('/export?event='.$event)->getContent());
             self::assertSame($label, $export->evaluate('normalize-space('.$option.')'));
         }

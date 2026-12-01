@@ -13,6 +13,7 @@ use App\Service\RecheckPolicy;
 use App\Service\RecheckService;
 use App\Service\RetestService;
 use App\Service\ScreenshotEnqueuerInterface;
+use App\Service\SettingsService;
 use App\Service\ValidationService;
 use App\Service\WorkerFailure;
 use App\Value\ManualAssessment;
@@ -31,6 +32,8 @@ final class RecheckServiceTest extends UnitTestCase
         int $claimResult = 1,
     ): void {
         $connection = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $connection->method('fetchOne')->willReturnCallback(static fn (string $sql): string|false =>
+            str_contains($sql, 'SELECT value FROM setting') ? '1' : false);
         $connection->method('beginTransaction')->willReturnCallback(static function (): void {
         });
         $connection->method('commit')->willReturnCallback(static function (): void {
@@ -217,6 +220,8 @@ final class RecheckServiceTest extends UnitTestCase
 
         // The first UPDATE always loses the race (another worker won).
         $connection = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $connection->method('fetchOne')->willReturnCallback(static fn (string $sql): string|false =>
+            str_contains($sql, 'SELECT value FROM setting') ? '1' : false);
         $connection->method('beginTransaction')->willReturnCallback(static function (): void {
         });
         $connection->method('rollBack')->willReturnCallback(static function (): void {
@@ -393,7 +398,7 @@ final class RecheckServiceTest extends UnitTestCase
         ?ScreenshotEnqueuerInterface $screenshots = null,
         ?WorkerFailure $failures = null,
     ): RecheckService {
-        $policy = new RecheckPolicy();
+        $policy = new RecheckPolicy(new SettingsService($entityManager));
         $screenshots ??= new class($this->queuedScreenshots) implements ScreenshotEnqueuerInterface {
             public function __construct(private array &$queued)
             {

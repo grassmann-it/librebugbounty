@@ -1,0 +1,29 @@
+Security report: 2 XSS vulnerabilities on www.example.com
+
+Hello,
+
+I found two cross-site scripting vulnerabilities on www.example.com and would like to report them to you confidentially. If a different team handles site maintenance, could you send them this notice?
+
+A cross-site scripting (XSS) flaw lets an attacker supply code that a visitor’s browser runs with the website’s privileges.
+
+That code can alter the page or collect information a visitor enters, including through a fake sign-in form. The impact can include session or account takeover, depending on the application.
+
+Opening each proof-of-concept URL below caused JavaScript to run in the browser and display a message box containing “OPENBUGBOUNTY”:
+
+1. XSS – parameter “q” on “/search”.
+XSS proof-of-concept URL:
+https://www.example.com/search?q=sample-1
+
+2. XSS – parameter “title” on “/preview”.
+XSS proof-of-concept URL:
+https://www.example.com/preview?title=sample-2
+
+Trace the parameter value to the point where the page renders it. That output may be missing encoding for its context.
+
+Encode the value for the context where it is rendered. If it belongs in plain text, use a browser API such as textContent.
+
+The OWASP XSS Prevention Cheat Sheet describes encoding and safe rendering options:
+
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+Please confirm receipt of this report. I can provide more details or help verify a fix.

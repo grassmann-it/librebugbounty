@@ -78,7 +78,10 @@ final class ReviewNoticesTest extends DatabaseTestCase
         $latest = $this->observation($finding, 'still_vulnerable', '2026-01-04 08:00:00');
         $this->observation($finding, 'pending', '2026-01-05 08:00:00');
         $before = $this->snapshot();
-        $view = self::getContainer()->get(ReviewQueueService::class)->get(['kind' => 'changed']);
+        $queue = self::getContainer()->get(ReviewQueueService::class);
+        $view = $queue->get(['kind' => 'changed']);
+        self::assertSame(1, $view->counts['ready']);
+        self::assertSame($view->counts['ready'], $queue->readyCount());
         self::assertSame(1, $view->counts['changed']);
         self::assertSame(1, $view->total);
         self::assertTrue($view->notice);

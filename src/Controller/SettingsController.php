@@ -32,6 +32,7 @@ final class SettingsController
         private readonly ReleaseUpdateService $updates,
         private readonly \App\Service\CribrumStatusService $cribrumStatus,
         private readonly ShortcutSettings $shortcuts,
+        private readonly \App\Service\GmailReceiptSync $gmailSync,
     ) {
     }
 
@@ -141,6 +142,7 @@ final class SettingsController
         if ($utility === 'status') {
             $cribrum = $this->cribrumStatus->snapshot();
             $health = $this->health->snapshot();
+            $gmail = $this->gmailSync->status();
             $utilityWarning = $health['recheck']['state'] !== 'ok' || $health['screenshot']['state'] !== 'ok'
                 || $health['interactive']['state'] !== 'ok' || $health['pendingMigrations'] !== 0;
             foreach ([...$health['recheck']['workers'], ...$health['screenshot']['workers'], ...$health['backgroundWorkers']] as $worker) {

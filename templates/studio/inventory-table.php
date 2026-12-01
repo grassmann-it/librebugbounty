@@ -27,10 +27,9 @@ $inventoryToday = new \DateTimeImmutable('today', $inventoryTimeZone);
       $detailUrl = '/findings/'.rawurlencode($finding->id).'?'.http_build_query(['return_to' => $returnPath], '', '&', PHP_QUERY_RFC3986);
       $reviewUrl = '/review?'.http_build_query(['card' => $finding->id], '', '&', PHP_QUERY_RFC3986);
       $caseStatuses = $listStatuses[$finding->id];
-      $pocUrl = parse_url($finding->url);
-      $canUsePoc = isset($pocUrl['host']) && in_array(strtolower($pocUrl['scheme'] ?? ''), ['http', 'https'], true)
-          && \App\Service\ValidationService::findingBrowserUrlMatches($finding->url, $finding->domain);
+      $canUsePoc = \App\Service\ValidationService::findingBrowserUrlMatches($finding->url, $finding->domain);
       $canCheck = !$finding->discarded && !$finding->checksBlocked && $finding->pursuit !== 'closed';
+      $canContact = $inventoryBoardAvailable && !$finding->discarded && !$finding->contactBlocked && $finding->pursuit !== 'closed';
       $receivedAt = ($finding->submittedAt ?? $finding->createdAt)->setTimezone($inventoryTimeZone);
       $receivedLabel = match (true) {
           $receivedAt->format('Y-m-d') === $inventoryToday->format('Y-m-d') => $receivedAt->format('H:i'),
@@ -58,6 +57,9 @@ $inventoryToday = new \DateTimeImmutable('today', $inventoryTimeZone);
         data-domain="<?= $escape($finding->domain) ?>" data-review="<?= $escape($reviewUrl) ?>"
         <?= $canUsePoc ? ' data-poc="'.$escape($finding->url).'"' : '' ?>
         <?= $canCheck ? ' data-retest-token="'.$escape($csrfToken('finding_retest_'.$finding->id)).'" data-screenshot-token="'.$escape($csrfToken('finding_screenshot_'.$finding->id)).'"' : '' ?>
+        <?= !empty($inventoryCribrum) ? ' data-cribrum-token="'.$escape($csrfToken('finding_analysis_'.$finding->id)).'"' : '' ?>
+        <?= $canContact ? ' data-board-token="'.$escape($inventoryContactToken).'"' : '' ?>
+        <?= $canCheck && $canContact && $inventoryResearchAvailable ? ' data-research="true"' : '' ?>
         <?= !$finding->discarded ? ' data-discard-token="'.$escape($csrfToken('finding_assessment_'.$finding->id)).'"' : '' ?>>
       <td role="cell" class="inventory-selection">
         <input type="checkbox" data-inventory-select hidden aria-label="<?= $escape($t('Fall {domain} auswählen', ['domain' => $finding->domain])) ?>">

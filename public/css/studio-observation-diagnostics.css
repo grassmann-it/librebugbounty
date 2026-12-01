@@ -2,7 +2,8 @@
 .lbb-diagnostics { min-width: 0; overflow: auto; padding: 24px max(16px, calc((100% - 1100px) / 2)); }
 .lbb-diagnostics a { color: var(--studio-blue); text-decoration: underline; }
 .lbb-diagnostics pre { padding: 1rem; background: var(--studio-panel); white-space: pre-wrap; overflow-wrap: anywhere; }
-.lbb-diagnostics table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.diagnostic-table { overflow-x: auto; }
+.lbb-diagnostics table { width: 100%; min-width: 34rem; border-collapse: collapse; table-layout: fixed; }
 .lbb-diagnostics th, .lbb-diagnostics td { padding: .5rem; border-bottom: 1px solid var(--studio-line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .lbb-diagnostics summary { margin: 1rem 0; cursor: pointer; }
 .diagnostic-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .8rem; margin: 1rem 0; }

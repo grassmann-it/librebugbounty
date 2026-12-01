@@ -77,9 +77,15 @@ final class UpdateWorkerCommandTest extends DatabaseTestCase
         $version = $db->fetchOne('SELECT version FROM doctrine_migration_versions ORDER BY version DESC LIMIT 1');
         $runtime = self::getContainer()->get(WorkerRuntime::class);
         $heartbeats = self::getContainer()->get(WorkerHeartbeatService::class);
-        foreach ([WorkerHeartbeatService::SCREENSHOT, WorkerHeartbeatService::RECHECK, WorkerHeartbeatService::UPDATE] as $kind) {
+        foreach ([
+            WorkerHeartbeatService::SCREENSHOT,
+            WorkerHeartbeatService::RECHECK,
+            WorkerHeartbeatService::UPDATE,
+            WorkerHeartbeatService::REPORT,
+        ] as $kind) {
             $db->delete('doctrine_migration_versions', ['version' => $version]);
-            $runtime->start($kind, 'upgrade-fixture', true);
+            // The report worker can also use the immediate legacy heartbeat.
+            $runtime->start($kind, 'upgrade-fixture', true, legacyReportHeartbeat: true);
             $output = new BufferedOutput();
 
             $migrations->beginTransaction();

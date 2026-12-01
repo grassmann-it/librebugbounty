@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Entity\Setting;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 
 final class SettingsService
@@ -12,9 +13,14 @@ final class SettingsService
     public const REVIEW_PRELOAD_COUNT = [0, 50];
     public const REVIEW_OFFLINE_DEFER_DAYS = [1, 90];
     public const REVIEW_DECISION_DELAYS = ['0', '3', '5'];
+    public const RECHECK_PERIODIC_ENABLED = [0, 1];
     public const RECHECK_INTERVAL = [1, 90];
     public const RECHECK_ERROR_BACKOFF = [1, 30];
     public const RECHECK_FIXED_REVIEW = [1, 90];
+    public const GMAIL_INTERVAL = [5, 1440];
+    public const GMAIL_SYNC_MAX_MESSAGES = [20, 2000];
+    public const WORKER_ID_PATTERN = '[a-z0-9][a-z0-9-]{0,40}';
+    public const GMAIL_REMINDER_DAYS = [1, 365];
     public const EXPORT_PROFILES = ['report', 'state', 'urls'];
     public const EXPORT_SCREENSHOT_MODES = ['latest', 'basis', 'all', 'none'];
     public const INVENTORY_PAGE_SIZES = ['10', '25', '50', '100'];
@@ -27,6 +33,18 @@ final class SettingsService
         'query_length' => ['default' => 120, 'min' => 36, 'max' => 256],
     ];
 
+    // [default, minimum, maximum]. Paid research is opt-in per installation or rule.
+    /** Writer revisions a full review may request per staged draft: [default, min, max]. */
+    public const EMAIL_LINT_MODES = ['off', 'dry_run', 'enforce'];
+
+    public const REVIEW_REVISIONS = [4, 0, 5];
+    public const PLATFORM_BUNDLE_TENANTS = [25, 1, 25];
+
+    public const STAGE_COSTS = [
+        'hunter_credits' => [0, 0, 4],
+        'web_microusd' => [0, 0, 250000],
+    ];
+
     public const DEFAULTS = [
         'ui.theme' => 'system',
         'intake.default_payload' => 'OPENBUGBOUNTY',
@@ -35,13 +53,37 @@ final class SettingsService
         'review.decision_delay_seconds' => '0',
         'review.preload_count' => '5',
         'review.offline_defer_days' => '7',
+        'review.contact_board' => '0',
         'inventory.page_size' => '25',
         'inventory.batch_limit' => '200',
         'export.default_profile' => 'report',
         'export.screenshot_mode' => 'latest',
+        'recheck.periodic_enabled' => '0',
         'recheck.interval_days' => '14',
         'recheck.error_backoff_days' => '3',
         'recheck.fixed_review_days' => '14',
+        'stages.platform_domains' => '',
+        'stages.platform_bundle_tenants' => '25',
+        'stages.hunter_credits' => '0',
+        'stages.web_microusd' => '0',
+        'stages.review_revisions' => '4',
+        'stages.email_lint' => 'dry_run',
+        'gmail.track_interval_minutes' => '30',
+        'gmail.sent_sync' => '0',
+        'gmail.auto_mutations' => '0',
+        'gmail.sync_max_messages' => '200',
+        'gmail.worker_ids' => '',
+        'gmail.deleted_reminder_days' => '1',
+        'gmail.follow_up_days' => '14',
+        'writing.instruction_length' => '4000',
+        'writing.example_count' => '4',
+        'writing.example_length' => '10000',
+    ];
+
+    public const WRITING_LIMITS = [
+        'writing.instruction_length' => [1, 16000],
+        'writing.example_count' => [1, 12],
+        'writing.example_length' => [1, 16000],
     ];
 
     public function __construct(
@@ -57,6 +99,27 @@ final class SettingsService
         }
 
         return $value;
+    }
+
+    public function platformDomainsSetting(): string
+    {
+        return $this->getRaw('stages.platform_domains') ?? self::DEFAULTS['stages.platform_domains'];
+    }
+
+    public function platformBundleTenants(): int
+    {
+        [$default, $min, $max] = self::PLATFORM_BUNDLE_TENANTS;
+        $value = $this->entityManager->getConnection()->fetchOne("SELECT value FROM setting WHERE id='stages.platform_bundle_tenants'");
+        return is_numeric($value) ? max($min, min($max, (int)$value)) : $default;
+    }
+
+    public static function parsePlatformDomains(string $value): ?array
+    {
+        $domains = preg_split('/[\s,]+/', strtolower($value), -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($domains as $domain) {
+            if (\App\Value\RegistrableDomain::forHost($domain) !== $domain) return null;
+        }
+        return array_values(array_unique($domains));
     }
 
     public function getInt(string $key, int $fallback = 0): int
@@ -95,18 +158,65 @@ final class SettingsService
      */
     public function save(array $values): void
     {
-        foreach ($values as $key => $value) {
-            $setting = $this->entityManager->find(Setting::class, (string) $key);
-            if (!$setting instanceof Setting) {
-                $setting = new Setting();
-                $setting->setId((string) $key);
-                $this->entityManager->persist($setting);
+        foreach (array_intersect_key($values, self::WRITING_LIMITS) as $key => $value) {
+            if ($value !== null && self::parseWritingLimit($key, $value) === null) {
+                throw new \InvalidArgumentException('Writing profile limit is out of range.');
             }
-
-            $setting->setValue($value !== null ? (string) $value : null);
         }
+        $this->entityManager->getConnection()->transactional(static function (Connection $connection) use ($values): void {
+            $updatedAt = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            foreach ($values as $key => $value) {
+                $connection->executeStatement(
+                    'INSERT INTO setting (id, value, updated_at) VALUES (?, ?, ?)
+                     ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+                    [(string) $key, $value !== null ? (string) $value : null, $updatedAt],
+                );
+            }
+        });
+        $unitOfWork = $this->entityManager->getUnitOfWork();
+        foreach (array_keys($values) as $key) {
+            $setting = $unitOfWork->tryGetById((string) $key, Setting::class);
+            if ($setting instanceof Setting) {
+                $this->entityManager->detach($setting);
+            }
+        }
+    }
 
-        $this->entityManager->flush();
+    public static function parseWritingLimit(string $key, mixed $value): ?int
+    {
+        [$min, $max] = self::WRITING_LIMITS[$key];
+        return (is_int($value) || (is_string($value) && ctype_digit(trim($value)))) && (int)$value >= $min && (int)$value <= $max
+            ? (int)$value : null;
+    }
+
+    public static function writingLimits(?self $settings): array
+    {
+        $limits = [];
+        foreach (self::WRITING_LIMITS as $key => [$min, $max]) {
+            $default = (int)self::DEFAULTS[$key];
+            $limits[$key] = ['min' => $min, 'max' => $max, 'default' => $default,
+                'value' => self::parseWritingLimit($key, $settings?->getString($key)) ?? $default];
+        }
+        return $limits;
+    }
+
+    public function emailLintMode(): string
+    {
+        return self::emailLintModeFor($this->entityManager->getConnection());
+    }
+
+    public static function emailLintModeFor(Connection $connection): string
+    {
+        $key = 'stages.email_lint';
+        // Long-running queue workers pick up changes before the next checkpoint.
+        $value = trim((string) $connection->fetchOne('SELECT value FROM setting WHERE id = ?', [$key]));
+        return in_array($value, self::EMAIL_LINT_MODES, true) ? $value : self::DEFAULTS[$key];
+    }
+
+    public function reviewRevisions(): int
+    {
+        [$default, $min, $max] = self::REVIEW_REVISIONS;
+        return max($min, min($max, $this->getInt('stages.review_revisions', $default)));
     }
 
     public function getDefaultPayload(): string
@@ -149,11 +259,7 @@ final class SettingsService
 
     public function getReviewOfflineDeferDays(): int
     {
-        $default = (int) self::DEFAULTS['review.offline_defer_days'];
-        $value = $this->getInt('review.offline_defer_days', $default);
-        [$min, $max] = self::REVIEW_OFFLINE_DEFER_DAYS;
-
-        return $value >= $min && $value <= $max ? $value : $default;
+        return $this->liveBoundedInt('review.offline_defer_days', self::REVIEW_OFFLINE_DEFER_DAYS);
     }
 
     public function getInventoryPageSize(): string
@@ -196,6 +302,11 @@ final class SettingsService
         return $this->getChoice('export.screenshot_mode', self::EXPORT_SCREENSHOT_MODES);
     }
 
+    public function isPeriodicRecheckEnabled(): bool
+    {
+        return $this->liveBoundedInt('recheck.periodic_enabled', self::RECHECK_PERIODIC_ENABLED) === 1;
+    }
+
     public function getRecheckIntervalDays(): int
     {
         return min(self::RECHECK_INTERVAL[1], max(self::RECHECK_INTERVAL[0], $this->getInt('recheck.interval_days', (int) self::DEFAULTS['recheck.interval_days'])));
@@ -213,6 +324,51 @@ final class SettingsService
         return ctype_digit($value) && (int) $value >= self::RECHECK_FIXED_REVIEW[0] && (int) $value <= self::RECHECK_FIXED_REVIEW[1]
             ? (int) $value
             : (int) self::DEFAULTS['recheck.fixed_review_days'];
+    }
+
+    public function gmailTrackingIntervalMinutes(): int
+    {
+        return $this->liveBoundedInt('gmail.track_interval_minutes', self::GMAIL_INTERVAL);
+    }
+
+    public function gmailSentSyncEnabled(): bool
+    {
+        return $this->liveBoundedInt('gmail.sent_sync', [0, 1]) === 1;
+    }
+
+    public function gmailAutoMutationsEnabled(): bool
+    {
+        return $this->liveBoundedInt('gmail.auto_mutations', [0, 1]) === 1;
+    }
+
+    public function gmailSyncMaxMessages(): int
+    {
+        return $this->liveBoundedInt('gmail.sync_max_messages', self::GMAIL_SYNC_MAX_MESSAGES);
+    }
+
+    /** @return list<string> */
+    public function gmailWorkerIds(): array
+    {
+        $value = trim((string) $this->entityManager->getConnection()->fetchOne('SELECT value FROM setting WHERE id = ?', ['gmail.worker_ids']));
+        return $value === '' ? [] : array_values(array_unique(array_map('trim', explode(',', $value))));
+    }
+
+    public function gmailDeletedReminderDays(): int
+    {
+        return $this->liveBoundedInt('gmail.deleted_reminder_days', self::GMAIL_REMINDER_DAYS);
+    }
+
+    public function gmailFollowUpDays(): int
+    {
+        return $this->liveBoundedInt('gmail.follow_up_days', self::GMAIL_REMINDER_DAYS);
+    }
+
+    private function liveBoundedInt(string $key, array $range): int
+    {
+        // Workers remain resident while settings can change in another request.
+        $value = trim((string) $this->entityManager->getConnection()->fetchOne('SELECT value FROM setting WHERE id = ?', [$key]));
+        return ctype_digit($value) && (int) $value >= $range[0] && (int) $value <= $range[1]
+            ? (int) $value : (int) self::DEFAULTS[$key];
     }
 
     /** @param list<string> $choices */

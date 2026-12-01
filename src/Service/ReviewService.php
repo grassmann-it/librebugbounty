@@ -105,7 +105,7 @@ final class ReviewService
             return ['chromium' => $blocked];
         }
         $chromiumRequest = new \App\Dto\BrowserRetestRequest(
-            url: $finding->getPocUrl(),
+            url: $context['active_poc_url'],
             expectedEvidence: $finding->getExpectedEvidence(),
             timeoutMs: $timeoutMs,
             screenshot: $captureScreenshots,
@@ -113,7 +113,7 @@ final class ReviewService
             browser: 'chromium',
         );
         $firefoxRequest = new \App\Dto\BrowserRetestRequest(
-            url: $finding->getPocUrl(),
+            url: $context['active_poc_url'],
             expectedEvidence: $finding->getExpectedEvidence(),
             timeoutMs: $timeoutMs,
             screenshot: $captureScreenshots,
@@ -127,6 +127,7 @@ final class ReviewService
         $connection = $this->entityManager->getConnection();
         $managed = $this->entityManager->contains($finding);
         $ownsTransaction = $managed && !$connection->isTransactionActive();
+        $chromiumRun = $firefoxRun = null;
         if ($ownsTransaction) {
             $connection->beginTransaction();
         }
@@ -145,8 +146,12 @@ final class ReviewService
 
             return ['chromium' => $chromiumRun, 'firefox' => $firefoxRun];
         } catch (\Throwable $error) {
-            if ($ownsTransaction && $connection->isTransactionActive()) {
-                $connection->rollBack();
+            if ($ownsTransaction) {
+                if ($connection->isTransactionActive()) {
+                    $connection->rollBack();
+                }
+                $this->retestService->cleanUpRolledBackScreenshot($chromiumRun?->getScreenshotPath());
+                $this->retestService->cleanUpRolledBackScreenshot($firefoxRun?->getScreenshotPath());
             }
             throw $error;
         }

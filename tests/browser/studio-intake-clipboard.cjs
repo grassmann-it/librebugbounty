@@ -126,10 +126,9 @@ async function main() {
     await page.getByRole('button', { name: 'Clear list', exact: true }).click();
     console.log('PASS empty Add click imports for review, Enter and an open checklist block the fallback, and approval preserves the NBSP query');
 
-    const clipboardAccess = /Allow clipboard access .*paste with Ctrl\+V\.|Ctrl\+V always works\./;
     for (const [text, mode, message] of [
-      ['', 'denied', clipboardAccess],
-      ['', 'unavailable', clipboardAccess],
+      ['', 'denied', 'Allow clipboard access or paste with Ctrl+V.'],
+      ['', 'unavailable', 'Allow clipboard access or paste with Ctrl+V.'],
       ['ordinary clipboard text', 'text', 'The clipboard contains no valid URL.'],
       ['kontakt@example.test', 'text', 'The clipboard contains no valid URL.'],
       ['user@host', 'text', 'The clipboard contains no valid URL.'],
@@ -147,7 +146,7 @@ async function main() {
     await clipboard('https://example.test/insecure');
     const secureReads = await page.evaluate(() => window.clipboardFixture.reads);
     await add.click();
-    await feedback.filter({ hasText: clipboardAccess }).waitFor();
+    await feedback.filter({ hasText: 'Allow clipboard access or paste with Ctrl+V.' }).waitFor();
     assert.equal(await focused(), true);
     assert.equal(await page.evaluate(() => window.clipboardFixture.reads), secureReads);
     await page.evaluate(() => Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true }));

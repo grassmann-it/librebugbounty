@@ -50,7 +50,7 @@ final class ScreenshotJobRepository extends ServiceEntityRepository
         $connection = $this->getEntityManager()->getConnection();
         $byFinding = array_filter($connection->fetchAllKeyValue(
             "SELECT f.id, (SELECT j.id FROM screenshot_job j WHERE j.finding_id = f.id
-                AND j.url = COALESCE(f.poc_url, f.url)
+                AND COALESCE(json_extract(CASE WHEN json_valid(j.capture_metadata) THEN j.capture_metadata ELSE '{}' END, '$.pocUrl'), j.url) = COALESCE(f.poc_url, f.url)
                 AND COALESCE(json_extract(CASE WHEN json_valid(j.capture_metadata) THEN j.capture_metadata ELSE '{}' END, '$.queuedPocRevision'), 0) = f.poc_revision
                 ORDER BY j.requested_at DESC, j.rowid DESC LIMIT 1)
              FROM finding f WHERE f.id IN (SELECT value FROM json_each(:ids))",

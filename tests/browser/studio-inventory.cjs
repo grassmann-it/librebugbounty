@@ -275,6 +275,7 @@ async function main() {
     const beforeNavigation = await storedDraft();
     const { url, payload, notes } = beforeNavigation;
     assert.deepEqual({ url, payload, notes }, draft, 'Input events must persist the edited values before navigation');
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('.studio-workspace-nav [data-shortcut-action="nav.review"]').click();
     await page.locator('[data-workspace-tabs] a[href="/findings"]').click();
     assert.deepEqual(await storedDraft(), beforeNavigation, 'Inventory navigation must retain the tab-local intake draft');

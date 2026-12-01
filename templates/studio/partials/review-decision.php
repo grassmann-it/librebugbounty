@@ -15,6 +15,21 @@
             </div>
             <div class="review-keypad" role="group" aria-label="<?= $escape($t('Prüftasten')) ?>">
               <div class="review-pad-bar">
+                <div class="review-pad-stage" data-review-stage-slot>
+                  <?php if ($canAssess && isset($reviewStageTarget)): ?>
+                    <label><?= $escape($t('stages.after_verdict')) ?>
+                      <select form="review-assessment-form" name="stage_target">
+                        <option value="0"><?= $escape($t('stages.no_enqueue')) ?></option>
+                        <?php for ($step = 1; $step <= 5; ++$step): ?>
+                          <option value="<?= $step ?>"<?= $step === $reviewStageTarget ? ' selected' : '' ?>><?= $escape($t('stages.'.$step)) ?></option>
+                        <?php endfor; ?>
+                      </select>
+                    </label>
+                  <?php elseif ($canAssess && ($reviewContactBoardAvailable ?? false)): ?>
+                    <input type="hidden" form="review-assessment-form" name="contact_board" value="0">
+                    <label class="review-contact-board"><input type="checkbox" role="switch" form="review-assessment-form" name="contact_board" value="1"<?= ($reviewContactBoard ?? false) ? ' checked' : '' ?>> <?= $escape($t('Verwundbar → Kontaktboard')) ?></label>
+                  <?php endif; ?>
+                </div>
                 <?php if ($finding !== null): ?>
                   <details class="review-more" data-review-menu<?= ($submitted['assessment'] ?? '') === 'discarded' ? ' open' : '' ?>>
                     <summary data-shortcut-action="review.menu"><?= $escape($t('Mehr')) ?> <kbd data-shortcut-hint="review.menu" hidden>M</kbd></summary>

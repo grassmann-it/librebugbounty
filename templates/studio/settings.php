@@ -9,10 +9,13 @@ $sections = SettingsForm::SECTIONS;
 $links = [
     'general' => ['#settings-general', $sections['general']],
     'review' => ['#settings-review', $sections['review']],
+    'disclosure' => ['#settings-disclosure', $sections['disclosure']],
     'inventory' => ['#settings-inventory', $sections['inventory']],
     'export' => ['#settings-export', $sections['export']],
     'restrictions' => ['#restrictions', 'Sperren'],
     'shortcuts' => ['#settings-shortcuts', 'Tastenkürzel'],
+    'writing' => ['/settings/ai', 'Schreibprofile'],
+    'models' => ['/ai/models', 'Modelle & Routen'],
     'setup' => ['#settings-setup', 'Einrichtung'],
 ];
 ob_start();
@@ -24,7 +27,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<main tabindex="-1" id="main" class="studio-settings-main">
+<main id="main" tabindex="-1" class="studio-settings-main">
   <div class="studio-settings-content">
     <header class="lbb-pagehead studio-settings-heading">
       <div>

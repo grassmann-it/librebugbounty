@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests;
 
 use App\Entity\{Domain, Finding};
-use App\Service\{FindingNavigation, WorkInbox};
+use App\Service\{FindingNavigation, GmailFollowUpService, WorkInbox};
 use Doctrine\DBAL\Connection;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -22,12 +22,13 @@ final class WorkInboxTest extends DatabaseTestCase
     {
         parent::setUp();
         $this->db = $this->entityManager->getConnection();
+        $this->db->executeStatement('CREATE TABLE gmail_draft_attempt (attempt_id TEXT PRIMARY KEY)');
         $this->inbox = new WorkInbox($this->db);
         $this->domain = (new Domain())->setHostname('inbox.example.test')->setScheme('https');
         $this->entityManager->persist($this->domain);
     }
 
-    public function testGroupsOpenWorkbasketRemindersByBerlinDate(): void
+    public function testGroupsOpenRemindersAndKeepsGmailQueueEligibility(): void
     {
         $now = strtotime('2026-11-28 23:30:00 UTC'); // 00:30 in Berlin.
         $overdue = $this->reminder('2026-11-28');
@@ -36,22 +37,46 @@ final class WorkInboxTest extends DatabaseTestCase
         $undated = $this->reminder('');
         $this->reminder('2026-11-28', completed: true);
 
+        $deleted = $this->gmail('deleted', $now - 3600);
+        $sent = $this->gmail('sent', $now, ['reply_checked_at' => $now]);
+        $future = $this->gmail('sent', $now + 3600);
+        $noDate = $this->gmail('deleted', null);
+        $this->gmail('sent', $now - 60, ['reply_checked_at' => $now - 120]);
+        $this->gmail('sent', $now - 60);
+        $this->gmail('sent', $now + 60, ['answered_at' => $now]);
+        $this->gmail('sent', $now - 60, ['reply_checked_at' => $now, 'answered_at' => $now]);
+        $this->gmail('draft', $now - 60);
+        $this->gmail('deleted', $now - 60, ['resolved_at' => $now]);
+        $this->gmail('sent', null);
+        foreach ([$now - 60, $now + 60] as $due) {
+            $finding = $this->finding();
+            $this->gmail('sent', $due, ['reply_checked_at' => $now], $finding);
+            $this->db->insert('disclosure_activity', [
+                'id' => (string) Uuid::v7(), 'finding_id' => $finding,
+                'activity' => 'response', 'occurred_on' => '2026-11-28',
+                'channel' => 'email', 'recipient' => 'security@example.test', 'recorded_at' => '2026-11-28 12:00:00',
+            ]);
+        }
+
         $view = $this->inbox->page('', '', 1, $now);
-        self::assertSame(['overdue' => 1, 'today' => 1, 'upcoming' => 1, 'undated' => 1], $view['counts']);
+        self::assertSame(['overdue' => 2, 'today' => 2, 'upcoming' => 2, 'undated' => 2], $view['counts']);
+        self::assertSame($view['counts'], $this->inbox->counts($now));
         self::assertSame(WorkInbox::GROUPS, array_keys($view['rows']));
-        self::assertSame([$overdue], array_column($view['rows']['overdue'], 'item_id'));
-        self::assertSame([$today], array_column($view['rows']['today'], 'item_id'));
-        self::assertSame([$upcoming], array_column($view['rows']['upcoming'], 'item_id'));
-        self::assertSame([$undated], array_column($view['rows']['undated'], 'item_id'));
+        self::assertEqualsCanonicalizing([$overdue, $deleted], array_column($view['rows']['overdue'], 'item_id'));
+        self::assertEqualsCanonicalizing([$today, $sent], array_column($view['rows']['today'], 'item_id'));
+        self::assertEqualsCanonicalizing([$upcoming, $future], array_column($view['rows']['upcoming'], 'item_id'));
+        self::assertEqualsCanonicalizing([$undated, $noDate], array_column($view['rows']['undated'], 'item_id'));
         $reminder = $view['rows']['overdue'][0];
         self::assertSame('Check the portal', $reminder['next_step']);
         self::assertSame('inbox.example.test', $reminder['hostname']);
         self::assertSame('Follow up on the status', $reminder['title']);
 
-        $filtered = $this->inbox->page('upcoming', 'workbasket', 1, $now);
-        self::assertSame($view['counts'], $filtered['counts']);
-        self::assertSame(['upcoming'], array_keys($filtered['rows']));
-        self::assertSame(['workbasket'], array_column($filtered['rows']['upcoming'], 'source'));
+        $gmail = $this->inbox->page('upcoming', 'gmail', 1, $now);
+        self::assertSame(['overdue' => 1, 'today' => 1, 'upcoming' => 1, 'undated' => 1], $gmail['counts']);
+        self::assertSame(['upcoming'], array_keys($gmail['rows']));
+        self::assertSame([$future], array_column($gmail['rows']['upcoming'], 'item_id'));
+        $queue = self::getContainer()->get(GmailFollowUpService::class)->queue(1, $now);
+        self::assertEqualsCanonicalizing([$deleted, $sent, $noDate], array_column($queue['rows'], 'attempt_id'));
     }
 
     public function testPaginatesAtFiftyAndKeepsGroupTotals(): void
@@ -72,57 +97,50 @@ final class WorkInboxTest extends DatabaseTestCase
         self::assertNotContains($last['rows']['today'][0]['item_id'], array_column($first['rows']['today'], 'item_id'));
     }
 
-    public function testEmptyOrUnavailableWorkbasketReturnsAnEmptyInbox(): void
+    public function testEmptyAndMissingSourceTablesAreHandledIndependently(): void
     {
         $empty = ['counts' => array_fill_keys(WorkInbox::GROUPS, 0), 'rows' => [], 'page' => 1, 'pages' => 1];
         self::assertSame($empty, $this->inbox->page('', '', 1));
-        $request = Request::create('/inbox', cookies: ['lbb_locale' => 'de']);
-        $request->setSession(new Session(new MockArraySessionStorage()));
-        $response = self::$kernel->handle($request);
-        self::assertSame(200, $response->getStatusCode());
-        self::assertStringContainsString('<h2>Keine offenen manuellen Wiedervorlagen</h2>', $response->getContent());
 
         $this->reminder('');
+        $this->gmail('deleted', null);
         $this->db->executeStatement('DROP TABLE disclosure_reminder');
+        self::assertSame(['gmail'], array_column($this->inbox->page('', '', 1)['rows']['undated'], 'source'));
+        $this->db->executeStatement('DROP TABLE gmail_draft_attempt');
+        self::assertSame($empty, $this->inbox->page('', '', 1));
+        $this->db->executeStatement('DROP TABLE gmail_draft_follow_up');
+        $this->db->executeStatement('DROP TABLE disclosure_activity');
         self::assertSame($empty, $this->inbox->page('', '', 1));
     }
 
     public function testEachRenderedRowLinksItsDomainAndActionToTheSameCase(): void
     {
         $workbasket = $this->reminder('');
-        $session = new Session(new MockArraySessionStorage());
-        $request = Request::create('/inbox?group=undated', cookies: ['lbb_locale' => 'de']);
-        $request->setSession($session);
+        $gmail = $this->finding();
+        $this->gmail('deleted', null, finding: $gmail);
+        $request = Request::create('/inbox?group=undated');
+        $request->setSession(new Session(new MockArraySessionStorage()));
         $response = self::$kernel->handle($request);
         self::assertSame(200, $response->getStatusCode());
 
         $html = new \DOMDocument();
         $html->loadHTML('<?xml encoding="UTF-8">'.$response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new \DOMXPath($html);
-        self::assertStringStartsWith('Wiedervorlagen · ', $xpath->evaluate('string(//title)'));
-        self::assertSame('Wiedervorlagen', $xpath->evaluate('string(//main//h1)'));
-        self::assertSame(1, $xpath->query('//*[@data-inbox-row and count(.//a)=2]')->length);
-        self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]/a[@href="/inbox" and @aria-current="true"]')->length);
-        self::assertSame('Wiedervorlagen', $xpath->evaluate('normalize-space(//nav[@class="studio-workspace-nav"]/a[@href="/inbox"])'));
-        $href = $xpath->evaluate('string(//*[@data-inbox-row]//a[contains(@class, "work-inbox-open")]/@href)');
-        self::assertSame('/findings/'.$workbasket.'?tab=disclosure&return_to=%2Finbox%3Fgroup%3Dundated#wiedervorlage', $href);
-        self::assertSame($href, $xpath->evaluate('string(//*[@data-inbox-row]//div[@class="work-inbox-case"]/a/@href)'));
-
-        $detail = Request::create(strtok($href, '#'), cookies: ['lbb_locale' => 'de']);
-        $detail->setSession($session);
-        $response = self::$kernel->handle($detail);
-        self::assertSame(200, $response->getStatusCode());
-        $html->loadHTML('<?xml encoding="UTF-8">'.$response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
-        $xpath = new \DOMXPath($html);
-        self::assertSame('/inbox?group=undated', $xpath->evaluate('string(//a[@class="studio-detail-back"]/@href)'));
-        self::assertSame('← Zu den Wiedervorlagen', $xpath->evaluate('normalize-space(//a[@class="studio-detail-back"])'));
-        self::assertSame(1, $xpath->query('//*[@id="wiedervorlage"]')->length);
+        self::assertSame(2, $xpath->query('//*[@data-inbox-row and count(.//a)=2]')->length);
+        $hrefs = array_map(static fn (\DOMAttr $href): string => $href->value,
+            iterator_to_array($xpath->query('//*[@data-inbox-row]//a[contains(@class, "work-inbox-open")]/@href')));
+        $domainHrefs = array_map(static fn (\DOMAttr $href): string => $href->value,
+            iterator_to_array($xpath->query('//*[@data-inbox-row]//div[@class="work-inbox-case"]/a/@href')));
+        self::assertSame($hrefs, $domainHrefs);
+        self::assertEqualsCanonicalizing([
+            '/findings/'.$workbasket.'?tab=disclosure&return_to=%2Finbox%3Fgroup%3Dundated#wiedervorlage',
+            '/findings/'.$gmail.'?tab=disclosure&return_to=%2Finbox%3Fgroup%3Dundated#gmail-tracking',
+        ], $hrefs);
 
         $navigation = self::getContainer()->get(FindingNavigation::class);
         self::assertSame('/inbox', $navigation->listReturnPath('/inbox'));
-        self::assertSame('/inbox?group=today&source=workbasket&page=2', $navigation->listReturnPath('/inbox?group=today&source=workbasket&page=2&next=%2Fother'));
+        self::assertSame('/inbox?group=today&source=gmail&page=2', $navigation->listReturnPath('/inbox?group=today&source=gmail&page=2&next=%2Fother'));
         self::assertSame('/inbox', $navigation->listReturnPath('/inbox?group[]=today&source=nope&page[]=2'));
-        self::assertSame('/inbox', $navigation->listReturnPath('/inbox?source=other'));
         self::assertNull($navigation->listReturnPath('//example.test/inbox'));
     }
 
@@ -163,5 +181,16 @@ final class WorkInboxTest extends DatabaseTestCase
         ]);
 
         return $finding;
+    }
+
+    private function gmail(string $status, ?int $due, array $state = [], ?string $finding = null): string
+    {
+        $attempt = (string) Uuid::v7();
+        $this->db->insert('gmail_draft_follow_up', $state + [
+            'attempt_id' => $attempt, 'finding_id' => $finding ?? $this->finding(),
+            'due_at' => $due, 'status' => $status, 'sent_on' => '2026-11-27',
+        ]);
+
+        return $attempt;
     }
 }

@@ -42,6 +42,11 @@ async function main() {
       const domainForm = page.locator('[data-follow-up=domain]');
       assert.equal(await caseForm.locator('[name=pursuit]').inputValue(), 'active');
       await submit(page.locator('[data-contact-discovery]'));
+      assert.equal(await page.locator('[data-contact-job-state=queued]').count(), 1);
+      const worker = await control.request.post(base + '/__studio_acceptance_contact_work');
+      assert.equal(worker.status(), 200);
+      assert.equal((await worker.json()).state, 'completed');
+      await Promise.all([page.waitForNavigation(), page.locator('[data-contact-research-refresh]').click()]);
       assert.ok((await page.locator('[data-contact-status=found]').count()) >= 1);
       assert.ok((await page.locator('[data-contact-history]').innerText()).includes('https://diagnostics.invalid/report'));
       await submit(page.locator('[data-contact-route-suggestion]').first());
@@ -69,6 +74,11 @@ async function main() {
       assert.equal(await oldRoute.locator('[data-selected-contact-route]').innerText(), selectedRoute);
       await oldRoute.close();
       await submit(page.locator('[data-contact-discovery]'));
+      if (await page.locator('[data-contact-job-state=queued]').count()) {
+        const secondWorker = await control.request.post(base + '/__studio_acceptance_contact_work');
+        assert.equal(secondWorker.status(), 200);
+        await page.reload();
+      }
       assert.equal(await page.locator('[data-selected-contact-route]').innerText(), selectedRoute, 'Lookup cannot replace the chosen route');
       await page.locator('[data-case-tab=disclosure]').click();
       await caseForm.locator('[name=pursuit]').selectOption('closed');

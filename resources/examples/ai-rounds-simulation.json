@@ -1,0 +1,20 @@
+{
+  "parallel": 2,
+  "budgetMicroUsd": 0,
+  "connections": {
+    "simulation": {
+      "protocol": "fake", "enabled": true, "endpoint": null, "credential": null,
+      "billing": "simulation", "host": "local", "region": "local", "parallel": 2
+    }
+  },
+  "profiles": {
+    "dry-run": {
+      "connection": "simulation", "model": "fixture-editor", "origin": "LibreBugBounty",
+      "roles": ["writer", "reviewer"], "context": 8192, "output": 512, "price": null
+    },
+    "dry-run-alternative": {
+      "connection": "simulation", "model": "fixture-editor-alternative", "origin": "LibreBugBounty",
+      "roles": ["writer", "reviewer"], "context": 8192, "output": 512, "price": null
+    }
+  }
+}

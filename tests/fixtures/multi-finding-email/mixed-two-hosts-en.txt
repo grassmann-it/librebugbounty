@@ -1,0 +1,45 @@
+Security report: XSS and suspected SQL injection on www.example.com, shop.example.com
+
+Hello,
+
+I’d like to report two security findings on www.example.com and shop.example.com to you confidentially. If a different team handles site maintenance, could you send them this notice?
+
+The response raises a concern about SQL injection. Access to data remains unverified.
+
+A cross-site scripting (XSS) flaw lets an attacker supply code that a visitor’s browser runs with the website’s privileges.
+
+That code can alter the page or collect information a visitor enters, including through a fake sign-in form. The impact can include session or account takeover, depending on the application.
+
+Opening the XSS proof-of-concept URL below caused JavaScript to run in the browser and display a message box containing “XSS FIXTURE”:
+
+The following finding affects www.example.com:
+
+1. Suspected SQL injection – parameter “id” on “/catalog”.
+Affected request:
+https://www.example.com/catalog?id=sample-1
+
+Excerpt from the response:
+“Fixture: database query failed.”
+
+The following finding affects shop.example.com:
+
+2. XSS and suspected SQL injection – parameter “filter” on “/products”.
+XSS proof-of-concept URL:
+https://shop.example.com/products?filter=sample-2
+
+Excerpt from the response:
+“Fixture: database query failed.”
+
+Trace the input to the database call. Validate the value and pass it through a bound parameter in a prepared statement.
+
+Trace the parameter value to the point where the page renders it. That output may be missing encoding for its context.
+
+Encode the value for the context where it is rendered. If it belongs in plain text, use a browser API such as textContent.
+
+The OWASP XSS Prevention Cheat Sheet describes encoding and safe rendering options:
+
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+
+Please confirm receipt of this report. I can provide more details or help verify a fix.

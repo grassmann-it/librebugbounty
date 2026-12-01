@@ -1,6 +1,6 @@
 # LibreBugBounty user guide
 
-This guide describes LibreBugBounty 2.2.1 “Cribrum”. Start with the
+This guide describes LibreBugBounty 2.3.0 “Officina” (candidate). Start with the
 [installation instructions](README.md#quick-start) if the application is not
 running yet. The workspace is intended for local, single-user use.
 Page and control names below use the default English UI; German is available
@@ -125,12 +125,12 @@ selection, dialogs, statistics controls and the remote browser retain their own
 keyboard handling. Keyboard help is available from the footer keyboard button;
 ordinary buttons and forms also work without JavaScript.
 
-**Submit on Ctrl+V** is on by default. Pasting a single URL-like value into the
-Intake URL field or outside other text fields submits it through the normal
-intake path, with server validation and exact-URL deduplication. To review a
-pasted URL before saving it, turn off **Submit on Ctrl+V** in **Settings** and
-save your preference. Other fields keep normal paste behavior. Submissions that
-cannot be saved right away wait in the browser and are retried automatically.
+**Immediately capture a pasted URL** is on by default. Pasting a single URL-like
+value into the Intake URL field or outside other text fields submits it through
+the normal intake path, with server validation and exact-URL deduplication. To
+review a pasted URL before saving it, turn off **Immediately capture a pasted
+URL** in **Settings** and save your preference. Other fields keep normal paste
+behavior. A pending save does not accept another auto-submit.
 
 ## Capture new images for missing-image cases
 
@@ -228,7 +228,7 @@ Closing/check-blocking prevents new checks and parks queued screenshot jobs.
 Lifting the restriction may release those old screenshot jobs. Recheck dates are
 cleared and are not recreated by reopening. Already-started requests cannot be
 undone. Assessments, evidence and historical contact/sent markers are preserved.
-Case deletion removes its policy and contact attempts, but exact-domain opt-outs
+Case deletion removes its policy, contact research jobs and contact attempts, but exact-domain opt-outs
 and restriction audit history (including case ID and hostname) are retained.
 
 **Settings → Restriction centre** lists case restrictions and retained domain
@@ -243,14 +243,25 @@ the same hostname changes that scope, reload before saving; the older form canno
 overwrite it, including when the other tab changed and reverted the flags.
 These controls use native forms and work without JavaScript.
 
-**Contact suggestions** fetches security.txt only when you press its button.
-It never sends a message. Read the source, fetch time, expiry, warnings and
+Press the **security.txt** button under **Contact suggestions** to submit a local
+research job. The background worker fetches the published file. Use **Refresh
+status** in the contact record to see progress and saved suggestions. Read the
+source, fetch time, expiry, warnings and
 published policy before using a suggestion. Email and form/disclosure-portal
 channels are shown equally. A channel is not authorization to test or a promise
 of a bounty. Redirects, PGP-signed documents and non-HTTPS web channels are not
 currently supported. Failed lookups retain earlier results; repeat clicks within
 one minute are coalesced. Closed/discarded or contact/check-blocked cases cannot
-start a lookup.
+start a lookup. The worker revalidates the case, domain and policy before
+starting the request. An interrupted lookup is marked failed for review.
+
+Configure **Hunter.io** under **AI → Connections** to enable a separate explicit
+domain search. It shows possible credit use before the request and returns contact
+candidates with provider metadata and source links. You still choose the
+disclosure route yourself. A seven-day cache and durable application-local
+reservations avoid duplicate paid lookups across cases of the same exact domain.
+See [Hunter setup and limits](docs/HUNTER.md) for configuration, the local
+four-search limit and recovery behavior.
 
 **Chosen disclosure route** stores one local choice per case. Choose an email or
 form/portal suggestion using **Choose as disclosure route**, or use **Add contact
@@ -273,6 +284,101 @@ median from recorded confirmation to the **documented contact marker**, together
 with sample size and missing/invalid dates. This is not measured first contact or
 a response rate. These cards use retained all-time records and the selected TLD,
 independently of the chart period; reason links open matching Inventory cases.
+
+## Probe AI routes before the pilot
+
+Configure the provider API keys in **AI → Connections**. Preview the synthetic
+requests and the total budget reservation, then run the probe when ready.
+
+```sh
+php bin/console app:ai:probe --dry-run
+php bin/console app:ai:probe --target=openai-writer --target=anthropic-reviewer --max-usd=0.10
+```
+
+Omit `--target` to check every configured route. Targets are `openai-writer`
+(plain text and strict JSON Schema), `anthropic-reviewer`, `anthropic-websearch`
+(search and fetch on `example.com`), `zai-coding`, `commandcode` (chat and
+whoami/limits), and `nanogpt` (subscription check and chat). NanoGPT requires
+an active subscription with paid balance fallback disabled. The preview shows
+the fixed request bodies and header names. JSON goes to stdout and the table to
+stderr. A failed check or blocked budget produces a nonzero exit code.
+
+The default limit is **0.10 USD** for the whole run. The command reserves against
+token allowances and one search fee before sending any requests. It estimates
+usage from saved rates or the 26 November 2026 pilot rates. New charges on the
+Coding and NanoGPT subscription routes are estimated at zero USD. The limit
+controls dispatch using these estimates. Provider invoices can differ. The
+probe sends synthetic prompts, uses the saved keys internally, and writes no
+cases, rounds or usage records. No migration is needed.
+
+## LBB auf der Kommandozeile
+
+Bulk work such as holding hundreds of automatically queued stage runs is quicker
+on the command line than through the 25-row pages of **AI → Workflow**. Inside
+DDEV, `ddev lbb` runs `php bin/console app:<command>`. Leave out the `app:`
+prefix. Without arguments it lists all LBB commands, including
+`app:disclosure:pilot` and `app:disclosure:retry`. `ddev lbb help stages:hold`
+shows the options of a single command.
+
+```sh
+ddev lbb                                              # list the app:* commands
+ddev lbb stages:list --state=running --no-pilot       # table with a total count
+ddev lbb stages:list --tld=de --since="-2 hours" --format=json
+ddev lbb stages:hold --no-pilot --stage=1 --dry-run   # preview only
+ddev lbb stages:hold --no-pilot --stage=1             # asks before holding, default No
+ddev lbb stages:resume --reason=held --yes
+ddev lbb stages:defer --rule=Germany --dry-run
+ddev lbb rules:list
+ddev lbb rules:pause --all
+ddev lbb rules:resume Germany Austria
+```
+
+`app:stages:list`, `app:stages:hold`, `app:stages:resume` and
+`app:stages:defer` share these filters on the current run of each lead case:
+`--stage=1..5`, `--state=running|waiting|blocked|done`, `--reason=<code>`
+(`none` matches runs without a reason), `--rule=<name or ID>`,
+`--tld=<host suffix>`, `--pilot` or `--no-pilot`, and `--since=<time>` for the
+queue time (for example `-2 hours` or `2026-11-27 08:00`). Without filters a
+command selects every run. The count includes members of grouped runs.
+
+The bulk commands use the board actions. **Hold** only stops running runs and
+**Defer** only applies where the board offers it. **Resume** continues a manual
+hold with the same target or restores a deferred run to its previous state, so
+a deferred pilot run waits for the pilot again. Each command first shows the
+matching runs and how many are already in the requested state or not
+applicable. It only changes runs after an interactive `y`. `--dry-run` only
+shows the preview. `--yes` applies without the question and is the only way to
+apply in a non-interactive shell. Like a board selection, every run is changed
+only if it still has the revision from the preview. Runs that changed in
+between are reported and keep their state. Running a command again is safe:
+runs already in the requested state are skipped.
+
+`app:rules:pause` and `app:rules:resume` accept rule names or IDs from
+`app:rules:list`, or `--all`. Seeded rules also match their German or English
+label, for example `Germany` or `Deutschland`. They use the same `--dry-run`, question and `--yes`.
+Pausing works like **Pause** on the rules page and skips the rule's queued
+receipts. Resume re-enables a rule unchanged. A writer rule whose writer route
+changed since it was saved stays paused until it is reviewed and saved again in
+the web UI.
+
+## Prepare email (2.3.0 development)
+
+In **AI → Connections**, add an API key, fetch or import the exact model IDs, then choose a Writer or Reviewer. Set the role instructions, token rates and budget for HTTP jobs. The two bundled dry-run models work immediately with synthetic responses.
+
+In the case contact file, queue a security.txt lookup or explicitly approve a Hunter lookup. Select a suggested email address after reviewing its source. Open **Prepare email**, select a language and Writer, review the estimate and queue the draft. The job list updates while you work. Open a finished draft to edit, copy or save it to Gmail after confirmation. The case stores the generated revision. Unsaved edits in the editor last for the current page session.
+
+DDEV defines one background worker for contact research and report text. For a separate deployment, apply the development migrations and supervise `APP_DEBUG=0 php bin/console app:ai-round:work --watch`. The [development guide](docs/design/2.3.0-ai-report-rounds.md) covers model setup, costs and manual CLI handoff.
+
+The editor also offers a manual starting text and a direct OpenAI request with a preview. The [AI email guide](docs/AI_EMAIL.md) describes writing profiles and the optional Gmail connection.
+
+**Settings → AI management** stores your own writing profiles, style instructions
+and example emails. Choose a profile in the editor and inspect its contents in
+the request preview before generating. Selected instructions and examples go to
+OpenAI, including any personal information you entered there. Saving a profile
+alone makes no external call. Edits create versions; setting a default affects
+new editors, and archiving keeps the profile history. The model still writes
+only the subject, opening and closing; technical findings and original PoCs are
+assembled locally.
 
 ## Disclosure record and reminders (2.0.2)
 
@@ -626,8 +732,8 @@ information; they are not presented as newly recorded manual assessments.
 
 ### Inventory batch actions
 
-Select cases across Inventory pages to defer them with a reason,
-reclassify stored Cribrum observations locally, or download
+Select cases across Inventory pages to add them to the contact board, defer
+them with a reason, reclassify stored Cribrum observations locally, or download
 a state JSON export of the selection. The result dialog shows the outcome for
 each selected case. The batch limit is configurable under **Settings → Inventory**.
 
@@ -659,6 +765,7 @@ Use `reason` for client logic and `message` for localized display.
 
 | Action | Per-ID outcomes |
 | --- | --- |
+| `board_add` | `board_added`, `already_on_board`, or `contact_unavailable`. Uses first-contact eligibility and adds membership locally. |
 | `cribrum_reclassify` | `reclassified` for a stored observation that was evaluated, including a replay with the same classification, or `no_observation` when there is no usable capture for the current PoC. |
 | `defer` | `deferred` until manual resumption. Optional `reason` is one of `unreachable`, `protection`, `poc_unreproducible`, `evidence`, or `other` (default). The deferral and its revisioned entry in `finding_review_batch_deferral` commit together. |
 | `export` | `exported` for each selected case that exists. Download the response's `export` object as JSON. It uses the existing state export v1, covers selected archived cases too, and omits private notes. `filters.ids` lists the exported IDs. |
@@ -883,11 +990,10 @@ page or URL selections take precedence for that view or export; they do not
 change the saved defaults. Private notes must be selected for each export and
 cannot be enabled through a global default.
 
-The About section shows the version and release name, release highlights,
-credits, project links, and license. The 2.2.0 highlights describe the Cribrum
-classifier, traceable evidence and its use across the workflow. **Release history**
-directly shows Moneta, Scriptor Quo, and Scriptor, with the newest milestone first. The
-[changelog](CHANGELOG.md) lists the changes in each release.
+The About page shows the current version and release name, release highlights,
+credits, project links and license. **Release history** starts with Officina
+and lists earlier milestones below it. The [changelog](CHANGELOG.md) lists the
+changes in each release.
 
 **Updates** shows whether a newer stable GitHub release is available. The
 background update worker checks daily; **Check now** requests a manual check
@@ -934,23 +1040,27 @@ identifiers in JSON remain unchanged.
 
 ## Synthetic demo and UX measurements
 
-The demo contains 60 fictional cases on reserved example hosts, generated PNGs, retest histories with open and expired review windows, and sample contact and assessment records.
+The demo contains 60 fictional cases on reserved example hosts, generated PNGs, retest histories with open and expired review windows, and sample contact, report and board records. Use it for screenshots and reviews that require synthetic data.
 
-From the checkout, create an isolated database and start the loopback server. The seed applies all migrations to a temporary SQLite file and publishes the finished database at the requested path. A nonempty database requires `--force-demo` and the seed's marker.
+From the `demo-fixtures` worktree, use the running DDEV project's web container. The seed applies all migrations to a temporary SQLite file and publishes the finished database at the requested path. The parent directory must exist. `LBB_DEMO_DATABASE` is an alternative to `--database`. A nonempty database requires `--force-demo` and the seed's marker. The command always rejects `storage/database/app.sqlite`.
 
 ```bash
-mkdir -p var/demo
-env -i PATH="$PATH" APP_ENV=demo APP_DEBUG=0 APP_SECRET=local-synthetic-demo DATABASE_URL=sqlite:///:memory: \
-  php -d extension=pdo_sqlite bin/console app:demo:seed --database=var/demo/lbb.sqlite
-scripts/demo-server.sh var/demo/lbb.sqlite 18765
+demo_worktree=/var/www/html/.worktrees/demo-fixtures
+ddev exec -d "$demo_worktree" mkdir -p var/demo
+ddev exec -d "$demo_worktree" env -i PATH=/usr/local/bin:/usr/bin:/bin \
+  APP_ENV=demo APP_DEBUG=0 APP_SECRET=local-synthetic-demo DATABASE_URL=sqlite:///:memory: \
+  php bin/console app:demo:seed --database=var/demo/lbb.sqlite
+ddev exec -d "$demo_worktree" scripts/demo-server.sh var/demo/lbb.sqlite 18765
 ```
 
-The server uses an offline HTTP transport and stores its cache and sessions under `var/demo-runtime/`. A forced reseed creates a new artifact directory. Stop the server with Ctrl+C before removing old artifacts.
+The server runs in the foreground at `http://web:18765` on the DDEV network. Stop it with Ctrl+C. It uses an offline HTTP transport, stores its cache and sessions under `var/demo-runtime/`, and writes only to the demo database and its artifact and runtime directories. A forced reseed creates a new artifact directory. You can remove older `lbb.sqlite.artifacts-*` directories after stopping the demo server.
 
-In a second terminal, run the browser check with the Playwright worker dependencies.
+In a second terminal, run the browser check with the existing Playwright worker dependencies. Adjust the container name if your DDEV project has a different name.
 
 ```bash
-node tests/browser/ux-checks.cjs http://127.0.0.1:18765
+docker exec -u "$(id -u):$(id -g)" -w /var/www/html/.worktrees/demo-fixtures \
+  -e PLAYWRIGHT_WORKER_NODE_MODULES=/var/www/html/playwright-worker/node_modules \
+  ddev-librebugbounty-playwright node tests/browser/ux-checks.cjs http://web:18765
 ```
 
 The check writes `var/ux-checks/results.json` and one viewport screenshot per route at 1440×900 and 390×844. It measures the displayed Review image, the share of rendered text elements below 12 CSS pixels, visible and fully visible Inventory rows before scrolling, and the heights of the bottom navigation and Review action dock. The JSON records threshold results and differences from `tests/browser/ux-checks.baseline.json`. HTTP and browser console errors fail the smoke. Measurements outside their thresholds are reported.
@@ -1039,3 +1149,7 @@ original file.
 For an application bug, include the version and reproducible UI steps in a
 [GitHub issue](https://github.com/grassmann-it/librebugbounty/issues), with private
 case data removed.
+
+### AI report rounds (2.3.0 development)
+
+Open **AI report rounds** on an eligible case to compare drafts, request editorial review and accept a specific text revision. The two bundled models simulate the workflow offline. Open **AI** in the main navigation to resume a round, find texts awaiting selection or inspect failures. The same workspace links **Writing profiles** and **Models & roles**. Settings retains its existing link to the profile editor. The [report-round guide](docs/design/2.3.0-ai-report-rounds.md#kurzanleitung) covers the isolated demo, worker command, server configuration and budget.

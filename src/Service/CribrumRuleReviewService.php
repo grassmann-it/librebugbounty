@@ -16,7 +16,7 @@ final class CribrumRuleReviewService
             && (bool) $this->connection->fetchOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cribrum_rule_review_event'");
     }
 
-    /** Called only for an explicitly deselected, initially checked, current proposal. */
+    /** Record feedback on a current classifier proposal. */
     public function raise(string $findingId, string $claim, string $ruleId, string $observationId, string $classifierVersion, string $packVersion, array $evidenceIds = []): void
     {
         if (!$this->available()) throw new \UnexpectedValueException('Die Regelprüfung ist nach der Datenbankaktualisierung verfügbar.');
@@ -46,7 +46,7 @@ final class CribrumRuleReviewService
     {
         if (!in_array($status, ['pending', 'reviewed'], true) || $limit < 1 || $limit > 100 || $offset < 0) throw new \InvalidArgumentException('Ungültige Regelprüfungs-Auswahl.');
         if (!$this->available()) return ['rows' => [], 'total' => 0];
-        $total = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM cribrum_rule_review_hint WHERE status=?', [$status]);
+        $total = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM cribrum_rule_review_hint h JOIN finding f ON f.id=h.finding_id WHERE h.status=?', [$status]);
         $rows = $this->connection->fetchAllAssociative(
             'SELECT h.*, f.poc_url, f.url FROM cribrum_rule_review_hint h JOIN finding f ON f.id=h.finding_id WHERE h.status=? ORDER BY h.created_at DESC,h.id DESC LIMIT '.$limit.' OFFSET '.$offset,
             [$status],

@@ -1,7 +1,16 @@
 parameters:
   env(SQLITE_BUSY_TIMEOUT_MS): '10000'
   env(SQLITE_WAL_ENABLED): '1'
+  # The report-round form limit is clamped to 32 KiB through 1 MiB.
+  env(REPORT_ROUND_FORM_MAX_BYTES): '131072'
   app.sqlite_busy_timeout_ms: '%env(int:SQLITE_BUSY_TIMEOUT_MS)%'
+  app.ai_base_registry: '%kernel.project_dir%/config/ai-rounds.json'
+  app.legacy_email_template_sentences: '%kernel.project_dir%/storage/private-style/legacy-template-sentences.json'
+  app.email_model: 'gpt-6.2-sol'
+  app.email_reasoning: 'medium'
+  app.email_gmail_socket: ''
+  app.email_gmail_account: ''
+  app.hunter_api_key: ''
   app.cribrum_candidate_directory: ''
   app.cribrum_candidate_mode: 'shadow'
   app.evidence_storage_dir: '%env(resolve:EVIDENCE_STORAGE_DIR)%'
@@ -16,6 +25,8 @@ parameters:
     screenshot:
       shot-1: 'http://playwright-shot-1:3000'
       shot-2: 'http://playwright-shot-2:3000'
+    report:
+      ai-report-worker: null
     update:
       update-worker: null
 
@@ -32,6 +43,9 @@ services:
       - '../src/Doctrine/'
       - '../src/Entity/'
       - '../src/Kernel.php'
+      - '../src/Service/EmailPreparationException.php'
+      - '../src/Service/RecipientMxBlocked.php'
+      - '../src/Service/ReportRoundBillingIssue.php'
 
   App\Doctrine\SqliteMiddleware:
     autoconfigure: false
@@ -54,6 +68,101 @@ services:
   Doctrine\Migrations\Provider\OrmSchemaProvider:
     arguments:
       - '@doctrine.orm.default_entity_manager'
+
+  App\Service\EmailDraftClientInterface: '@App\Service\OpenAiEmailDraftClient'
+  App\Service\LegacyEmailTemplateSentences:
+    arguments:
+      $path: '%app.legacy_email_template_sentences%'
+  App\Service\AiConnectionStore:
+    arguments:
+      $directory: '%env(default::AI_SETUP_DIR)%'
+
+  app.ai_public_transport:
+    class: Symfony\Component\HttpClient\NoPrivateNetworkHttpClient
+    arguments: ['@app.email_draft_transport']
+
+  App\Service\AiModelImport:
+    arguments:
+      $client: '@app.ai_public_transport'
+
+  App\Service\AiProbe:
+    arguments:
+      $client: '@app.ai_public_transport'
+
+  App\Service\ReportRoundCatalog:
+    arguments:
+      $configPath: '%env(default::AI_ROUND_CONFIG)%'
+      $baseRegistryPath: '%app.ai_base_registry%'
+  App\Service\ReportRoundAdapter:
+    arguments:
+      $client: '@app.email_draft_transport'
+      $apiKey: '%env(default::AI_ROUND_API_KEY)%'
+      $publicClient: '@app.ai_public_transport'
+  App\Service\GmailDraftGatewayInterface: '@App\Service\UnixSocketGmailDraftGateway'
+  App\Service\RecipientDnsResolverInterface: '@App\Service\PhpRecipientDnsResolver'
+
+  App\Service\RecipientDomainCheck:
+    arguments:
+      $cache: '@cache.recipient_mx'
+
+  App\Service\UnixSocketGmailDraftGateway:
+    arguments:
+      $socketPath: '%env(default:app.email_gmail_socket:EMAIL_GMAIL_SOCKET)%'
+
+  App\Service\GmailDraftService:
+    arguments:
+      $account: '%env(default:app.email_gmail_account:EMAIL_GMAIL_ACCOUNT)%'
+
+  App\Service\GmailDraftTracking:
+    arguments:
+      $account: '%env(default:app.email_gmail_account:EMAIL_GMAIL_ACCOUNT)%'
+
+  App\Service\GmailReceiptSync:
+    arguments:
+      $account: '%env(default:app.email_gmail_account:EMAIL_GMAIL_ACCOUNT)%'
+
+  app.hunter_transport:
+    class: Symfony\Contracts\HttpClient\HttpClientInterface
+    factory: ['Symfony\Component\HttpClient\HttpClient', 'create']
+    arguments:
+      - { max_redirects: 0, verify_peer: true, verify_host: true }
+
+  App\Service\AiPlanQuota:
+    arguments:
+      $client: '@app.ai_public_transport'
+
+  App\Service\PublishedContactPage:
+    arguments:
+      $client: '@app.ai_public_transport'
+
+  App\Service\AnthropicWebContactProvider:
+    arguments:
+      $client: '@app.email_draft_transport'
+
+  App\Service\OpenAiWebContactProvider:
+    arguments:
+      $client: '@app.email_draft_transport'
+      $apiKey: '%env(default::OPENAI_API_KEY)%'
+
+  App\Service\HunterContactProvider:
+    arguments:
+      $client: '@app.hunter_transport'
+      $apiKey: '%env(default:app.hunter_api_key:HUNTER_API_KEY)%'
+
+  # Dedicated untraced, non-retrying transport: credentials and draft data must
+  # not be collected by the application's HTTP profiler.
+  app.email_draft_transport:
+    class: Symfony\Contracts\HttpClient\HttpClientInterface
+    factory: ['Symfony\Component\HttpClient\HttpClient', 'create']
+    arguments:
+      - { max_redirects: 0, verify_peer: true, verify_host: true }
+
+  App\Service\OpenAiEmailDraftClient:
+    arguments:
+      $client: '@app.email_draft_transport'
+      $apiKey: '%env(default::OPENAI_API_KEY)%'
+      $model: '%env(default:app.email_model:OPENAI_EMAIL_MODEL)%'
+      $reasoning: '%env(default:app.email_reasoning:OPENAI_EMAIL_REASONING)%'
 
   App\Service\BrowserRetestClientInterface: '@App\Service\PlaywrightBrowserRetestClient'
   App\Cribrum\CribrumClassifier:

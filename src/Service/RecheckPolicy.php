@@ -75,6 +75,11 @@ final class RecheckPolicy
         return $this->settings?->getRecheckIntervalDays() ?? self::INTERVAL_DAYS;
     }
 
+    public function periodicEnabled(): bool
+    {
+        return $this->settings?->isPeriodicRecheckEnabled() ?? false;
+    }
+
     public function errorBackoffDays(): int
     {
         return $this->settings?->getRecheckErrorBackoffDays() ?? self::ERROR_BACKOFF_DAYS;

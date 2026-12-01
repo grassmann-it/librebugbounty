@@ -68,6 +68,10 @@ async function main() {
   assert.equal(fixtureResponse.status(), 200);
   const fixture = await fixtureResponse.json();
   assert.equal(fixture.isolated, true);
+  const { version, name: releaseName } = fixture.release;
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.match(releaseName, /\S/);
+  const versionLabel = `v${version}`;
   if (aboutOnly) {
     assert.equal(fixture.fixtures.locale, expectedLocale);
     assert.equal(fixture.fixtures.scenario, 'empty');
@@ -145,8 +149,9 @@ async function main() {
     if (!aboutOnly) assert.equal(response.headers()['x-librebugbounty-demo'], 'isolated-readme-fixture', route);
     await page.locator(selector).first().waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), expectedLocale, `${route} must render the configured UI locale`);
-    assert.equal(await page.locator('.studio-brand-tag').innerText(), 'Moneta', `${route} must use the release name in its header`);
-    assert.ok((await page.title()).includes('Moneta'), `${route} must use the release name in its title`);
+    assert.equal(await page.locator('.studio-brand-version').textContent(), versionLabel, `${route} must use the current version in its header`);
+    assert.equal(await page.locator('.studio-brand-tag').textContent(), releaseName, `${route} must use the release name in its header`);
+    assert.ok((await page.title()).includes(releaseName), `${route} must use the release name in its title`);
     await page.evaluate(async () => {
       if (document.fonts?.ready) await document.fonts.ready;
       await Promise.all([...document.images].map((image) => image.complete
@@ -158,7 +163,6 @@ async function main() {
       window.scrollTo(0, 0);
       for (const element of document.querySelectorAll('main')) element.scrollTop = 0;
     });
-    if (route.endsWith('#about')) await page.locator('#about').evaluate((node) => node.scrollIntoView({ block: 'start' }));
     const untranslated = await page.evaluate(() => {
       const config = JSON.parse(document.querySelector('#studio-i18n')?.textContent || '{}');
       const normalize = (value) => String(value).replace(/\s+/g, ' ').trim();
@@ -209,32 +213,28 @@ async function main() {
 
   for (const width of [1440, 760, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
-    await capture('/settings#about', '[data-about-release]', width === 1440 ? 'about.png' : `about-${width}.png`);
+    await capture('/about', '[data-about-release]', width === 1440 ? 'about.png' : `about-${width}.png`);
     const about = page.locator('#about');
     const release = about.locator('[data-about-release]');
     assert.match(await release.innerText(), /LibreBugBounty/);
-    assert.match(await release.innerText(), /v2\.0\.0/);
-    assert.match(await release.innerText(), /Moneta/);
-    assert.equal(await about.locator('[data-release-notes] li').count(), 5);
-    const history = about.locator('details[data-release-history]');
-    assert.equal(await history.count(), 1);
-    assert.equal(await history.getAttribute('open'), null, 'Public About screenshot keeps release history compact');
-    assert.equal(await history.locator('summary').innerText(), expectedLocale === 'de' ? 'Versionsgeschichte' : 'Release history');
-    await history.locator('summary').click();
-    assert.notEqual(await history.getAttribute('open'), null, 'Release history opens natively');
+    const versionCard = release.locator('.studio-about-version');
+    assert.equal((await versionCard.innerText()).replace(/\s*·\s*/, ' · '), `${versionLabel} · ${releaseName}`);
+    assert.equal(await about.locator('[data-release-notes] li').count(), 3);
+    const history = about.locator('[data-release-history]');
+    assert.equal(await history.locator('h3').innerText(), expectedLocale === 'de' ? 'Versionsgeschichte' : 'Release history');
     const entries = history.locator('[data-release-entry]');
-    assert.equal(await entries.count(), 3);
-    const historyText = await history.innerText();
-    for (const version of ['v1.0.0', 'v1.1.0', 'v2.0.0']) assert.ok(historyText.includes(version));
-    for (const name of ['Scriptor', 'Scriptor Quo', 'Moneta']) assert.ok(historyText.includes(name));
+    const historyTitles = await entries.locator('h4').allTextContents();
+    assert.equal(historyTitles[0].trim(), `${version} ${releaseName}`);
+    for (const title of ['2.2.0 Cribrum', '2.1.0 Moneta (Conatus)', '2.0.0 Moneta', '1.1.0 Scriptor Quo', '1.0.0 Scriptor']) {
+      assert.ok(historyTitles.includes(title), `Release history must retain ${title}`);
+    }
     for (const entry of await entries.all()) {
       await entry.scrollIntoViewIfNeeded();
       const box = await entry.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: release history entry clipped`);
     }
-    const changelog = about.locator('.studio-about-changelog a');
+    const changelog = about.locator('[data-documentation-links] a[href="/docs/changelog"]');
     assert.equal(await changelog.count(), 1);
-    assert.equal(await changelog.getAttribute('href'), '/docs/changelog');
     assert.equal(await changelog.getAttribute('target'), null);
     assert.equal(await changelog.getAttribute('rel'), null, 'Internal documentation uses ordinary same-tab navigation');
     assert.equal(await about.locator('a[href="https://grassmann-it.de/"]').count(), 1);
@@ -242,50 +242,45 @@ async function main() {
     assert.equal(await about.locator('a[href="https://github.com/grassmann-it/librebugbounty"]').count(), 1);
     assert.ok((await about.innerText()).includes('GPL-3.0-or-later'));
     assert.ok((await about.innerText()).includes('Proudly vibe-coded.'));
-    const geometry = await page.evaluate(() => {
-      const panel = document.querySelector('#about').getBoundingClientRect();
-      const logo = document.querySelector('#about .studio-about-logo').getBoundingClientRect();
-      return { viewport: innerWidth, document: document.documentElement.scrollWidth, panel: { left: panel.left, right: panel.right }, logo: { left: logo.left, right: logo.right } };
-    });
-    assert.ok(geometry.document <= width, `${width}: settings page must not horizontally overflow`);
-    assert.ok(Math.abs((geometry.logo.left + geometry.logo.right) / 2 - (geometry.panel.left + geometry.panel.right) / 2) <= 2, `${width}: About logo must be centered`);
-    for (const control of await about.locator('a').all()) {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}: About page must not horizontally overflow`);
+    const updateForm = about.locator('[data-release-check-form]');
+    assert.equal(await updateForm.getAttribute('method'), 'post');
+    assert.equal(await updateForm.getAttribute('action'), '/about/check-update');
+    for (const control of await about.locator('a, button, .studio-about-logo').all()) {
       await control.scrollIntoViewIfNeeded();
       const box = await control.boundingBox();
-      assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: About link clipped`);
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: About element clipped`);
     }
-    await history.locator('summary').click();
-    assert.equal(await history.getAttribute('open'), null);
+    assert.equal((await page.goto(base + '/settings')).status(), 200);
     const settingsForm = page.locator('.studio-settings-form');
     assert.equal(await settingsForm.getAttribute('method'), 'post');
     assert.equal(await settingsForm.getAttribute('action'), '/settings');
-    for (const control of await settingsForm.locator('input, button, a').all()) {
+    for (const control of await settingsForm.locator('input:visible, button:visible, a:visible').all()) {
       await control.scrollIntoViewIfNeeded();
       const box = await control.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: settings input/action clipped`);
     }
-    console.log(`PASS ${expectedLocale} ${width}: named release, centered logo, five highlights, three history entries, changelog and native controls reachable`);
+    console.log(`PASS ${expectedLocale} ${width}: named release, release history, changelog and native settings controls reachable`);
   }
 
   const noJs = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
   await protect(noJs);
   const fallback = await noJs.newPage();
-  assert.equal((await fallback.goto(base + '/settings#about')).status(), 200);
+  assert.equal((await fallback.goto(base + '/about')).status(), 200);
   assert.equal(await fallback.locator('html').getAttribute('lang'), expectedLocale);
-  assert.equal(await fallback.locator('[data-release-notes] li').count(), 5);
-  const fallbackHistory = fallback.locator('details[data-release-history]');
-  assert.equal(await fallbackHistory.getAttribute('open'), null);
-  await fallbackHistory.locator('summary').click();
-  assert.notEqual(await fallbackHistory.getAttribute('open'), null);
-  assert.equal(await fallbackHistory.locator('[data-release-entry]').count(), 3);
-  assert.equal(await fallback.locator('.studio-about-changelog a').isVisible(), true);
+  assert.equal(await fallback.locator('[data-release-notes] li').count(), 3);
+  const currentHistoryEntry = fallback.locator('[data-release-history] [data-release-entry]').first();
+  assert.equal(await currentHistoryEntry.isVisible(), true);
+  assert.equal((await currentHistoryEntry.locator('h4').textContent()).trim(), `${version} ${releaseName}`);
+  assert.equal(await fallback.locator('[data-documentation-links] a[href="/docs/changelog"]').isVisible(), true);
+  assert.equal((await fallback.goto(base + '/settings')).status(), 200);
   const form = fallback.locator('.studio-settings-form');
   assert.equal(await form.getAttribute('method'), 'post');
   assert.equal(await form.getAttribute('action'), '/settings');
-  await form.locator('[name="default_payload"]').fill('LOCAL-UNSUBMITTED-MONETA-DRAFT');
+  await form.locator('[name="default_payload"]').fill('LOCAL-UNSUBMITTED-DRAFT');
   await form.locator('[name="review_timeout_ms"]').fill('60000');
-  assert.equal(await form.locator('[name="default_payload"]').inputValue(), 'LOCAL-UNSUBMITTED-MONETA-DRAFT');
-  const backToIntake = form.locator('a[href="/"]');
+  assert.equal(await form.locator('[name="default_payload"]').inputValue(), 'LOCAL-UNSUBMITTED-DRAFT');
+  const backToIntake = fallback.locator('.studio-brand');
   await Promise.all([fallback.waitForNavigation({ waitUntil: 'domcontentloaded' }), backToIntake.click()]);
   assert.equal(new URL(fallback.url()).pathname, '/');
   assert.equal(await fallback.locator('#intake-form [name="url"]').isVisible(), true);

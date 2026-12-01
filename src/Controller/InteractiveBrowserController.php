@@ -230,6 +230,7 @@ final class InteractiveBrowserController
                 'id' => $finding->getId(), 'kind' => $view->kind, 'images' => $view->images,
                 'after' => $view->after, 'after_rank' => $view->afterRank, 'skip_rank' => $view->cursorRank,
                 'evidence' => $evidenceId, 'fingerprint' => $view->stateFingerprint, 'explicit' => true,
+                'revisited' => ($card['id'] ?? null) === $finding->getId() && ($card['revisited'] ?? false),
             ]);
             $query['card'] = $finding->getId();
             return '/review?'.http_build_query($query, '', '&', PHP_QUERY_RFC3986);

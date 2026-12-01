@@ -126,6 +126,7 @@ final class PocConsumersTest extends DatabaseTestCase
 
     public function testInvalidLegacyUrlStopsOrdinaryRecheckAndMultiBrowserReview(): void
     {
+        self::getContainer()->get(SettingsService::class)->save(['recheck.periodic_enabled' => '1']);
         $finding = $this->finding();
         $finding->setNextDueAt(new \DateTimeImmutable('-1 day'));
         $this->entityManager->flush();

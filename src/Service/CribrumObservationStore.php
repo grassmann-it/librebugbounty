@@ -59,6 +59,7 @@ final class CribrumObservationStore
                 'domStoredBytes' => $dom === null ? 0 : strlen($dom),
                 'rawTransportTruncated' => $trusted['rawHtmlTruncated'],
                 'domTransportTruncated' => $trusted['domTextTruncated'],
+                ...(!isset($trusted['rawHtmlCharset']) ? [] : ['rawHtmlCharset' => $trusted['rawHtmlCharset']]),
             ],
         ];
         foreach ([
@@ -135,6 +136,11 @@ final class CribrumObservationStore
         $path = $observation->getArtifactPath();
         $hash = $observation->getArtifactSha256();
         if ($path === null || $hash === null) throw new \RuntimeException('HTTP observation has no stored artifact.');
+        return StageArtifactReads::read('observation:'.$hash.':'.$path, fn (): array => $this->decodeArtifact($path, $hash));
+    }
+
+    private function decodeArtifact(string $path, string $hash): array
+    {
         $compressed = $this->storage->read($path);
         if (hash('sha256', $compressed) !== $hash) throw new \RuntimeException('HTTP observation artifact hash mismatch.');
         $json = gzdecode($compressed);
@@ -182,6 +188,39 @@ final class CribrumObservationStore
             && $observation->getPocRevision()===$finding->getPocRevision()
             && ($meta['requestUrl'] ?? $meta['classificationContext']['url'] ?? null)===$finding->getPocUrl()
             && ($meta['requestContextSha256'] ?? null)===WorkerProofResolver::requestContextSha256($finding);
+    }
+
+    public function latestStoredId(string $findingId, int $pocRevision, string $url, string $requestHash, ?string $preferredId = null): ?string
+    {
+        $id = $this->entityManager->getConnection()->fetchOne("SELECT id FROM http_observation
+            WHERE finding_id = ? AND poc_revision = ? AND artifact_sha256 IS NOT NULL
+                AND CASE WHEN json_valid(metadata) THEN
+                    COALESCE(json_extract(metadata, '$.requestUrl'), json_extract(metadata, '$.classificationContext.url')) = ?
+                    AND json_extract(metadata, '$.requestContextSha256') = ?
+                END
+            ORDER BY id IS ? DESC, created_at DESC, id DESC LIMIT 1",
+            [$findingId, $pocRevision, $url, $requestHash, $preferredId]);
+
+        return $id === false ? null : $id;
+    }
+
+    public function authenticateReference(Finding $finding, array $reference): array
+    {
+        $observation = $this->entityManager->find(HttpObservation::class, $reference['id']);
+        if (!$observation instanceof HttpObservation) throw new \RuntimeException('Referenced observation is unavailable.');
+        $this->entityManager->refresh($observation);
+        if (!$this->matchesCurrentRequest($finding, $observation) || $observation->getArtifactSha256() !== $reference['contentSha256']) {
+            throw new \RuntimeException('Referenced observation has changed.');
+        }
+        $span = $reference['span'] ?? [];
+        $header = null;
+        if (isset($span['headerSha256'])) {
+            $header = $observation->getMetadata()['headers'][$span['header']] ?? null;
+            if (!is_string($header) || hash('sha256', $header) !== $span['headerSha256']) {
+                throw new \RuntimeException('Referenced response header has changed.');
+            }
+        }
+        return ['body' => $this->load($observation), 'classification' => $observation->getClassification() ?? [], 'header' => $header];
     }
 
     /** Reload coverage's independently retained observation, including zero-fact captures. */

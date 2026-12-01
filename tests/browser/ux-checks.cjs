@@ -9,12 +9,13 @@ const output = path.join(root, 'var/ux-checks');
 const baselinePath = path.join(__dirname, 'ux-checks.baseline.json');
 const viewports = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 const intakeSampleSize = 25;
-const intakePageHeight = { min: 1, max: Number.MAX_SAFE_INTEGER, default: 1100 };
-const metricNames = ['reviewImageHeightPx', 'smallTextPercent', 'inventoryRowsAboveFold', 'inventoryRowsFullyAboveFold', 'bottomBarHeightPx', 'reviewDockHeightPx',
+// 25 rows at 36 px plus the hero URL field and the results line (intake redesign after 2.2.1).
+const intakePageHeight = { min: 1, max: Number.MAX_SAFE_INTEGER, default: 1450 };
+const metricNames = ['reviewImageHeightPx', 'smallTextPercent', 'inventoryRowsAboveFold', 'inventoryRowsFullyAboveFold', 'bottomBarHeightPx', 'footerLinks', 'footerIcons', 'reviewDockHeightPx',
   'reviewPocAboveFold', 'reviewKeysAboveFold', 'reviewHostnameOccurrences', 'intakeRowsRendered', 'intakePageHeightPx', 'paletteOptionsFullyVisible'];
 const defaults = {
   '1440x900': { reviewImageMinPx: 560, smallTextMaxPercent: 0, inventoryRowsMin: 12, bottomBarMaxPx: 64, reviewDockMaxPx: 150, reviewPocMin: 1, reviewKeysMin: 5, reviewHostnameMax: 1, intakePageMaxPx: intakePageHeight.default },
-  '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 200, reviewPocMin: 0, reviewKeysMin: 5, reviewHostnameMax: 1 },
+  '390x844': { reviewImageMinPx: 220, smallTextMaxPercent: 0, inventoryRowsMin: 1, bottomBarMaxPx: 110, reviewDockMaxPx: 140, reviewPocMin: 0, reviewKeysMin: 5, reviewHostnameMax: 1 },
 };
 
 // Config overrides remain useful for different demo fixtures and viewports.
@@ -82,6 +83,8 @@ function measure(route) {
     smallTextElements,
     smallTextPercent: textOwners.size ? round(100 * smallTextElements / textOwners.size) : null,
     bottomBarHeightPx: height('[data-bottom-nav], .studio-workspace-nav'),
+    footerLinks: document.querySelectorAll('.lbb-product-bar a').length,
+    footerIcons: document.querySelectorAll('.lbb-product-bar a > svg.lbb-icon').length,
   };
   if (route === 'intake') {
     metrics.intakeRowsRendered = document.querySelectorAll('#intake-history-list [data-intake-entry]').length;
@@ -246,9 +249,9 @@ async function verifyPalette(page, { invoker, trigger, dialog, input }, detailId
   assert.equal(diagnostics.status(), 200);
   await trigger.click();
   await dialog.waitFor({ state: 'visible' });
-  await Promise.all([waitForSearch(page, 'system status'), input.fill('system status')]);
-  assert.match(await dialog.getByRole('option', { selected: true }).textContent(), /System status/);
-  await Promise.all([page.waitForURL(url => url.pathname === '/status'), input.press('Enter')]);
+  await Promise.all([waitForSearch(page, 'models routes'), input.fill('models routes')]);
+  assert.match(await dialog.getByRole('option', { selected: true }).textContent(), /Models & routes/);
+  await Promise.all([page.waitForURL(url => url.pathname === '/ai/models'), input.press('Enter')]);
 }
 
 async function verifyPaletteWithoutJavascript(browser, base) {
@@ -262,6 +265,11 @@ async function verifyPaletteWithoutJavascript(browser, base) {
     assert.equal(await page.locator('[data-palette-open]').isVisible(), false);
     const inventory = page.locator('[data-workspace-tabs]').getByRole('link', { name: 'Inventory' });
     await Promise.all([page.waitForURL(url => url.pathname === '/findings'), inventory.click()]);
+    await page.goto(base + '/ai/workflow');
+    const setup = page.locator('[data-workspace-setup]');
+    await setup.locator('summary').click();
+    const models = setup.getByRole('link', { name: 'Models & routes' });
+    await Promise.all([page.waitForURL(url => url.pathname === '/ai/models'), models.click()]);
   } finally {
     await context.close();
   }
@@ -323,6 +331,7 @@ async function verifyCaseWithoutJavascript(browser, base, route) {
       vergleich: 'evidence',
       'review-notice': 'review',
       'studio-observation-history-title': 'review',
+      befundanalyse: 'analysis',
       kontakte: 'contacts',
       meldung: 'disclosure',
       nachverfolgung: 'disclosure',
@@ -347,6 +356,91 @@ async function verifyCaseWithoutJavascript(browser, base, route) {
   } finally {
     await context.close();
   }
+}
+
+async function verifyWorkflow(page, limits) {
+  const rows = page.locator('[data-workflow-row]');
+  const segment = key => page.locator(`[data-stage-segment="${key}"]`);
+  const verifySize = async () => {
+    await page.waitForLoadState('load');
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `Workflow navigation fits its viewport at ${page.url()}`);
+    const { smallTextPercent } = await page.evaluate(measure, 'workflow');
+    assert.ok(smallTextPercent <= limits.smallTextMaxPercent, `${smallTextPercent}% of workflow text is below 12 px at ${page.url()}`);
+  };
+  assert.equal(await rows.count(), 2);
+  assert.equal(await page.locator('[data-shortcut-action="nav.ai"] .lbb-footer-count').textContent(), '2');
+  assert.equal(await page.locator('[data-workflow-preview]').count(), 2);
+  assert.match(await rows.first().locator('[data-workflow-preview]').innerText(), /security@.*\bApproved\b/s);
+  const submit = page.getByRole('button', { name: 'File selected in Gmail' });
+  assert.ok(await submit.isDisabled());
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  assert.equal(await rows.nth(1).evaluate(row => document.activeElement === row), true, 'J focuses the next bundle');
+  await page.keyboard.press('k');
+  await page.keyboard.press('x');
+  assert.ok(await rows.first().locator('[data-workflow-select]').isChecked());
+  assert.equal(await page.locator('[data-workflow-count]').innerText(), '1 selected');
+  assert.ok(await submit.isEnabled());
+  const batch = await page.locator('[data-workflow-batch]').evaluate(form => new FormData(form).getAll('selection[]'));
+  assert.equal(batch.length, 1);
+  assert.match(batch[0], /^[a-f0-9-]{36}:[a-f0-9]{64}$/);
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  assert.ok(await submit.isDisabled());
+
+  await segment('decision').click();
+  assert.equal(await rows.count(), 1);
+  assert.equal(await rows.locator('.workflow-cases li').count(), 2);
+  await page.locator('[data-workflow-shortcuts]').waitFor({ state: 'visible' });
+  await rows.first().focus();
+  await page.keyboard.press('Enter');
+  const summary = rows.getByText('Research results', { exact: true });
+  assert.equal(await summary.evaluate(node => node.parentElement.open), true, 'Enter opens research evidence');
+  assert.ok(await rows.getByRole('link', { name: 'https://shop.example.com/.well-known/security.txt' }).isVisible());
+  assert.equal(await rows.getByRole('button', { name: 'Use contact' }).count(), 2);
+  await verifySize();
+  await page.keyboard.press('Escape');
+  assert.equal(await summary.evaluate(node => !node.parentElement.open && document.activeElement === node), true,
+    'Escape closes evidence and restores focus');
+
+  await segment('research').click();
+  await page.locator('select[name="tld"]').selectOption('other');
+  await page.locator('select[name="state"]').selectOption('budget');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  assert.equal(await rows.count(), 1);
+  assert.ok(await rows.getByText('Budget limit reached').isVisible());
+  assert.equal(await segment('research').locator('[data-stage-count]').innerText(), '1');
+  await verifySize();
+  await page.getByRole('link', { name: 'Reset filters' }).click();
+  await segment('draft').click();
+  assert.ok(await page.getByRole('button', { name: /AI evidence/i }).isDisabled());
+  assert.ok(await rows.getByText('0.015000 USD', { exact: true }).isVisible());
+  assert.ok(await page.getByRole('link', { name: 'Compare drafts' }).isVisible());
+  await verifySize();
+  const tabs = page.locator('[data-workspace-tabs]');
+  assert.deepEqual(await tabs.locator(':scope > a, :scope > details').evaluateAll(items =>
+    items.map(item => item.getAttribute('href') ?? item.querySelector('summary').innerText.trim())),
+  ['/ai/workflow', '/ai/gmail-follow-up', '/ai/contact-queue', '/ai?filter=open#ai-rounds-heading', 'Setup']);
+  const setup = tabs.locator('[data-workspace-setup]');
+  const trigger = setup.locator('summary');
+  assert.equal(await setup.getAttribute('open'), null);
+  await trigger.press('Enter');
+  const setupLinks = setup.locator('a');
+  assert.deepEqual(await setupLinks.evaluateAll(links => links.map(link => link.getAttribute('href'))),
+    ['/ai/models', '/settings/ai/workflow-rules', '/ai/usage', '/settings/ai', '/ai']);
+  await setupLinks.first().focus();
+  await page.keyboard.press('Escape');
+  await setupLinks.first().waitFor({ state: 'hidden' });
+  assert.equal(await trigger.evaluate(element => element === document.activeElement), true);
+  await trigger.click();
+  await setupLinks.first().click();
+  assert.equal(await setup.getAttribute('data-current'), '');
+  assert.equal(await setup.locator('[aria-current="page"]').getAttribute('href'), '/ai/models');
+  await verifySize();
+  await tabs.locator('a[href="/ai/gmail-follow-up"]').click();
+  assert.equal(await tabs.locator('[aria-current="page"]').getAttribute('href'), '/ai/gmail-follow-up');
+  assert.ok(await page.locator('.gmail-follow-up-item').first().isVisible());
+  await verifySize();
 }
 
 async function probe(context, base, viewport, name, route, limits, baseline, detailId) {
@@ -381,10 +475,10 @@ async function probe(context, base, viewport, name, route, limits, baseline, det
     if (response.status() >= 400) result.errors.push({ kind: 'http', status: response.status(), url: response.url() });
   });
   try {
+    const mac = viewport === '390x844';
     if (name === 'intake') {
       await page.addInitScript(() => localStorage.setItem('librebugbounty.intake.preferences.v1', JSON.stringify({ sessionOnly: false })));
     }
-    const mac = viewport === '390x844';
     if (name === 'palette') {
       await page.addInitScript(platform => Object.defineProperty(navigator, 'platform', { get: () => platform }), mac ? 'MacIntel' : 'Linux x86_64');
     }
@@ -400,6 +494,17 @@ async function probe(context, base, viewport, name, route, limits, baseline, det
     const palette = name === 'palette' ? await openPalette(page, mac) : null;
     result.metrics = await page.evaluate(measure, name);
     result.thresholds = assessments(result.metrics, limits);
+    if (result.metrics.footerLinks === 0 || result.metrics.footerLinks !== result.metrics.footerIcons) {
+      result.errors.push({ kind: 'metric', message: `Expected one footer icon per link, found ${result.metrics.footerIcons} icons and ${result.metrics.footerLinks} links.` });
+    }
+    if (await page.locator('.studio-workspace-nav a').evaluateAll(links =>
+      links.some(link => link.querySelectorAll(':scope > svg.lbb-icon').length !== 1 || link.querySelector('kbd')))) {
+      result.errors.push({ kind: 'smoke', message: 'Each workspace link needs one icon and a tooltip-only shortcut.' });
+    }
+    if (baseline && (result.metrics.smallTextPercent > baseline.smallTextPercent ||
+      result.metrics.inventoryRowsFullyAboveFold < baseline.inventoryRowsFullyAboveFold)) {
+      result.errors.push({ kind: 'metric', message: 'Text size or inventory rows regressed against the committed baseline.' });
+    }
     if (name === 'intake') {
       for (const [metric, threshold] of Object.entries(result.thresholds)) {
         if (['smallTextPercent', 'intakePageHeightPx'].includes(metric) && threshold.result !== 'within') {
@@ -414,7 +519,7 @@ async function probe(context, base, viewport, name, route, limits, baseline, det
         }
       }
     }
-    if (name === 'detail' && result.thresholds.smallTextPercent?.result !== 'within') {
+    if (['detail', 'workflow'].includes(name) && result.thresholds.smallTextPercent?.result !== 'within') {
       result.errors.push({ kind: 'metric', message: `smallTextPercent is ${result.metrics.smallTextPercent}.` });
     }
     result.baselineDelta = Object.fromEntries(metricNames.filter((key) =>
@@ -434,6 +539,7 @@ async function probe(context, base, viewport, name, route, limits, baseline, det
       await verifyCaseReviewReturn(page, base);
       if (mac) await verifyCaseWithoutJavascript(context.browser(), base, route);
     }
+    if (name === 'workflow') await verifyWorkflow(page, limits);
     if (palette) {
       await verifyPalette(page, palette, detailId);
       if (!mac) await verifyPaletteWithoutJavascript(context.browser(), base);
@@ -466,7 +572,7 @@ async function main() {
     if (!/^[a-f0-9-]{36}$/.test(detailId) || !Number.isInteger(findingCount)) throw new Error('Invalid demo fixture metadata.');
     run.findingCount = findingCount;
     const routes = { intake: '/', review: '/review', inventory: '/findings', detail: `/findings/${detailId}`,
-      status: '/status', settings: '/settings', palette: '/review' };
+      workflow: '/ai/workflow?stage=gmail', models: '/ai/models', status: '/status', settings: '/settings', palette: '/review' };
     const thresholds = await readThresholds();
     const baseline = await readBaseline();
     const modules = process.env.PLAYWRIGHT_WORKER_NODE_MODULES || path.join(root, 'playwright-worker/node_modules');
@@ -475,7 +581,7 @@ async function main() {
     try {
       for (const viewport of viewports) {
         const id = `${viewport.width}x${viewport.height}`;
-        const context = await browser.newContext({ viewport, locale: 'en-US', serviceWorkers: 'block' });
+        const context = await browser.newContext({ viewport, locale: 'en-US', colorScheme: 'dark', serviceWorkers: 'block' });
         try {
           for (const [name, route] of Object.entries(routes)) {
             run.results.push(await probe(context, base.origin, id, name, route, thresholds[id], baseline[id]?.[name], detailId));

@@ -4,7 +4,7 @@ $json = static fn (mixed $value): string => json_encode($value, JSON_THROW_ON_ER
 $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986);
 ?>
 <details class="studio-inventory-views" id="ansichten" data-inventory-views<?= $message !== null || $error !== null ? ' open' : '' ?>>
-  <summary><?= $escape($t('Eigene Ansichten')) ?> <span data-saved-view-count><?= $escape($formatNumber(count($savedViews))) ?></span><span class="studio-view-recent-count" data-recent-count hidden></span></summary>
+  <summary><?= $escape($t('Eigene Ansichten')) ?> <span data-saved-view-count title="<?= $escape($t('Gespeicherte Ansichten')) ?>"><?= $escape($formatNumber(count($savedViews))) ?></span><span class="studio-view-recent-count" data-recent-count hidden></span></summary>
   <div class="studio-view-columns">
     <section aria-labelledby="saved-views-heading">
       <h2 id="saved-views-heading"><?= $escape($t('Gespeicherte Ansichten')) ?></h2>
@@ -53,6 +53,7 @@ $viewReturn = $path.'?'.http_build_query($listQuery, '', '&', PHP_QUERY_RFC3986)
       <h2 id="recent-views-heading"><?= $escape($t('Zuletzt verwendete Ansichten')) ?></h2>
       <p class="studio-list-hint"><?= $escape($t('Die letzten zehn Filterkombinationen, nur in diesem Browser. Suchtexte können vertrauliche Angaben enthalten; du kannst den Verlauf jederzeit löschen.')) ?></p>
       <p class="studio-list-hint" data-recent-unavailable role="status" hidden><?= $escape($t('Der lokale Verlauf ist nicht verfügbar. Gespeicherte Ansichten funktionieren weiterhin.')) ?></p>
+      <p class="lbb-visually-hidden" data-recent-feedback role="status"></p>
       <p class="studio-list-hint" data-recent-empty><?= $escape($t('Noch keine zuletzt verwendeten Ansichten.')) ?></p>
       <ol class="studio-view-list" data-recent-list></ol>
       <button class="lbb-btn lbb-btn--small" type="button" data-recent-clear hidden><?= $escape($t('Verlauf löschen')) ?></button>

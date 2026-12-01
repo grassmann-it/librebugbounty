@@ -28,7 +28,14 @@ final class CoreDiagnosticClaimsTest extends TestCase
             ['error_disclosure', 'information_disclosure'],
         ];
         yield 'Classic ASP' => ["Microsoft VBScript runtime error '800a000d'<br>Type mismatch<br>/booking/example.asp, line 92", ['error_disclosure']];
-        yield 'Hidden delivered stack' => ['<div class="hidden">at Demo.Renderer.Execute() in C:\\demo\\Renderer.cs:line 31</div>', ['information_disclosure']];
+        yield 'Hidden delivered .NET stack' => ['<div class="hidden">at Demo.Renderer.Execute() in C:\\demo\\Renderer.cs:line 31</div>', ['information_disclosure', 'stack_trace']];
+        yield 'Native PHP source location' => ['<b>Fatal error</b>: Uncaught RuntimeException in /fixture/lib/demo.php:27', ['information_disclosure']];
+        yield 'PHP frame' => ['<pre>#0 /fixture/lib/demo.php(27): Demo::render()</pre>', ['information_disclosure', 'stack_trace']];
+        yield 'Java module frame' => ['<pre>at java.base/demo.Renderer.render(Renderer.java:27)</pre>', ['information_disclosure', 'stack_trace']];
+        yield 'Python frame' => ['<pre>File "/fixture/lib/demo.py", line 27, in render</pre>', ['information_disclosure', 'stack_trace']];
+        yield 'Node frame' => ['<pre>at render (/fixture/lib/demo.js:27:10)</pre>', ['information_disclosure', 'stack_trace']];
+        yield 'Node ESM frame' => ['<pre>at async render (file:///fixture/lib/demo.mjs:27:10)</pre>', ['information_disclosure', 'stack_trace']];
+        yield 'localized SQL diagnostic' => ['<pre>Falsche Syntax in der Nähe von „Beispiel“.</pre>', ['error_disclosure']];
     }
 
     #[DataProvider('diagnostics')]
@@ -128,6 +135,28 @@ final class CoreDiagnosticClaimsTest extends TestCase
         }
         self::assertSame([], $result->coverage);
         ClassificationResult::fromArray($result->toArray());
+    }
+
+    public function testCapturedDomCanSupplyAFrameSplitAcrossRawMarkup(): void
+    {
+        $text = 'Ä😀 at render (/fixture/lib/demo.js:27:10)';
+        $raw = '<p>Ä😀 at render (/fixture/lib/demo.js:<span>27</span>:10)</p>';
+        $input = new ObservationInput('https://fixture.test/', $raw, $text, 'text/html', 200, null, null, null, false, null);
+        $claims = array_column($this->classify($input)->toArray()['suggestions'], null, 'claim');
+        self::assertArrayHasKey('stack_trace', $claims);
+        self::assertSame('observed', $claims['information_disclosure']['state']);
+        $span = $claims['stack_trace']['spans'][0];
+        self::assertSame('text', $span['representation']);
+        self::assertSame($span['excerpt'], mb_substr($text, $span['start'], $span['length'], 'UTF-8'));
+
+        $example = new ObservationInput('https://fixture.test/', '<code>'.$raw.'</code>', $text, 'text/html', 200, null, null, null, false, null);
+        self::assertSame([], $this->classify($example)->suggestions);
+    }
+
+    public function testTraceHeadingAloneDoesNotDiscloseAStack(): void
+    {
+        $input = new ObservationInput('https://fixture.test/', '<h1>Stack trace:</h1>', null, 'text/html', 500, null, null, null, false, null);
+        self::assertSame([], $this->classify($input)->suggestions);
     }
 
     private function input(string $body): ObservationInput

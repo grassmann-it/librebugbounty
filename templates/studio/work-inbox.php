@@ -24,9 +24,7 @@ ob_start();
         </a>
       <?php endforeach; ?>
     </nav>
-    <?php if (count(WorkInbox::SOURCES) > 1 || $group !== ''): ?>
     <div class="work-inbox-controls">
-      <?php if (count(WorkInbox::SOURCES) > 1): ?>
       <form class="work-inbox-filter" method="get" action="<?= WorkInbox::PATH ?>">
         <?php if ($group !== ''): ?><input type="hidden" name="group" value="<?= $escape($group) ?>"><?php endif; ?>
         <label for="inbox-source"><?= $escape($t('Quelle')) ?></label>
@@ -38,12 +36,10 @@ ob_start();
         </select>
         <button class="lbb-btn" type="submit"><?= $escape($t('Anwenden')) ?></button>
       </form>
-      <?php endif; ?>
       <?php if ($group !== ''): ?>
         <a class="lbb-btn lbb-btn--ghost" href="<?= $escape($inboxUrl('')) ?>"><?= $escape($t('inbox.all_groups')) ?></a>
       <?php endif; ?>
     </div>
-    <?php endif; ?>
     <?php if ($view['rows'] === []): ?>
       <section class="lbb-empty"><h2><?= $escape($t('inbox.empty')) ?></h2></section>
     <?php else: ?>
@@ -57,24 +53,30 @@ ob_start();
           <?= $escape($t('inbox.'.$key)) ?>
         </h2>
         <ul class="work-inbox-list" role="list">
-          <?php foreach ($rows as $row):
-            $detailUrl = WorkInbox::detailUrl($row['finding_id'], $row['source'], $returnToInbox);
-          ?>
+          <?php foreach ($rows as $row): ?>
+            <?php
+              $detailUrl = WorkInbox::detailUrl($row['finding_id'], $row['source'], $returnToInbox);
+              $gmail = $row['source'] === 'gmail';
+              $dueAt = $row['due_at'] === null ? null : new \DateTimeImmutable('@'.$row['due_at']);
+              $nextStep = $gmail ? $t($row['status'] === 'deleted' ? 'inbox.deleted' : 'inbox.no_reply') : $row['next_step'];
+            ?>
             <li class="work-inbox-row" data-inbox-row>
-              <span class="work-inbox-source"><?= $inboxIcon('clipboard-list') ?><?= $escape($t('inbox.'.$row['source'])) ?></span>
+              <span class="work-inbox-source"><?= $inboxIcon($gmail ? 'mail' : 'clipboard-list') ?><?= $escape($t('inbox.'.$row['source'])) ?></span>
               <div class="work-inbox-case">
                 <a href="<?= $escape($detailUrl) ?>"><?= $escape($row['hostname']) ?></a>
                 <span><?= $escape($row['title']) ?></span>
               </div>
               <span class="work-inbox-due">
                 <span class="lbb-visually-hidden"><?= $escape($t('Fälligkeit')) ?> </span>
-                <?php if ($row['due_on'] !== null): ?>
+                <?php if ($dueAt !== null): ?>
+                  <time datetime="<?= $escape($dueAt->format(DATE_ATOM)) ?>"><?= $escape($formatTime($dueAt)) ?></time>
+                <?php elseif ($row['due_on'] !== null): ?>
                   <time datetime="<?= $escape($row['due_on']) ?>"><?= $escape($formatDate($row['due_on'])) ?></time>
                 <?php else: ?>
                   <?= $escape($t('inbox.undated')) ?>
                 <?php endif; ?>
               </span>
-              <span class="work-inbox-step"><span class="lbb-visually-hidden"><?= $escape($t('Nächster Schritt')) ?> </span><?= $escape($row['next_step']) ?></span>
+              <span class="work-inbox-step"><span class="lbb-visually-hidden"><?= $escape($t('Nächster Schritt')) ?> </span><?= $escape($nextStep) ?></span>
               <a class="lbb-btn lbb-btn--small lbb-btn--ghost work-inbox-open" href="<?= $escape($detailUrl) ?>" aria-label="<?= $escape($t('Fall {domain} öffnen', ['domain' => $row['hostname']])) ?>">
                 <?= $escape($t('Fall öffnen')) ?>
               </a>

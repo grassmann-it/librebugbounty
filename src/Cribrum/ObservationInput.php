@@ -25,6 +25,29 @@ final readonly class ObservationInput
         }
     }
 
+    public static function textFromHtml(string $raw): string
+    {
+        return trim(Detector\CheckedRegex::replace('/\s+/u', ' ', html_entity_decode(strip_tags($raw), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    }
+
+    /** @return array{raw:?string,dom_text:?string} Raw HTTP evidence is independent of the current browser document. */
+    public function serverRepresentations(): array
+    {
+        $localUrl = preg_match('~^(?:(?:chrome|edge)-error://|about:(?:neterror|certerror|blocked)(?:[?#]|$))~i', $this->finalUrl ?? '') === 1;
+        $localDom = $localUrl || (($this->httpStatus === null || $this->rawHtml === null) && self::browserErrorText($this->domText));
+        $localRaw = $this->httpStatus === null && ($localUrl || self::browserErrorText($this->rawHtml));
+
+        return ['raw' => $localRaw ? null : $this->rawHtml, 'dom_text' => $localDom ? null : $this->domText];
+    }
+
+    private static function browserErrorText(?string $text): bool
+    {
+        return $text !== null && preg_match(
+            '~\b(?:net::ERR_[A-Z0-9_]+|ERR_(?:(?:CONNECTION|NAME|ADDRESS|CERT|INTERNET|NETWORK|PROXY|TUNNEL|SSL)_[A-Z0-9_]+|TIMED_OUT|EMPTY_RESPONSE|ABORTED|FAILED))\b|chrome-error://chromewebdata\b|\bThis (?:site|page) can(?:\x27|’|&#39;|&rsquo;)t be reached\b|Diese Website ist nicht erreichbar~i',
+            $text,
+        ) === 1;
+    }
+
     public static function fromArray(array $data): self
     {
         $string = static function (mixed $value, string $name): ?string {

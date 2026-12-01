@@ -63,9 +63,14 @@ final class StudioEnglishLocaleTest extends DatabaseTestCase
             self::assertSame('width=device-width, initial-scale=1', $xpath->evaluate('string(/html/head/meta[@name="viewport"]/@content)'), $path);
             foreach (['light' => '#f4f5f6', 'dark' => '#0d0f11'] as $scheme => $color) {
                 $themeColor = sprintf('string(/html/head/meta[@name="theme-color" and @media="(prefers-color-scheme: %s)"]/@content)', $scheme);
-                self::assertSame($color, $xpath->evaluate($themeColor), $path);
+                self::assertSame($color, $xpath->evaluate($themeColor), $path.' ('.$scheme.')');
             }
             self::assertSame(1, $xpath->query('//nav[@class="studio-workspace-nav"]')->length, $path);
+            $footerLinks = '//nav[@class="studio-workspace-nav"]//a';
+            self::assertSame(8, $xpath->query($footerLinks.'[count(svg[@aria-hidden="true"])=1 and not(.//kbd)]')->length, $path);
+            self::assertSame('Alt+Shift+4', $xpath->evaluate('string(//header//a[@data-shortcut-action="nav.status"]/@aria-keyshortcuts)'), $path);
+            self::assertStringContainsString('Alt+Shift+3', $xpath->evaluate('string('.$footerLinks.'[@data-shortcut-action="nav.ai"]/@title)'), $path);
+            self::assertSame(3, $xpath->query($footerLinks.'//span[@class="lbb-footer-count"]')->length, $path);
             self::assertSame(AppInfo::RELEASE_NAME, trim($xpath->evaluate('string(//*[contains(concat(" ", normalize-space(@class), " "), " studio-brand-tag ")])')), $path);
             self::assertStringContainsString(AppInfo::RELEASE_NAME, $xpath->evaluate('string(//title)'), $path);
             $visibleText = $this->visibleText($xpath);

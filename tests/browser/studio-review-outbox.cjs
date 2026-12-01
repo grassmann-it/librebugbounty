@@ -6,7 +6,7 @@ const origin = new URL(process.env.STUDIO_BROWSER_BASE).origin;
 assert.equal(new URL(origin).hostname, '127.0.0.1');
 
 (async () => {
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  const browser = await chromium.launch();
   const api = await request.newContext();
   const snapshot = async () => {
     const response = await api.get(origin + '/__studio_review_fixture');

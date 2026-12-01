@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "key": "reviewed-text",
+  "name": "Geprüfter Text / OpenAI-Entwurf",
+  "mode": "live",
+  "selection": {
+    "source": "selected",
+    "from": null,
+    "until": "run_cutoff",
+    "geo": "epc_sepa",
+    "order": "source_date_desc_id_asc",
+    "kind": "eligible",
+    "chunk": 25
+  },
+  "steps": [
+    "select",
+    "guard",
+    "cribrum.read",
+    "operator.resolve",
+    "bundle.claim",
+    "contact.research",
+    "contact.select",
+    "write",
+    "compose",
+    "review.full",
+    "revise",
+    "export.text"
+  ],
+  "routes": {
+    "research": "research-gpt-6.2-sol",
+    "author": "author-gpt-6.2-sol",
+    "reviewer": "reviewer-kimi-k3"
+  },
+  "style": "builtin@1",
+  "language": "policy_or_correspondence",
+  "hunter": "off",
+  "limits": {
+    "parallel": 2,
+    "runMicroUsd": 0,
+    "itemMicroUsd": 0,
+    "maxRevisions": 1,
+    "quotaReservePct": 15
+  }
+}

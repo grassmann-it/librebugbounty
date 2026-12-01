@@ -4,12 +4,15 @@ namespace App\Service;
 
 use App\Cribrum\ClassificationResult;
 use App\Cribrum\CribrumClassifier;
+use App\Cribrum\Detector\DatabaseErrorText;
+use App\Cribrum\Detector\ReflectedSqlQuery;
 use App\Cribrum\ObservationInput;
 use App\Cribrum\ObservationTransport;
 use App\Entity\Finding;
 use App\Entity\HttpObservation;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
 
 /** Stores an observation and applies deterministic suggestions without failing the browser result. */
 final class CribrumProcessingService
@@ -21,6 +24,8 @@ final class CribrumProcessingService
         private readonly CribrumClaimService $claims,
         private readonly ?LoggerInterface $logger = null,
         private readonly ?ReportProjectionService $reportProjection = null,
+        #[AutowireServiceClosure(ContactWorkflowRules::class)]
+        private readonly ?\Closure $workflowRules = null,
     ) {
     }
 
@@ -115,8 +120,14 @@ final class CribrumProcessingService
             $this->entityManager->getConnection()->transactional(function () use ($entity, $finding, $result, $failed): void {
                 $this->entityManager->getConnection()->executeStatement('UPDATE finding SET id=id WHERE id=?',[$finding->getId()]);
                 $this->entityManager->refresh($finding);
-                $this->claims->attachClassification($entity, $result->toArray());
-                if (!$this->observations->matchesCurrentRequest($finding,$entity)) return;
+                $classification = $result->toArray();
+                $current = $this->observations->matchesCurrentRequest($finding, $entity);
+                if (!$current) {
+                    $classification['signals'] = array_values(array_filter($classification['signals'], static fn (array $signal): bool =>
+                        !in_array($signal['kind'] ?? null, [DatabaseErrorText::REVIEW_HINT_KIND, ReflectedSqlQuery::REVIEW_HINT_KIND], true)));
+                }
+                $this->claims->attachClassification($entity, $classification);
+                if (!$current) return;
                 if (!$failed) {
                     $this->claims->applySuggestions($finding, $entity, array_map(
                         static fn ($suggestion): array => $suggestion->toArray(),
@@ -127,6 +138,7 @@ final class CribrumProcessingService
                 // signals stay in the observation and cannot become report facts.
                 $this->reportProjection?->refresh($finding, $entity);
             });
+            if (!$failed && $this->workflowRules !== null) ($this->workflowRules)()->afterMachineConfirmation($finding);
         } catch (\Throwable $error) {
             $this->logger?->error('Cribrum suggestions could not be applied.', ['exception' => $error, 'finding' => $finding->getId()]);
         }

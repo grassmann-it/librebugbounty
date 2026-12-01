@@ -94,7 +94,7 @@ final class ReviewQueuePerformanceTest extends DatabaseTestCase
                 self::assertStringContainsString('data-current-id="'.$ids[30].'"', $response->getContent());
                 self::assertStringNotContainsString('uncommitted', $response->getContent());
             }
-            self::assertLessThanOrEqual(200, count($coldSQL), 'Cold GET /review SQL budget with 30 skipped candidates');
+            self::assertLessThanOrEqual(205, count($coldSQL), 'Cold GET /review SQL budget with 30 skipped candidates and a supply read transaction');
             self::assertLessThanOrEqual(180, count($warmSQL), 'Warm GET /review SQL budget with 30 skipped candidates');
             $scan = static fn (string $sql): bool => str_contains($sql, 'SELECT id, finding_id, file_path, sha256 FROM evidence');
             self::assertCount(1, array_filter($coldSQL, $scan));
@@ -108,8 +108,10 @@ final class ReviewQueuePerformanceTest extends DatabaseTestCase
         $profile->reset();
         self::assertSame(39, $queue->readyCount());
         self::assertCount(2, $profile->getData()['default'], 'Warm footer count reuses the supply');
+        self::assertStringContainsString('data-studio-review-ready-count="39"', $this->request('/findings')->getContent());
         $db->update('finding', ['manual_assessment' => 'confirmed'], ['id' => $ids[30]]);
         self::assertSame(38, $queue->readyCount(), 'Committed assessment invalidates the ready count');
+        self::assertStringContainsString('data-studio-review-ready-count="38"', $this->request('/findings')->getContent());
         $finding = $this->entityManager->find(Finding::class, $ids[39]);
         $stored = $storage->storeContents($finding, 'new local fixture image', 'new.png');
         $this->entityManager->persist((new Evidence())->setFinding($finding)->setKind('screenshot')->setFilePath($stored->relativePath));
@@ -125,9 +127,9 @@ final class ReviewQueuePerformanceTest extends DatabaseTestCase
         self::assertSame(39, $queue->readyCount(), 'The marker change invalidates the cached supply immediately');
     }
 
-    private function request(): Response
+    private function request(string $path = '/review'): Response
     {
-        $request = Request::create('/review');
+        $request = Request::create($path);
         $request->setSession(new Session(new MockArraySessionStorage()));
         $response = self::$kernel->handle($request);
         self::$kernel->terminate($request, $response);

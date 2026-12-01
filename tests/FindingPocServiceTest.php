@@ -188,6 +188,7 @@ final class FindingPocServiceTest extends DatabaseTestCase
         $finding = (new Finding())->setDomain((new Domain())->setHostname('target.example'))
             ->setUrl('https://elsewhere.example/original')->setMethod('GET');
         $this->service()->validate($finding, 'https://TARGET.EXAMPLE./poc?value=%2F');
+        $this->service()->validate($finding, 'https://target.example/poc?value=\\x27#\\marker');
 
         $this->expectExceptionMessage(ValidationService::FINDING_BROWSER_URL_ERROR);
         $this->service()->validate($finding, 'https://elsewhere.example/selected');

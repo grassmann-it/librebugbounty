@@ -1,0 +1,689 @@
+{
+  "R4-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>info [at] bergpost.example</p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "R4-two": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>archiv [at] silberpfad.example</p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "R4-form": [
+    "silberpfad.example",
+    {
+      "/impressum": "<div>Kundenservice:<p>archiv @ silberpfad.example</p></div><form><textarea></textarea></form>",
+      "/kontakt": "<p>E-Mail: info@bergpost.example</p>"
+    },
+    false
+  ],
+  "R4-encoded": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<a href=\"mailto:%20archiv@silberpfad.example%20\">E-Mail</a>"
+    },
+    false
+  ],
+  "R4-puny": [
+    "silberpfad.xn--p1ai",
+    {
+      "/kontakt": "<p>archiv@silberpfad.xn--p1ai</p>"
+    },
+    false
+  ],
+  "R3-outer-spaced": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<p>archiv @ silberpfad.example</p></div>"
+    },
+    false
+  ],
+  "R3-outer-bracket": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<p>archiv [at] silberpfad.example</p></div>"
+    },
+    false
+  ],
+  "R3-outer-paren": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<p>archiv (at) silberpfad.example</p></div>"
+    },
+    false
+  ],
+  "R3-outer-literal": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<p>archiv@silberpfad.example</p></div>"
+    },
+    false
+  ],
+  "R3-table-spaced": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<table><tr><th>Kundenservice</th><td>archiv @ silberpfad.example</td></tr></table>"
+    },
+    false
+  ],
+  "R3-table-bracket": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<table><tr><th>Kundenservice</th><td>archiv [at] silberpfad.example</td></tr></table>"
+    },
+    false
+  ],
+  "R3-table-paren": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<table><tr><th>Kundenservice</th><td>archiv (at) silberpfad.example</td></tr></table>"
+    },
+    false
+  ],
+  "R3-table-literal": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<table><tr><th>Kundenservice</th><td>archiv@silberpfad.example</td></tr></table>"
+    },
+    false
+  ],
+  "R3-deep-spaced": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<div><div><div><p>archiv @ silberpfad.example</p></div></div></div></div>"
+    },
+    false
+  ],
+  "R3-deep-bracket": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<div><div><div><p>archiv [at] silberpfad.example</p></div></div></div></div>"
+    },
+    false
+  ],
+  "R3-deep-paren": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<div><div><div><p>archiv (at) silberpfad.example</p></div></div></div></div>"
+    },
+    false
+  ],
+  "R3-deep-literal": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<div>Kundenservice:<div><div><div><p>archiv@silberpfad.example</p></div></div></div></div>"
+    },
+    false
+  ],
+  "space-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example \">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "space-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "space-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example \">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "space-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example \">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "space-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p>"
+    },
+    false
+  ],
+  "tab-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example&#9;\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "tab-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example&#9;\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "tab-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example&#9;\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "tab-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example&#9;\">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "tab-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example&#9;\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "lf-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example&#10;\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "lf-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example&#10;\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "lf-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example&#10;\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "lf-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example&#10;\">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "lf-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example&#10;\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "encoded-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example%20\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "encoded-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example%20\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "encoded-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example%20\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "encoded-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example%20\">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "encoded-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example%20\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "leadingOnly-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\" mailto:info@bergpost.example\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "leadingOnly-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\" mailto:archiv@silberpfad.example\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "leadingOnly-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\" mailto:info@bergpost.example\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "leadingOnly-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\" mailto:info@bergpost.example\">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "leadingOnly-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\" mailto:archiv@silberpfad.example\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "query-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example?subject=Kontakt \">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "query-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example?subject=Kontakt \">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "query-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example?subject=Kontakt \">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "query-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example?subject=Kontakt \">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "query-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example?subject=Kontakt \">E-Mail</a></p>"
+    },
+    false
+  ],
+  "numeric-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example&#32;\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "numeric-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example&#32;\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "numeric-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example&#32;\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "numeric-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example&#32;\">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "numeric-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example&#32;\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "escspace-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab%5C%20cd%22@silberpfad.example\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "escspace-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab%5C%20cd%22@bergpost.example\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "escspace-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:%22ab%5C%20cd%22@bergpost.example\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "escspace-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab%5C%20cd%22@silberpfad.example\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "esctab-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab%5C%09cd%22@silberpfad.example\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "esctab-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab%5C%09cd%22@bergpost.example\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "esctab-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:%22ab%5C%09cd%22@bergpost.example\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "esctab-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab%5C%09cd%22@silberpfad.example\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "quote-conflict": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab.cd%22@silberpfad.example\">E-Mail</a></p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "quote-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab.cd%22@bergpost.example\">E-Mail</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "quote-next": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:%22ab.cd%22@bergpost.example\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "quote-only": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:%22ab.cd%22@silberpfad.example\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "purpose-positive": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Sicherheitsmeldungen: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-negation": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Kein Kundenservice. Für Sicherheitsmeldungen: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-shared": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Für Kundenservice und Sicherheitsmeldungen: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-excluded": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Für Sicherheitsmeldungen, nicht für Bewerbungen: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-applications": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Sicherheitsmeldungen zu unseren Web Applications: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-separate": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Kundenservice: info@silberpfad.example. Sicherheitsmeldungen: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-plaintext": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Kontakt: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-mismatch": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example\">info@silberpfad.example</a></p>"
+    },
+    false
+  ],
+  "purpose-validVisible": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example \">archiv@silberpfad.example</a></p>"
+    },
+    false
+  ],
+  "cap10": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example \">E-Mail</a></p><p>ab0@silberpfad.example</p><p>ab1@silberpfad.example</p><p>ab2@silberpfad.example</p><p>ab3@silberpfad.example</p><p>ab4@silberpfad.example</p><p>ab5@silberpfad.example</p><p>ab6@silberpfad.example</p><p>ab7@silberpfad.example</p><p>ab8@silberpfad.example</p><p>ab9@silberpfad.example</p>"
+    },
+    false
+  ],
+  "script-fallback": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example \">E-Mail</a></p><script>var e=\"archiv\"+\"@\"+\"silberpfad.example\";</script>"
+    },
+    false
+  ],
+  "two-literal": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>archiv@silberpfad.example</p><p>info@silberpfad.example</p>"
+    },
+    true
+  ],
+  "later-foreign-control": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example\">E-Mail</a></p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "later-form": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:info@bergpost.example \">E-Mail</a></p><form><textarea></textarea></form>",
+      "/kontakt": "<p>info@silberpfad.example</p>"
+    },
+    false
+  ],
+  "samepage-scoped": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example \">E-Mail</a></p><p>archiv@silberpfad.example</p><form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "explicit-foreign-text": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example \">info@bergpost.example</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "scope-location": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p>Standort Berlin: <a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p>",
+      "/kontakt": "<p>info@silberpfad.example</p>"
+    },
+    false
+  ],
+  "scope-orders": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p>Bestellungen: <a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p>",
+      "/kontakt": "<p>info@silberpfad.example</p>"
+    },
+    false
+  ],
+  "scope-campus": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p>Campus: <a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p>",
+      "/kontakt": "<form><textarea></textarea></form>"
+    },
+    false
+  ],
+  "scope-positive": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p>Standort Berlin: <a href=\"mailto:archiv@silberpfad.example\">E-Mail</a></p>",
+      "/kontakt": "<p>info@silberpfad.example</p>"
+    },
+    false
+  ],
+  "early-conflict": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p><a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p><p><a href=\"mailto:info@silberpfad.example \">E-Mail</a></p>",
+      "/kontakt": "<p>post@silberpfad.example</p>"
+    },
+    true
+  ],
+  "both-invalid-form": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p><p><a href=\"mailto:info@silberpfad.example \">E-Mail</a></p><form><textarea></textarea></form>"
+    },
+    true
+  ],
+  "visible-match-foreign": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p><a href=\"mailto:info@bergpost.example \">info@bergpost.example</a></p><p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "valid-secondary-tag": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Sicherheitsmeldungen: archiv@silberpfad.example. Kundenservice: info@silberpfad.example</p>"
+    },
+    false
+  ],
+  "valid-other-topic": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Für Sicherheitsmeldungen zu unseren Kundenportalen: archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-separated-paras": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Sicherheitsmeldungen: archiv@silberpfad.example</p><p>Kundenservice: info@silberpfad.example</p>"
+    },
+    false
+  ],
+  "scope-role-fresh": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p>Standort Berlin: <a href=\"mailto:archiv@silberpfad.example \">E-Mail</a></p>",
+      "/kontakt": "<p><a href=\"mailto:info@silberpfad.example\">E-Mail</a></p>"
+    },
+    false
+  ],
+  "numeric-page": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p>123</p><p>info@bergpost.example</p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "numeric-imprint": [
+    "silberpfad.example",
+    {
+      "/impressum": "<h1>Impressum</h1><address>123</address><p>info@bergpost.example</p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "numeric-0": [
+    "silberpfad.example",
+    {
+      "/impressum": "<p>0</p><p>info@bergpost.example</p>",
+      "/kontakt": "<p>archiv@silberpfad.example</p>"
+    },
+    false
+  ],
+  "purpose-case-three": [
+    "silberpfad.example",
+    {
+      "/kontakt": "<p>Sicherheitsmeldungen (kein Kundensupport): archiv@silberpfad.example</p>"
+    },
+    false
+  ]
+}

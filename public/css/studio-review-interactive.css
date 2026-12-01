@@ -177,10 +177,11 @@
 }
 .novnc-retained { border: 1px solid var(--c-ok); border-radius: 8px; padding: 12px; }
 .novnc-retained p { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 13px; }
-.novnc-preview:not([hidden]) {
-  position: fixed; inset: 0; z-index: 120; background: var(--c-overlay);
+.novnc-preview[open] {
+  width: min(92vw, 72rem); max-height: 90dvh; background: var(--c-panel);
   padding: 16px; overflow: auto; display: flex; flex-direction: column; gap: 12px;
 }
+.novnc-preview::backdrop { background: var(--c-overlay); }
 .novnc-preview img { width: 100%; height: auto; object-fit: contain; min-height: 0; flex: 1; }
 .novnc-preview button { align-self: flex-end; }
 }

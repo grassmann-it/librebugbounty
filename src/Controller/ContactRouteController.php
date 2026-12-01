@@ -3,7 +3,7 @@ namespace App\Controller;
 
 use App\Entity\Finding;
 use App\Repository\FindingRepository;
-use App\Service\ContactRouteService;
+use App\Service\DisclosureStageQueue;
 use App\Service\FindingNavigation;
 use App\Service\StudioErrorPage;
 use App\Service\UiTranslator;
@@ -17,9 +17,10 @@ use Symfony\Component\Uid\Uuid;
 
 final class ContactRouteController
 {
-    public function __construct(private readonly FindingRepository $findings, private readonly ContactRouteService $routes,
+    public function __construct(private readonly FindingRepository $findings,
         private readonly CsrfTokenManagerInterface $csrf, private readonly FindingNavigation $navigation, private readonly UiTranslator $i18n,
-        private readonly StudioErrorPage $errorPage, private readonly StudioController $studio) {}
+        private readonly StudioErrorPage $errorPage, private readonly StudioController $studio,
+        private readonly DisclosureStageQueue $stages) {}
 
     #[Route('/findings/{id}/contact-route', name: 'finding_contact_route', methods: ['POST'])]
     public function save(string $id, Request $request): Response
@@ -33,7 +34,10 @@ final class ContactRouteController
         $finding = Uuid::isValid($id) ? $this->findings->find($id) : null;
         if (!$finding instanceof Finding) return $this->errorPage->render($request, 404, 'Fall nicht gefunden.');
         $return = $this->navigation->findingReturnPath($id, $input, 'contacts');
-        try { $this->routes->save($finding, $input); $message = 'Meldeweg gespeichert. Es wurde keine Nachricht versendet.'; }
+        try {
+            $this->stages->saveContactRoute($finding, $input);
+            $message = 'Meldeweg gespeichert. Es wurde keine Nachricht versendet.';
+        }
         catch (\Throwable $exception) {
             $form = ($input['mode'] ?? null) === 'manual' ? 'contact-manual' : 'contact-suggestion';
             return $this->studio->renderFindingFormError($id, $request, $form, $exception);

@@ -17,6 +17,13 @@ use SensitiveParameter;
 
 final class SqliteDriver extends AbstractDriverMiddleware
 {
+    private bool $readOnly = false;
+
+    public function restrictToReadOnly(): void
+    {
+        $this->readOnly = true;
+    }
+
     public function __construct(
         Driver $driver,
         private readonly int $busyTimeoutMs,
@@ -29,7 +36,16 @@ final class SqliteDriver extends AbstractDriverMiddleware
 
     public function connect(#[SensitiveParameter] array $params): Connection
     {
+        if ($this->readOnly) {
+            if (($params['driver'] ?? null) !== 'pdo_sqlite' || !is_file($params['path'] ?? '')) {
+                throw new \DomainException('unavailable');
+            }
+            $params['driverOptions'] = SqliteConnection::readOnlyOptions() + ($params['driverOptions'] ?? []);
+        }
         $connection = parent::connect($params);
+        if ($this->readOnly) {
+            $connection->exec('PRAGMA query_only=ON');
+        }
         $this->setPragma($connection, 'busy_timeout', (string) $this->busyTimeoutMs);
         if ($this->nativeTransactions) {
             // Doctrine Migrations needs PDO to track its transaction, and
@@ -37,10 +53,11 @@ final class SqliteDriver extends AbstractDriverMiddleware
             return $connection;
         }
         $path = $params['path'] ?? '';
-        if ($this->walEnabled && !($params['memory'] ?? false) && $path !== '' && $path !== ':memory:') {
-            $this->enableWal($connection);
+        if (!$this->readOnly && $this->walEnabled && !($params['memory'] ?? false) && $path !== '' && $path !== ':memory:') {
+            if ($this->enableWal($connection)) {
+                $this->setPragma($connection, 'synchronous', 'NORMAL');
+            }
         }
-        $this->setPragma($connection, 'synchronous', 'NORMAL');
         $this->setPragma($connection, 'temp_store', 'MEMORY');
 
         return new SqliteDriverConnection($connection);
@@ -92,12 +109,12 @@ final class SqliteDriver extends AbstractDriverMiddleware
         }
     }
 
-    private function enableWal(Connection $connection): void
+    private function enableWal(Connection $connection): bool
     {
         try {
             $mode = $this->journalMode($connection);
             if ($mode === 'wal' || $mode === 'memory') {
-                return;
+                return $mode === 'wal';
             }
 
             $connection->exec('PRAGMA journal_mode = WAL');
@@ -105,8 +122,10 @@ final class SqliteDriver extends AbstractDriverMiddleware
             if ($mode !== 'wal') {
                 $this->logger->error('Could not enable SQLite WAL. Journal mode is {mode}.', ['mode' => $mode ?: 'unknown']);
             }
+            return $mode === 'wal';
         } catch (\Exception $error) {
             $this->logger->error('Could not enable SQLite WAL: {reason}', ['reason' => $error->getMessage()]);
+            return false;
         }
     }
 

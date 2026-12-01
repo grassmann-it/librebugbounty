@@ -53,6 +53,9 @@ final class StudioUtilityTest extends DatabaseTestCase
         }
         self::assertSame(0, $client->getRequestsCount());
         $settings = $this->request('/settings')->getContent();
+        $settingsLinks = $this->xpath($settings);
+        // UI8 (N4): settings only link to Models & routes from their section list.
+        self::assertSame(1, $settingsLinks->query('//main//nav//a[@href="/ai/models"]')->length);
         self::assertStringContainsString('settings-cribrum-title', $settings);
         self::assertStringContainsString('data-cribrum-pack="core"', $settings);
         self::assertStringContainsString('app:cribrum:reclassify', $settings);
@@ -88,7 +91,7 @@ final class StudioUtilityTest extends DatabaseTestCase
         self::assertSame($locale, $directXpath->evaluate('string(/html/@lang)'));
         self::assertSame(1, $directXpath->query('//body[@data-studio-settings]')->length);
         self::assertSame(1, $directXpath->query('//nav[contains(@class,"studio-workspace-nav")]')->length);
-        self::assertSame(1, $directXpath->query('//link[starts-with(@href,"/css/studio-settings.css?v=")]')->length);
+        self::assertSame(1, $directXpath->query('//link[starts-with(@href, "/css/studio-settings.css?v=")]')->length);
         self::assertSame(
             $directXpath->evaluate('string(//*[@data-utility-content]/@data-utility-title)'),
             $directXpath->evaluate('string(//main//h1)'),
@@ -109,7 +112,7 @@ final class StudioUtilityTest extends DatabaseTestCase
         } else {
             self::assertSame(3, $xpath->query('//*[@data-health-kind]')->length);
             self::assertStringContainsString('data-cribrum-status', $response->getContent());
-            self::assertStringContainsString('2026.10.19', $response->getContent());
+            self::assertStringContainsString('2026.11.27', $response->getContent());
             self::assertSame(2, $xpath->query('//*[@data-health-interactive-service]')->length);
             self::assertSame('/status', $xpath->evaluate('string(//a[contains(@class,"studio-health-refresh")]/@href)'));
             self::assertSame(0, $xpath->query('//*[@data-health-kind]//details')->length);
@@ -137,6 +140,7 @@ final class StudioUtilityTest extends DatabaseTestCase
         $container->set(WorkerHealthRegistry::class, new WorkerHealthRegistry([
             'recheck' => ['recheck-1' => 'http://recheck.invalid'],
             'screenshot' => ['shot-1' => 'http://screenshot.invalid'],
+            'report' => ['ai-report-worker' => null],
             'update' => ['update-worker' => null],
         ]));
         $this->mockBrowsers();
@@ -147,14 +151,14 @@ final class StudioUtilityTest extends DatabaseTestCase
         $generation = $container->get(\App\Service\CodeGeneration::class)->current();
         $now = new \DateTimeImmutable();
         $start = new \DateTimeImmutable('2026-11-26T11:15:00+01:00');
-        $heartbeats->signal(WorkerHeartbeatService::UPDATE, 'update-worker', $now, $start, $generation);
+        $heartbeats->signal(WorkerHeartbeatService::REPORT, 'ai-report-worker', $now, $start, $generation);
         $heartbeats->signal(WorkerHeartbeatService::SCREENSHOT, 'shot-1', $now, $start, str_repeat('a', 64));
         $before = $this->databaseRows();
 
         $response = $this->request('/status?fragment=1');
         self::assertSame(Response::HTTP_OK, $response->getStatusCode());
         $xpath = $this->xpath($response->getContent());
-        foreach (['update-worker' => 'current', 'shot-1' => 'outdated', 'recheck-1' => 'unknown'] as $id => $state) {
+        foreach (['ai-report-worker' => 'current', 'shot-1' => 'outdated', 'update-worker' => 'unknown', 'recheck-1' => 'unknown'] as $id => $state) {
             self::assertSame($state, $xpath->evaluate('string(//*[@data-health-worker="'.$id.'"]//*[@data-worker-code-state]/@data-worker-code-state)'));
         }
         self::assertSame('1', $xpath->evaluate('string(//*[@data-pending-migrations]/@data-pending-migrations)'));
@@ -162,6 +166,33 @@ final class StudioUtilityTest extends DatabaseTestCase
         self::assertStringContainsString('Pending migrations: 1. Workers wait until “php bin/console app:db:init” (in DDEV: “ddev restart”) succeeds, then resume on their own.', $response->getContent());
         self::assertSame($before, $this->databaseRows());
         self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM doctrine_migration_versions WHERE version = ?', [$pending]));
+    }
+
+    public function testStatusShowsTheLastGmailChecksAndBridgeVersionWithoutPolling(): void
+    {
+        $this->mockBrowsers();
+        $container = self::getContainer();
+        $db = $this->entityManager->getConnection();
+        $account = 'fixture@example.invalid';
+        $gateway = $this->createMock(\App\Service\GmailDraftGatewayInterface::class);
+        $gateway->expects(self::never())->method('configured');
+        $gateway->expects(self::never())->method('sync');
+        $gateway->expects(self::never())->method('track');
+        $sync = new \App\Service\GmailReceiptSync($db, $gateway, $container->get(\App\Service\SettingsService::class),
+            $container->get(\App\Service\DisclosureRecordService::class), $account);
+        $container->set(\App\Service\GmailReceiptSync::class, $sync);
+        $time = (new \DateTimeImmutable('2026-11-26T11:15:00+01:00'))->getTimestamp();
+        \App\Service\GmailReceiptSync::noteDraftCheck($db, $account, $time, 'missing', 'deleted', ['bridge_version'=>'1.1.0']);
+        $db->insert('setting', ['id'=>'gmail.sync.receipts.'.hash('sha256', $account), 'updated_at'=>'2026-11-26 11:15:00',
+            'value'=>json_encode(['at'=>$time, 'version'=>'1.1.0', 'counts'=>['checked'=>4, 'sent'=>2, 'deleted'=>0, 'errors'=>1]], JSON_THROW_ON_ERROR)]);
+
+        $response = $this->request('/status?fragment=1');
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode());
+        $card = $this->xpath('<meta charset="UTF-8">'.$response->getContent())->evaluate('normalize-space(//*[@data-gmail-sync])');
+        self::assertStringContainsString('Bridge version 1.1.0', $card);
+        self::assertStringContainsString('26/11/2026 · 11:15:00 CET', $card);
+        self::assertStringContainsString('Checked 1 · Sent 0 · Deleted 1 · Errors 0', $card);
+        self::assertStringContainsString('Checked 4 · Sent 2 · Deleted 0 · Errors 1', $card);
     }
 
     #[DataProvider('healthStates')]

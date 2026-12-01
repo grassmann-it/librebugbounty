@@ -25,7 +25,7 @@ $themeColors = ['light' => '#f4f5f6', 'dark' => '#0d0f11'];
     <meta name="theme-color" content="<?= $themeColors['light'] ?>" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="<?= $themeColors['dark'] ?>" media="(prefers-color-scheme: dark)">
   <?php else: ?>
-    <meta name="theme-color" content="<?= $themeColors[$theme] ?? $themeColors['dark'] ?>">
+    <meta name="theme-color" content="<?= $themeColors[$theme] ?>">
   <?php endif; ?>
   <title><?= $escape($pageTitle) ?></title>
   <?php require __DIR__.'/styles.php'; ?>
@@ -38,7 +38,7 @@ $themeColors = ['light' => '#f4f5f6', 'dark' => '#0d0f11'];
   <?= $pageHead ?? '' ?>
 </head>
 <body data-studio<?php $attributes($bodyAttributes ?? []); ?>>
-  <a class="lbb-skip-link" href="#<?= $escape($mainId ?? 'main') ?>"><?= $escape($t('Zum Hauptinhalt')) ?></a>
+  <a class="lbb-skip-link" href="#main"><?= $escape($t('Zum Hauptinhalt')) ?></a>
   <?php if ($standalone ?? false): ?>
     <?= $pageContent ?>
   <?php else: ?>
@@ -75,7 +75,6 @@ $themeColors = ['light' => '#f4f5f6', 'dark' => '#0d0f11'];
           <summary><?= $escape($t('Navigation')) ?></summary>
         </details>
       <?php endif; ?>
-      <?= $pageStatus ?? '' ?>
       <?= $afterNavigation ?? '' ?>
       <?php require __DIR__.'/navigation.php'; ?>
     </div>

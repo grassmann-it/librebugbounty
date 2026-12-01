@@ -70,6 +70,14 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame(422, $response->getStatusCode());
         self::assertStringContainsString('Jedes Tastenkürzel darf nur einmal vergeben werden.', $response->getContent());
         self::assertStringContainsString('value="SHOULD-NOT-SAVE"', $response->getContent());
+        $doc = new \DOMDocument();
+        @$doc->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($doc);
+        self::assertSame(2, $xpath->query('//input[@aria-invalid="true"]')->length);
+        foreach (['shortcut-review-fixed', 'shortcut-review-confirmed'] as $inputId) {
+            self::assertSame('true', $xpath->evaluate('string(//input[@id="'.$inputId.'"]/@aria-invalid)'));
+        }
+        self::assertSame('Alt+Shift+B', $xpath->evaluate('string(//input[@id="shortcut-nav-inventory"]/@value)'));
         self::assertSame($before, $this->entityManager->getConnection()->fetchAllAssociative('SELECT * FROM setting ORDER BY id'));
         $parameters['shortcut_bindings'] = ['nav.status' => 'Shift+B'];
         $response = $this->request('/settings', 'POST', $parameters);
@@ -81,54 +89,6 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame(302, $this->request('/settings', 'POST', $parameters)->getStatusCode());
         self::assertFalse($settings->isPasteSubmitEnabled());
         self::assertSame(ShortcutSettings::DEFAULTS, self::getContainer()->get(ShortcutSettings::class)->bindings());
-    }
-
-    public static function invalidBindings(): iterable
-    {
-        yield 'duplicate' => [['review.fixed' => 'Enter']];
-        yield 'previous case collision' => [['review.confirmed' => 'ArrowDown']];
-        yield 'explicit display collision' => [['review.fixed' => 'M', 'review.menu' => 'M']];
-        yield 'duplicate display keys' => [['review.menu' => 'I', 'review.details' => 'I']];
-        yield 'duplicate inventory keys' => [['inventory.poc' => 'C', 'inventory.copy' => 'C']];
-        yield 'context collision' => [['review.fixed' => 'Alt+Shift+B', 'nav.inventory' => 'Alt+Shift+B']];
-        yield 'inventory collision' => [['inventory.next' => 'X', 'inventory.select' => 'X']];
-        yield 'inventory and navigation collision' => [['inventory.menu' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
-        yield 'browser paste' => [['review.fixed' => 'Ctrl+V']];
-        yield 'reserved palette' => [['nav.status' => ShortcutSettings::PALETTE_SHORTCUT]];
-        yield 'reserved Mac palette' => [['review.menu' => ShortcutSettings::PALETTE_SHORTCUT_MAC]];
-        yield 'explicit product collision' => [['nav.status' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
-        yield 'browser tab' => [['nav.inventory' => 'Ctrl+Shift+T']];
-        yield 'browser responsive design' => [['nav.inventory' => 'Ctrl+Shift+M']];
-        yield 'macOS Command+Down' => [['review.back' => 'Meta+ArrowDown']];
-        yield 'macOS App Exposé' => [['review.back' => 'Ctrl+ArrowDown']];
-        yield 'altgr' => [['nav.inventory' => 'Ctrl+Alt+B']];
-        yield 'plain nav' => [['nav.inventory' => 'B']];
-        yield 'shift only nav' => [['nav.inventory' => 'Shift+B']];
-        yield 'sequence' => [['nav.inventory' => 'G B']];
-        yield 'duplicate modifier' => [['nav.inventory' => 'Alt+Alt+B']];
-        yield 'unknown action' => [['arbitrary' => 'B']];
-        yield 'no assessment reset shortcut' => [['review.reset' => 'Z']];
-        yield 'nested value' => [['review.fixed' => ['A']]];
-        yield 'explicit null' => [['review.fixed' => null]];
-        yield 'not array' => ['invalid'];
-    }
-
-    #[DataProvider('invalidBindings')]
-    public function testRejectsInvalidConflictingAndReservedBindings(mixed $bindings): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        ShortcutSettings::validate($bindings);
-    }
-
-    public function testDisabledKeysAndCanonicalModifierOrderAndCorruptSettings(): void
-    {
-        $bindings = ShortcutSettings::validate(['review.fixed' => '', 'nav.inventory' => 'Shift+Alt+b']);
-        self::assertSame('', $bindings['review.fixed']);
-        self::assertSame('Alt+Shift+B', $bindings['nav.inventory']);
-        foreach (['{"review.fixed":null}', '{broken', '42', '{"nav.inventory":"B"}'] as $corrupt) {
-            self::getContainer()->get(SettingsService::class)->save(['ui.shortcuts' => $corrupt]);
-            self::assertSame(ShortcutSettings::DEFAULTS, self::getContainer()->get(ShortcutSettings::class)->bindings());
-        }
     }
 
     public function testOnlyBrowserFreeCtrlShiftLettersAreAccepted(): void
@@ -204,6 +164,87 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame($expected, $shortcuts->bindings());
     }
 
+    public function testIntakeClipboardControlsUseTheExistingPastePreference(): void
+    {
+        $html = $this->request('/')->getContent();
+        $document = new \DOMDocument();
+        @$document->loadHTML($html);
+        $xpath = new \DOMXPath($document);
+        $checkbox = '//input[@type="checkbox" and @data-intake-paste-preference]';
+        self::assertSame(1, $xpath->query($checkbox.'[@checked]')->length);
+        self::assertSame(1, $xpath->query('//button[@type="button" and @data-intake-clipboard and @hidden]')->length);
+        self::assertSame(1, $xpath->query('//input[@id="studio-url" and @required and contains(@aria-describedby, "studio-intake-url-status")]')->length);
+        self::assertSame(1, $xpath->query('//*[@id="studio-intake-url-status" and @role="status" and @aria-live="polite"]')->length);
+        self::assertStringContainsString('Bei Strg+V sofort absenden', $html);
+        self::assertStringContainsString('Leer lassen und Hinzufügen klicken', $html);
+
+        $token = $xpath->evaluate('string('.$checkbox.'/@data-csrf)');
+        self::assertNotSame('', $token);
+        $route = '/intake/paste-preference';
+        $settings = self::getContainer()->get(SettingsService::class);
+        $settings->save(['intake.default_payload' => 'EXISTING', 'intake.paste_submit' => '0']);
+        self::assertSame(403, $this->request($route, 'POST', ['paste_submit' => '1'])->getStatusCode());
+        self::assertSame(400, $this->request($route, 'POST', ['_token' => $token, 'paste_submit' => ['1']])->getStatusCode());
+        self::assertFalse($settings->isPasteSubmitEnabled());
+        self::assertSame(204, $this->request($route, 'POST', ['_token' => $token, 'paste_submit' => '1'])->getStatusCode());
+        self::assertTrue($settings->isPasteSubmitEnabled());
+        @$document->loadHTML($this->request('/')->getContent());
+        self::assertSame(1, (new \DOMXPath($document))->query($checkbox.'[@checked]')->length);
+        self::assertSame(204, $this->request($route, 'POST', ['_token' => $token, 'paste_submit' => '0'])->getStatusCode());
+        self::assertFalse($settings->isPasteSubmitEnabled());
+        self::assertSame('EXISTING', $settings->getDefaultPayload());
+    }
+
+    public static function invalidBindings(): iterable
+    {
+        yield 'duplicate' => [['review.fixed' => 'Enter']];
+        yield 'previous case collision' => [['review.confirmed' => 'ArrowDown']];
+        yield 'explicit display collision' => [['review.fixed' => 'M', 'review.menu' => 'M']];
+        yield 'duplicate display keys' => [['review.menu' => 'I', 'review.details' => 'I']];
+        yield 'manual SQL collision' => [['review.copy' => 'C', 'review.manual_sql' => 'C']];
+        yield 'macOS Command+S' => [['review.manual_sql' => 'Meta+S']];
+        yield 'duplicate inventory keys' => [['inventory.board' => 'C', 'inventory.copy' => 'C']];
+        yield 'context collision' => [['review.fixed' => 'Alt+Shift+B', 'nav.inventory' => 'Alt+Shift+B']];
+        yield 'inventory collision' => [['inventory.next' => 'X', 'inventory.select' => 'X']];
+        yield 'inventory and navigation collision' => [['inventory.menu' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
+        yield 'browser paste' => [['review.fixed' => 'Ctrl+V']];
+        yield 'reserved palette' => [['nav.status' => ShortcutSettings::PALETTE_SHORTCUT]];
+        yield 'reserved Mac palette' => [['review.menu' => ShortcutSettings::PALETTE_SHORTCUT_MAC]];
+        yield 'explicit product collision' => [['nav.status' => 'Alt+Shift+2', 'nav.review' => 'Alt+Shift+2']];
+        yield 'browser tab' => [['nav.inventory' => 'Ctrl+Shift+T']];
+        yield 'browser responsive design' => [['nav.inventory' => 'Ctrl+Shift+M']];
+        yield 'macOS Command+Down' => [['review.back' => 'Meta+ArrowDown']];
+        yield 'macOS App Exposé' => [['review.back' => 'Ctrl+ArrowDown']];
+        yield 'altgr' => [['nav.inventory' => 'Ctrl+Alt+B']];
+        yield 'plain nav' => [['nav.inventory' => 'B']];
+        yield 'shift only nav' => [['nav.inventory' => 'Shift+B']];
+        yield 'sequence' => [['nav.inventory' => 'G B']];
+        yield 'duplicate modifier' => [['nav.inventory' => 'Alt+Alt+B']];
+        yield 'unknown action' => [['arbitrary' => 'B']];
+        yield 'no assessment reset shortcut' => [['review.reset' => 'Z']];
+        yield 'nested value' => [['review.fixed' => ['A']]];
+        yield 'explicit null' => [['review.fixed' => null]];
+        yield 'not array' => ['invalid'];
+    }
+
+    #[DataProvider('invalidBindings')]
+    public function testRejectsInvalidConflictingAndReservedBindings(mixed $bindings): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        ShortcutSettings::validate($bindings);
+    }
+
+    public function testDisabledKeysAndCanonicalModifierOrderAndCorruptSettings(): void
+    {
+        $bindings = ShortcutSettings::validate(['review.fixed' => '', 'nav.inventory' => 'Shift+Alt+b']);
+        self::assertSame('', $bindings['review.fixed']);
+        self::assertSame('Alt+Shift+B', $bindings['nav.inventory']);
+        foreach (['{"review.fixed":null}', '{broken', '42', '{"nav.inventory":"B"}'] as $corrupt) {
+            self::getContainer()->get(SettingsService::class)->save(['ui.shortcuts' => $corrupt]);
+            self::assertSame(ShortcutSettings::DEFAULTS, self::getContainer()->get(ShortcutSettings::class)->bindings());
+        }
+    }
+
     public function testBothPaletteBindingsArePublishedAndReserved(): void
     {
         $html = $this->request('/')->getContent();
@@ -264,6 +305,14 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame('Alt+Shift+Y', ShortcutSettings::validate(['review.copy' => 'Alt+Shift+Y'])['review.copy']);
     }
 
+    public function testManualSqlDefaultYieldsToPreviouslySavedReviewShortcut(): void
+    {
+        self::assertSame('S', ShortcutSettings::validate([])['review.manual_sql']);
+        $bindings = ShortcutSettings::validate(['review.menu' => 'S']);
+        self::assertSame('S', $bindings['review.menu']);
+        self::assertSame('', $bindings['review.manual_sql']);
+    }
+
     public function testSavedReviewAndInventoryBindingsCanShareKeys(): void
     {
         $custom = ['review.back' => 'B', 'inventory.next' => 'ArrowLeft', 'inventory.previous' => '1'];
@@ -272,12 +321,13 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         $bindings = self::getContainer()->get(ShortcutSettings::class)->bindings();
         self::assertSame($custom, array_intersect_key($bindings, $custom));
         self::assertSame('ArrowLeft', $bindings['review.fixed']);
+        self::assertSame('B', $bindings['inventory.board']);
         self::assertSame($bindings, ShortcutSettings::validate($bindings));
     }
 
     public function testProductDefaultsAndExistingShortcutSettingsRemainCompatible(): void
     {
-        $groups = ['nav.intake' => 'Alt+Shift+1', 'nav.review' => 'Alt+Shift+2', 'nav.status' => 'Alt+Shift+4'];
+        $groups = ['nav.intake' => 'Alt+Shift+1', 'nav.review' => 'Alt+Shift+2', 'nav.ai' => 'Alt+Shift+3', 'nav.status' => 'Alt+Shift+4'];
         self::assertSame($groups, array_intersect_key(ShortcutSettings::validate([]), $groups));
         self::assertSame(ShortcutSettings::DEFAULTS, ShortcutSettings::validate(ShortcutSettings::DEFAULTS));
 
@@ -286,7 +336,32 @@ final class ShortcutSettingsTest extends DatabaseTestCase
         self::assertSame($legacy, array_intersect_key($bindings, $legacy));
         self::assertSame('', $bindings['nav.review']);
         self::assertSame('', $bindings['nav.status']);
+        self::assertSame('Alt+Shift+3', $bindings['nav.ai']);
         self::assertSame($bindings, ShortcutSettings::validate($bindings));
+    }
+
+    public function testHeaderAndProductShortcutsKeepTheirTargetsWithSavedBindings(): void
+    {
+        self::getContainer()->get(SettingsService::class)->save(['ui.shortcuts' => json_encode([
+            'nav.intake' => 'Alt+Shift+E',
+            'nav.review' => 'Alt+Shift+R',
+            'nav.ai' => '',
+            'nav.statistics' => 'Alt+Shift+S',
+        ], JSON_THROW_ON_ERROR)]);
+        $document = new \DOMDocument();
+        @$document->loadHTML($this->request('/')->getContent());
+        $xpath = new \DOMXPath($document);
+        foreach ([
+            ['//header//a', 'nav.intake', '/', 'Alt+Shift+E'],
+            ['//header//a', 'nav.status', '/status', 'Alt+Shift+4'],
+            ['//template[@data-shortcut-links]/a', 'nav.review', '/review', ''],
+            ['//nav[@class="studio-workspace-nav"]/a', 'nav.ai', '/ai/workflow', ''],
+            ['//nav[@class="studio-workspace-nav"]/a', 'nav.statistics', '/statistics', 'Alt+Shift+S'],
+        ] as [$links, $action, $href, $binding]) {
+            $link = $links.'[@data-shortcut-action="'.$action.'"]';
+            self::assertSame($href, $xpath->evaluate('string('.$link.'/@href)'));
+            self::assertSame($binding, $xpath->evaluate('string('.$link.'/@aria-keyshortcuts)'));
+        }
     }
 
     private function token(): string

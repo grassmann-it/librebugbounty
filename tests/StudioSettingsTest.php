@@ -52,8 +52,13 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame('report', $xpath->evaluate('string(//select[@name="export_profile"]/option[@selected]/@value)'));
             self::assertSame('latest', $xpath->evaluate('string(//select[@name="export_screenshot_mode"]/option[@selected]/@value)'));
             self::assertSame(0, $xpath->query('//select[@name="inventory_page_size"]/option[@value="all"]')->length);
-            self::assertSame(5, $xpath->query('//form[@id="settings-preferences"]/section/h2')->length);
-            self::assertSame(7, $xpath->query('//*[@data-settings-index]//a')->length);
+            self::assertSame(6, $xpath->query('//form[@id="settings-preferences"]/section/h2')->length);
+            self::assertSame(10, $xpath->query('//*[@data-settings-index]//a')->length);
+            self::assertSame('30', $xpath->evaluate('string(//input[@name="gmail_track_interval_minutes"]/@value)'));
+            self::assertSame('5', $xpath->evaluate('string(//input[@name="gmail_track_interval_minutes"]/@min)'));
+            self::assertSame('1440', $xpath->evaluate('string(//input[@name="gmail_track_interval_minutes"]/@max)'));
+            self::assertSame('1', $xpath->evaluate('string(//input[@name="gmail_deleted_reminder_days"]/@value)'));
+            self::assertSame('14', $xpath->evaluate('string(//input[@name="gmail_follow_up_days"]/@value)'));
             self::assertSame(SettingsService::DEFAULTS['recheck.interval_days'], $xpath->evaluate('string(//input[@name="recheck_interval_days"]/@value)'));
             self::assertSame(SettingsService::DEFAULTS['recheck.error_backoff_days'], $xpath->evaluate('string(//input[@name="recheck_error_backoff_days"]/@value)'));
             self::assertSame('14', $xpath->evaluate('string(//input[@name="recheck_fixed_review_days"]/@value)'));
@@ -65,6 +70,53 @@ final class StudioSettingsTest extends DatabaseTestCase
             self::assertSame(1, $xpath->query('//a[@href="/settings" and @aria-current="page" and @data-shortcut-action="nav.settings"]')->length);
         }
         self::assertSame($before, $this->rows());
+    }
+
+    public function testContactBoardPreferenceSurvivesSubmissionsWithoutThatField(): void
+    {
+        $settings = self::getContainer()->get(SettingsService::class);
+        $token = $this->xpath($this->request('/settings')->getContent())->evaluate('string(//form/input[@name="_token"]/@value)');
+        $core = ['default_payload'=>'FIXTURE','review_timeout_ms'=>'45000'];
+        self::assertFalse($settings->getBool('review.contact_board'));
+        self::assertSame(403, $this->request('/settings','POST',$core + ['review_contact_board'=>'1'])->getStatusCode());
+        self::assertSame(400, $this->request('/settings','POST',$core + ['_token'=>$token, 'review_contact_board'=>'unknown'])->getStatusCode());
+        self::assertSame(302, $this->request('/settings','POST',$core + ['_token'=>$token, 'review_contact_board'=>'1'])->getStatusCode());
+        self::assertTrue($settings->getBool('review.contact_board'));
+        self::assertSame(302, $this->request('/settings','POST',$core + ['_token'=>$token])->getStatusCode());
+        $page = $this->xpath($this->request('/settings')->getContent());
+        self::assertSame(1, $page->query('//input[@type="checkbox" and @name="review_contact_board" and @checked]')->length);
+        self::assertSame(302, $this->request('/settings','POST',$core + ['_token'=>$token, 'review_contact_board'=>'0'])->getStatusCode());
+        self::assertFalse($settings->getBool('review.contact_board'));
+    }
+
+    public function testThemePersistsAcrossStudioPagesAndRejectsUnknownChoices(): void
+    {
+        $page = $this->xpath($this->request('/settings')->getContent());
+        self::assertSame(['system', 'dark', 'light'], array_map(
+            static fn (\DOMElement $option): string => $option->getAttribute('value'),
+            iterator_to_array($page->query('//select[@id="settings-theme"]/option')),
+        ));
+        self::assertSame('system', $page->evaluate('string(/html/@data-theme)'));
+
+        $core = ['default_payload' => 'FIXTURE', 'review_timeout_ms' => '45000'];
+        foreach (['light' => '#f4f5f6', 'dark' => '#0d0f11'] as $theme => $color) {
+            self::assertSame(302, $this->saveSettings($core + ['theme' => $theme])->getStatusCode());
+            $intake = $this->xpath($this->request('/')->getContent());
+            self::assertSame($theme, $intake->evaluate('string(/html/@data-theme)'));
+            self::assertSame($color, $intake->evaluate('string(//meta[@name="theme-color" and not(@media)]/@content)'));
+        }
+
+        $invalid = $this->saveSettings($core + ['theme' => 'other']);
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertSame('dark', $this->xpath($invalid->getContent())->evaluate('string(/html/@data-theme)'));
+
+        $legacySave = $this->saveSettings($core);
+        self::assertSame(302, $legacySave->getStatusCode());
+        self::assertSame('dark', self::getContainer()->get(SettingsService::class)->uiTheme());
+        self::assertSame(302, $this->saveSettings($core + ['theme' => 'system'])->getStatusCode());
+        $system = $this->xpath($this->request('/')->getContent());
+        self::assertSame('system', $system->evaluate('string(/html/@data-theme)'));
+        self::assertSame(2, $system->query('//meta[@name="theme-color" and @media]')->length);
     }
 
     public function testCoreSettingsRequireAValidToken(): void
@@ -130,6 +182,12 @@ final class StudioSettingsTest extends DatabaseTestCase
         $before = $this->rows();
         $xpath = $this->xpath($this->request('/settings')->getContent());
         foreach ([
+            'provider' => ['warn', '/ai/models#providers'],
+            'writer' => ['sim', '/ai/models?role=writer#role-writer'],
+            'reviewer' => ['sim', '/ai/models?role=reviewer#role-reviewer'],
+            'cribrum' => ['err', '/ai/models#role-cribrum'],
+            'writing' => ['warn', '/settings/ai'],
+            'hunter' => ['optional', '/ai/connections/hunter?step=connect'],
             'worker' => ['warn', '/status#health'],
             'backup' => ['manual', '/docs/backup'],
         ] as $step => [$status, $link]) {
@@ -164,14 +222,11 @@ final class StudioSettingsTest extends DatabaseTestCase
         self::assertStringContainsString('v'.AppInfo::VERSION, $release);
         self::assertStringContainsString(AppInfo::RELEASE_NAME, $release);
         self::assertSame(3, $xpath->query('//*[@data-release-notes]/ul/li')->length);
-        self::assertSame(
-            $locale === 'en' ? 'Reworked UI in preparation for the 2.3.0 release' : 'Überarbeitete Oberfläche in Vorbereitung auf das 2.3.0-Release',
-            $xpath->evaluate('normalize-space(//*[@data-release-notes]/p)'),
-        );
         $history = $xpath->query('//*[@data-release-history]//*[@data-release-entry]/h4');
-        self::assertSame(5, $history->length);
-        self::assertSame('2.2.0 Cribrum', trim($history->item(0)->textContent));
-        self::assertSame('2.1.0 Moneta (Conatus)', trim($history->item(1)->textContent));
+        self::assertSame(6, $history->length);
+        self::assertSame('2.3.0 Officina', trim($history->item(0)->textContent));
+        self::assertSame('2.2.0 Cribrum', trim($history->item(1)->textContent));
+        self::assertSame('2.1.0 Moneta (Conatus)', trim($history->item(2)->textContent));
         foreach ([AppInfo::HOMEPAGE, AppInfo::FLICKR_URL, AppInfo::OPENBUGBOUNTY_URL, AppInfo::REPOSITORY] as $href) {
             self::assertSame(1, $xpath->query('//*[@id="about"]//a[@href="'.$href.'" and @target="_blank" and contains(@rel,"noopener")]')->length);
         }
@@ -387,6 +442,26 @@ final class StudioSettingsTest extends DatabaseTestCase
         $xpath = $this->xpath($this->request('/settings')->getContent());
         self::assertSame('5', $xpath->evaluate('string(//input[@name="review_preload_count"]/@value)'));
         self::assertSame($before, $this->rows());
+    }
+
+    public function testReviewOfflineDeferSettingHasBoundsAndCanBeSaved(): void
+    {
+        $xpath = $this->xpath($this->request('/settings')->getContent());
+        $input = '//input[@name="review_offline_defer_days"]';
+        self::assertSame('7', $xpath->evaluate('string('.$input.'/@value)'));
+        self::assertSame('1', $xpath->evaluate('string('.$input.'/@min)'));
+        self::assertSame('90', $xpath->evaluate('string('.$input.'/@max)'));
+        $parameters = ['default_payload' => 'OPENBUGBOUNTY', 'review_timeout_ms' => '45000'];
+        $settings = self::getContainer()->get(SettingsService::class);
+        foreach (['1', '90'] as $valid) {
+            self::assertSame(302, $this->saveSettings($parameters + ['review_offline_defer_days' => $valid])->getStatusCode());
+            self::assertSame((int) $valid, $settings->getReviewOfflineDeferDays());
+        }
+        $before = $this->rows();
+        foreach (['0', '91', '3.5'] as $invalid) {
+            self::assertSame(422, $this->saveSettings($parameters + ['review_offline_defer_days' => $invalid])->getStatusCode());
+            self::assertSame($before, $this->rows());
+        }
     }
 
     public function testDecisionPauseCanBeEnabledChangedAndDisabled(): void

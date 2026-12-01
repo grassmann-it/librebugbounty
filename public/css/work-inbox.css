@@ -137,10 +137,10 @@
 .work-inbox-source svg { flex: none; }
 .work-inbox-case { display: grid; gap: var(--s-1); }
 .work-inbox-case a { justify-self: start; color: var(--c-accent); font: var(--fw-semibold) var(--fs-data)/var(--lh-tight) var(--font-mono); }
-.work-inbox-case a:hover { text-decoration: underline; }
+.work-inbox-case a:hover, .work-inbox-case a:focus-visible { text-decoration: underline; }
 .work-inbox-case span { color: var(--c-muted); }
 .work-inbox-due { color: var(--c-muted); font-variant-numeric: tabular-nums; }
-.work-inbox-open { justify-self: end; white-space: nowrap; }
+.work-inbox-open { justify-self: end; min-block-size: var(--h-touch); white-space: nowrap; }
 
 @media (max-width: 700px) {
   .work-inbox-content { gap: var(--s-4); padding: var(--s-4); }

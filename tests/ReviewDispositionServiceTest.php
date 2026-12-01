@@ -7,10 +7,12 @@ use App\Entity\Domain;
 use App\Entity\Finding;
 use App\Repository\FindingRepository;
 use App\Service\BrowserRetestClientInterface;
+use App\Service\FindingService;
 use App\Service\ReviewDispositionService;
 use App\Service\ReviewQueueService;
 use App\Service\ValidationService;
 use App\Value\FindingReadLabels;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -163,18 +165,26 @@ final class ReviewDispositionServiceTest extends DatabaseTestCase
         self::assertSame(0, $this->browser->requests);
     }
 
-    public function testLateResultAfterPocChangeCannotResumeOrOverrideCurrentState(): void
+    #[TestWith(['poc'])]
+    #[TestWith(['marker'])]
+    public function testLateResultAfterRequestChangeCannotResumeOrOverrideCurrentState(string $change): void
     {
         $finding = $this->due();
-        $this->browser->callback = function () use ($finding): RetestResultData {
-            $this->entityManager->getConnection()->executeStatement('UPDATE finding SET poc_url = ?, poc_revision = poc_revision + 1 WHERE id = ?', ['http://recovery.localhost/new', $finding->getId()]);
+        $db = $this->entityManager->getConnection();
+        $this->browser->callback = function () use ($db, $finding, $change): RetestResultData {
+            if ($change === 'poc') {
+                $db->executeStatement('UPDATE finding SET poc_url = ?, poc_revision = poc_revision + 1 WHERE id = ?', ['http://recovery.localhost/new', $finding->getId()]);
+            } else {
+                self::getContainer()->get(FindingService::class)->updateIntakeConfiguration($finding, ['payload' => 'new'], ['payload' => 'marker']);
+            }
             return new RetestResultData('still_vulnerable', 200, dialogText: 'marker', screenshotBase64: self::PNG, raw: ['screenshotCapturedFromDialog' => true, 'screenshotCaptureMethod' => 'desktop-dialog', 'dialogEvents' => [['type' => 'alert', 'message' => 'marker']]]);
         };
         self::assertSame('recovery-cancelled', $this->service->processNext());
         self::assertSame('deferred', $this->service->get($finding->getId())['state']);
         self::assertSame('cancelled', $this->service->get($finding->getId())['retry_state']);
-        self::assertSame(1, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM retest_run'));
-        self::assertSame(1, (int) $this->entityManager->getConnection()->fetchOne("SELECT json_extract(raw_result, '$.staleFindingContext') FROM retest_run"));
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(*) FROM retest_run'));
+        self::assertSame(1, $db->fetchOne("SELECT json_extract(raw_result, '$.staleFindingContext') FROM retest_run"));
+        self::assertSame(0, $db->fetchOne("SELECT json_extract(raw_result, '$.expectedMarkerRevision') FROM retest_run"));
     }
 
     public function testWorkRestrictionLeavesScheduledAttemptUnclaimed(): void
@@ -272,6 +282,7 @@ final class ReviewDispositionServiceTest extends DatabaseTestCase
 
     public function testStaleOrdinaryRecheckCannotEnqueueNewScreenshotWork(): void
     {
+        self::getContainer()->get(\App\Service\SettingsService::class)->save(['recheck.periodic_enabled' => '1']);
         $finding = $this->finding();
         $finding->setNextDueAt(new \DateTimeImmutable('-1 day'));
         $this->entityManager->flush();

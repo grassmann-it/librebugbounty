@@ -3,7 +3,7 @@
 namespace App\Command;
 
 use App\Service\RecheckCatchUpService;
-use App\Service\RecheckPolicy;
+use App\Service\SettingsService;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -26,8 +26,10 @@ use Symfony\Component\Process\Process;
 #[AsCommand(name: 'app:recheck:catch-up', description: 'Recheck every finding older than a given age with a parallel local worker fleet.')]
 final class RecheckCatchUpCommand extends Command
 {
-    public function __construct(private readonly RecheckCatchUpService $catchUp)
-    {
+    public function __construct(
+        private readonly RecheckCatchUpService $catchUp,
+        private readonly SettingsService $settings,
+    ) {
         parent::__construct();
     }
 
@@ -48,6 +50,11 @@ final class RecheckCatchUpCommand extends Command
         $workerCount = max(0, (int) $input->getOption('workers'));
         $timeout = max(1000, (int) $input->getOption('timeout'));
         $execute = (bool) $input->getOption('execute');
+        if ($execute && !$this->settings->isPeriodicRecheckEnabled()) {
+            $io->note('Periodic rechecks are disabled.');
+
+            return Command::SUCCESS;
+        }
 
         $preview = $this->catchUp->preview($cutoff, $now);
         $io->definitionList(
@@ -60,7 +67,10 @@ final class RecheckCatchUpCommand extends Command
 
         if (!$execute) {
             $io->note('Dry run. Re-run with --execute to reschedule the waiting slots to now.');
-        } elseif ($preview['waiting'] > 0) {
+
+            return Command::SUCCESS;
+        }
+        if ($preview['waiting'] > 0) {
             $pulled = $this->catchUp->pullDue($cutoff, $now);
             $io->success(sprintf('Rescheduled %d finding(s); they are due immediately.', $pulled));
         }
@@ -76,8 +86,7 @@ final class RecheckCatchUpCommand extends Command
             return Command::SUCCESS;
         }
 
-        $due = $execute ? $preview['eligible'] : $preview['alreadyDue'];
-        if ($due <= 0) {
+        if ($preview['eligible'] <= 0) {
             $io->success('Nothing due; no workers started.');
             return Command::SUCCESS;
         }

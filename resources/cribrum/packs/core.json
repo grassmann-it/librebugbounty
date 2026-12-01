@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "core",
-  "version": "2026.10.19",
+  "version": "2026.11.27",
   "rules": [
     {
       "id": "framework/whoops--there-was-an-error",
@@ -368,6 +368,9 @@
       "representation": "text",
       "any": [
         "You have an error in your SQL syntax"
+      ],
+      "excludes": [
+        "check the manual that corresponds to your"
       ],
       "claim": "sql_injection",
       "state": "suspected",

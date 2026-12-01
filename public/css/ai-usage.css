@@ -1,0 +1,15 @@
+@layer legacy {
+.usage-provider { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--studio-line); }
+.usage-provider .ai-editor-heading { margin-bottom: .45rem; }
+.usage-provider h3 { margin: 0; }
+.usage-windows { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(14rem,100%),1fr)); padding: 0; gap: .65rem; list-style: none; }
+.usage-windows li { border: 1px solid var(--studio-line); border-radius: 6px; padding: .75rem; }
+.usage-windows li div { display: grid; gap: .2rem; margin-top: .45rem; font-size: .83rem; color: var(--studio-muted); overflow-wrap: anywhere; }
+.usage-windows b { color: var(--studio-text); }
+.usage-confirm { display: flex; gap: .55rem; align-items: baseline; }
+#model-plan select, .ai-example select { max-width: 100%; }
+.usage-table { overflow-x: auto; }
+.usage-table table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.usage-table th, .usage-table td { text-align: start; padding: .5rem .35rem; border-bottom: 1px solid var(--studio-line); }
+.usage-table th:nth-last-child(-n+2), .usage-table td:nth-last-child(-n+2) { text-align: end; }
+}

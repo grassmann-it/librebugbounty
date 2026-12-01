@@ -1,0 +1,55 @@
+@layer legacy {
+.model-routes .ai-card { background: var(--c-panel); border-color: var(--c-line); border-radius: var(--r-control); }
+.model-routes .ai-card h2 { font: var(--fw-semibold) var(--fs-section)/var(--lh-tight) var(--font-heading); }
+.model-routes .lbb-pagehead { margin-bottom: var(--s-5); }
+.model-routes .model-catalog-group { border-color: var(--c-line); border-radius: var(--r-control); }
+.model-routes > :is(section, details) { margin-block: 16px; scroll-margin-block: 16px; }
+.model-table-scroll { max-width: 100%; overflow-x: auto; }
+.model-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body); text-align: left; font-variant-numeric: tabular-nums; }
+@media (min-width: 901px) {
+    .model-table .model-quota { text-align: end; }
+}
+.model-table :is(th, td) { padding: 10px; vertical-align: top; border-bottom: 1px solid var(--c-line); }
+.model-table thead th { color: var(--c-muted); background: var(--c-raised); font-size: var(--fs-meta); }
+.model-matrix { min-width: 840px; }
+.model-matrix td:nth-child(6) { min-width: 11rem; }
+.model-table small { display: block; color: var(--c-muted); margin-top: var(--s-1); font-size: var(--fs-meta); }
+.model-table code, .model-recommendation code, .workspace-role-list code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.model-table .lbb-btn { min-height: var(--h-control); padding: var(--s-2) var(--s-3); }
+.model-table .model-route-editor { padding: 16px; background: var(--c-raised); }
+.model-route-editor > form { margin-bottom: 12px; }
+.model-route-editor > .ai-editor-heading { margin-bottom: 12px; }
+.model-route-reasons { margin: 6px 0 0; padding-left: 16px; font-size: 13px; }
+.model-alternatives, .model-catalog-group > .model-table-scroll { margin-top: 10px; }
+.model-alternatives ul { padding-left: 16px; }
+.model-contact-edit a { display: block; margin-block: 6px; }
+.model-inline-form, .model-confirm, .model-pagination { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.model-inline-form .ai-field { margin: 0; flex: 1 1 16rem; max-width: 30rem; }
+.model-inline-form select { max-width: 100%; }
+.model-inline-form .ai-field, .model-confirm label, .model-checkbox { font-size: 14px; }
+.model-confirm, .model-pagination, .model-checkbox { align-items: center; }
+.model-checkbox { min-height: 42px; display: inline-flex; gap: 6px; }
+.model-recommendation { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 12px 0; }
+.model-recommendation dd { margin: 4px 0 0; }
+.model-catalog-actions { min-width: 10rem; }
+.model-catalog-actions > * { display: block; margin-bottom: 6px; }
+.model-pagination { margin-top: 12px; }
+.model-budget > summary, .model-contact-edit > summary, .model-alternatives > summary { cursor: pointer; font-weight: 600; }
+.model-budget p { margin-block: 10px; }
+.model-providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 16px; }
+.model-providers ul { list-style: none; margin: 0; padding: 0; }
+.model-providers li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 5px 0; }
+@media (max-width: 640px) {
+    .model-inline-form .ai-field { max-width: none; }
+    .model-table th, .model-table td { padding: 8px; }
+}
+@media (max-width: 900px) {
+    .model-matrix, .model-matrix tbody { display: block; min-width: 0; }
+    .model-matrix thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .model-matrix tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 8px; border-bottom: 1px solid var(--c-line); }
+    .model-matrix tr > * { border: 0; }
+    .model-matrix th[scope="row"], .model-matrix [colspan] { grid-column: 1 / -1; }
+    .model-matrix td:nth-child(6) { min-width: 0; }
+    .model-matrix [data-label]::before { display: block; margin-bottom: 4px; color: var(--c-muted); content: attr(data-label); }
+}
+}

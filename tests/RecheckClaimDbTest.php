@@ -8,10 +8,39 @@ use App\Repository\FindingRepository;
 use App\Service\RecheckPolicy;
 use App\Service\RecheckService;
 use App\Service\RetestService;
+use App\Service\SettingsService;
 use App\Value\ReviewState;
 
 final class RecheckClaimDbTest extends DatabaseTestCase
 {
+    public function testDisabledWorkerSkipsPeriodicSlotsAndClaimsAnExplicitRequest(): void
+    {
+        $domain = (new Domain())->setHostname('disabled.example')->setScheme('https');
+        $this->entityManager->persist($domain);
+        $periodic = $this->finding($domain, 'periodic', new \DateTimeImmutable('-40 days'));
+        $manual = $this->finding($domain, 'manual', new \DateTimeImmutable('-39 days'));
+        $this->entityManager->flush();
+
+        $service = self::getContainer()->get(RecheckService::class);
+        self::assertNull($service->claimNext());
+
+        $connection = $this->entityManager->getConnection();
+        $connection->insert('gmail_draft_follow_up', [
+            'attempt_id' => 'manual-recheck', 'finding_id' => $manual->getId(),
+            'status' => 'resolved', 'retest_requested_at' => time(),
+        ]);
+        self::assertSame($manual->getId(), $service->claimNext()?->getId());
+        self::assertLessThan((new \DateTimeImmutable('+2 hours'))->format('Y-m-d H:i:s'),
+            $connection->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$periodic->getId()]));
+    }
+
+    private function periodicService(): RecheckService
+    {
+        self::getContainer()->get(SettingsService::class)->save(['recheck.periodic_enabled' => '1']);
+
+        return self::getContainer()->get(RecheckService::class);
+    }
+
     public function testClaimLeasesTheSlotAndPushesBackSameDomainFindings(): void
     {
         $domain = (new Domain())->setHostname('claim.example')->setScheme('https');
@@ -24,7 +53,7 @@ final class RecheckClaimDbTest extends DatabaseTestCase
         $untouched = $this->finding($otherDomain, 'other', new \DateTimeImmutable('-38 days'));
         $this->entityManager->flush();
 
-        $service = self::getContainer()->get(RecheckService::class);
+        $service = $this->periodicService();
         $claimed = $service->claimNext();
 
         self::assertNotNull($claimed);
@@ -62,7 +91,7 @@ final class RecheckClaimDbTest extends DatabaseTestCase
         $second = $this->finding($domain, 'second', new \DateTimeImmutable('-39 days'));
         $this->entityManager->flush();
 
-        $service = self::getContainer()->get(RecheckService::class);
+        $service = $this->periodicService();
         $claimed = $service->claimNext();
         self::assertSame($first->getId(), $claimed?->getId());
 
@@ -95,7 +124,7 @@ final class RecheckClaimDbTest extends DatabaseTestCase
         );
         $this->entityManager->clear();
 
-        self::assertNull(self::getContainer()->get(RecheckService::class)->claimNext());
+        self::assertNull($this->periodicService()->claimNext());
         self::assertSame(
             null,
             $this->entityManager->getConnection()->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$finding->getId()]),

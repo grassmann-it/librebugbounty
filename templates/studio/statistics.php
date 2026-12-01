@@ -111,7 +111,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" class="stat-main" id="statistics">
+    <main id="main" tabindex="-1" class="stat-main">
       <div class="stat-content">
         <div class="stat-heading">
           <div><p class="studio-eyebrow"><?= $escape($t('Dein Überblick')) ?></p><h1><?= $escape($t('Statistiken')) ?></h1><p><?= $escape($t('Von der ersten Meldung bis zur Behebung.')) ?></p></div>
@@ -239,7 +239,11 @@ ob_start();
           <section class="stat-card" aria-labelledby="statistics-claims-title">
             <div class="stat-card-heading"><div><h2 id="statistics-claims-title"><?= $escape($t('Cribrum-Claims nach Zustand')) ?></h2><p><?= $escape($t('Aktive Fälle · gespeicherte Claim-Zustände · unabhängig vom Zeitraum')) ?></p></div></div>
             <p class="stat-overlap-note"><?= $escape($t('Ein Fall kann in mehreren Befundgruppen erscheinen. Die Gruppen werden nicht zu einer Fallzahl addiert.')) ?></p>
-            <ul class="stat-snapshot-list"><?php foreach ($view['claims'] as $row): ?><li><a data-claim="<?= $escape($row['claim']) ?>" data-state="<?= $escape($row['state']) ?>" data-count="<?= $escape($row['count']) ?>" href="<?= $escape($row['url']) ?>"><span class="stat-row-label cribrum-badge" data-certainty="<?= $escape($row['state']) ?>"><?= $escape(\App\Value\CribrumBadgeCatalog::entry($row['claim'], $locale)['label']) ?> · <?= $escape(\App\Value\CribrumBadgeCatalog::stateLabel($row['state'], $locale)) ?></span><strong class="stat-row-count"><?= $escape($formatNumber($row['count'])) ?></strong></a></li><?php endforeach; ?></ul>
+            <ul class="stat-snapshot-list"><?php foreach ($view['claims'] as $row):
+              $manualClaim = $row['claim'] === 'sqli_suspected';
+              $claimLabel = $manualClaim ? $t('SQL-Injection-Verdacht') : \App\Value\CribrumBadgeCatalog::entry($row['claim'], $locale)['label'];
+              $claimState = \App\Value\CribrumBadgeCatalog::stateLabel($row['state'], $locale);
+            ?><li><a data-claim="<?= $escape($row['claim']) ?>"<?= $manualClaim ? ' data-claim-source="manual"' : '' ?> data-state="<?= $escape($row['state']) ?>" data-count="<?= $escape($row['count']) ?>" href="<?= $escape($row['url']) ?>"><span class="stat-row-label cribrum-badge" data-certainty="<?= $escape($row['state']) ?>"><?= $escape($claimLabel) ?> · <?= $escape($manualClaim && $row['state'] === 'suspected' ? $t('Manuell') : $claimState.($manualClaim ? ' · '.$t('Manuell') : '')) ?></span><strong class="stat-row-count"><?= $escape($formatNumber($row['count'])) ?></strong></a></li><?php endforeach; ?></ul>
           </section>
           <?php endif; ?>
           <section class="stat-card" aria-labelledby="statistics-snapshot-title">
@@ -263,6 +267,7 @@ ob_start();
           </section>
 
           <?php require __DIR__.'/follow-up-statistics.php'; ?>
+          <?php require __DIR__.'/gmail-feedback-statistics.php'; ?>
           <section class="stat-card stat-aging-card" aria-labelledby="statistics-aging-title">
             <div class="stat-card-heading"><div><p class="stat-card-eyebrow"><?= $escape($t('Aktueller Stand')) ?></p><h2 id="statistics-aging-title"><?= $escape($t('Offene Kontaktarbeit')) ?></h2><p><?= $escape($t('Bestätigte Fälle ohne Kontakt · Alter seit Eingang')) ?></p></div></div>
             <ul class="stat-aging-list"><?php foreach ($view['aging'] as $row): ?><li><a data-aging="<?= $escape($row['key']) ?>" data-count="<?= $escape($row['count']) ?>" href="<?= $escape($row['url']) ?>"><span class="stat-row-label"><?= $escape($t($row['label'])) ?></span><strong class="stat-row-count"><?= $escape($formatNumber($row['count'])) ?></strong></a></li><?php endforeach; ?></ul>
@@ -280,5 +285,4 @@ ob_start();
 <script id="statistics-data" type="application/json"><?= $payload ?></script>
 <?php
 $pageEnd = ob_get_clean();
-$mainId = 'statistics';
 require __DIR__.'/layout.php';

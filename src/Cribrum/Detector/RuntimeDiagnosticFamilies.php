@@ -14,7 +14,7 @@ final class RuntimeDiagnosticFamilies
     private const MAX_SIGNALS = 16;
     private const MYSQL_RESULT_API = '(?:mysql_(?:num_rows|num_fields|fetch_(?:array|assoc|row|object|lengths|field)|data_seek|field_seek|free_result|result)|mysqli_(?:num_rows|num_fields|fetch_(?:array|assoc|row|object|lengths|field|fields|field_direct|all)|data_seek|field_seek|free_result))';
 
-    public function evaluate(ObservationInput $input, string $mode = 'shadow'): DetectorEvaluation
+    public function evaluate(ObservationInput $input, string $mode = 'shadow', bool $databaseOnly = false): DetectorEvaluation
     {
         $run = new DetectorRun($input, self::ID, ['error_response']);
         $raw = $input->rawHtml ?? $input->domText;
@@ -42,7 +42,7 @@ final class RuntimeDiagnosticFamilies
                 $run->limited('error_response', 'html_context', $representation, 'context_budget');
             });
         };
-        $run->stage('error_response', 'structured', $representation, function () use ($raw, $run, $representation, $emit, $eligible): void {
+        if (!$databaseOnly) $run->stage('error_response', 'structured', $representation, function () use ($raw, $run, $representation, $emit, $eligible): void {
             $offset = 0;
             $count = 0;
             // Only known response-error roots; no recursive search through arbitrary JSON strings.
@@ -128,7 +128,7 @@ final class RuntimeDiagnosticFamilies
                 }
             }
         });
-        $run->stage('error_response', 'nuxt_error', $representation, function () use ($raw, $run, $representation, $eligible, $emit): void {
+        if (!$databaseOnly) $run->stage('error_response', 'nuxt_error', $representation, function () use ($raw, $run, $representation, $eligible, $emit): void {
             $offset = 0;
             $count = 0;
             while (CheckedRegex::match('~<script\b~i', $raw, $m, PREG_OFFSET_CAPTURE, $offset) === 1) {
@@ -166,7 +166,7 @@ final class RuntimeDiagnosticFamilies
                 if ($kind !== null) $emit([$field['match'][0], $offset + $field['match'][1]], ['family' => $family, 'diagnosticKind' => $kind, 'contextKind' => 'structured_error', 'fieldPath' => 'nuxt.error.message', 'statusCode' => 500]);
             }
         });
-        $run->stage('error_response', 'malformed_wp_tail', $representation, function () use ($raw, $run, $representation, $eligible, $emit): void {
+        if (!$databaseOnly) $run->stage('error_response', 'malformed_wp_tail', $representation, function () use ($raw, $run, $representation, $eligible, $emit): void {
             // The sole supported malformed carrier: a terminal WordPress response
             // whose translated outer HTML message has unescaped attribute quotes.
             if (!str_starts_with(ltrim($raw), '<')) return;
@@ -190,7 +190,7 @@ final class RuntimeDiagnosticFamilies
             $run->failed('error_response', 'malformed_wp_tail', $representation, 'parser_error');
             $emit([$field['match'][0], $start + $field['match'][1]], ['family' => 'php', 'diagnosticKind' => $kind, 'contextKind' => 'structured_error', 'fieldPath' => 'data.error.message', 'errorType' => $error['type'], 'envelopeStatus' => 'malformed']);
         });
-        $run->stage('error_response', 'php_rendered_diagnostics', $representation, function () use ($raw, $run, $representation, $emit, $eligible): void {
+        if (!$databaseOnly) $run->stage('error_response', 'php_rendered_diagnostics', $representation, function () use ($raw, $run, $representation, $emit, $eligible): void {
             $pattern = '~(?:<b>\s*)?(?:Notice|Warning)(?:\s*</b>)?\s*:\s*(?:Undefined (?:index|array key|variable)|Trying to access array offset)[^\r\n]{0,500}?\bin\s+(?:<b>\s*)?(?:[A-Za-z]:[\\/]|/(?:var|container|home|homepages|customers|srv|opt|usr|app|www|mnt|data)/)[^<>\r\n]{1,300}?(?:\s*</b>)?\s+on\s+line\s+(?:<b>\s*)?[1-9]\d{0,7}(?:\s*</b>)?~i';
             $offset = $count = 0;
             while (CheckedRegex::match($pattern, $raw, $m, PREG_OFFSET_CAPTURE, $offset) === 1) {
@@ -203,12 +203,12 @@ final class RuntimeDiagnosticFamilies
                 $emit($m[0], ['family' => 'php', 'diagnosticKind' => $kind, 'contextKind' => 'runtime_diagnostic']);
             }
         });
-        $run->stage('error_response', 'php_native_fatal', $representation, function () use ($raw, $run, $representation, $emit, $eligible, $input): void {
+        $run->stage('error_response', 'php_native_fatal', $representation, function () use ($raw, $run, $representation, $emit, $eligible, $input, $databaseOnly): void {
             // A PHP abort need not close the surrounding document. Read its native
             // header/source location directly, without requiring a closed <div>.
             // The exception text still has to name a supported runtime diagnosis.
             $path = '(?:[A-Za-z]:[\\\\/]|/)(?:[\\w.-]{1,80}[\\\\/]){0,24}[\\w.-]{1,120}\\.php';
-            $pattern = '~(?:<b>\\s*(?i:Fatal[ \\t]+error)\\s*</b>|(?<![\\w])(?i:Fatal[ \\t]+error))[ \\t]*:[ \\t]*(?<diagnostic>Uncaught[ \\t]+[\\w\\\\]{0,180}(?:Exception|Error):[ \\t]*[^<>\\r\\n]{1,1200}?)[ \\t]+in[ \\t]+(?:<b>[ \\t]*)?(?<path>'.$path.')(?:[ \\t]*</b>)?(?::(?<line>[1-9]\\d{0,7})|[ \\t]+on[ \\t]+line[ \\t]+(?:<b>[ \\t]*)?(?<renderedLine>[1-9]\\d{0,7})(?:[ \\t]*</b>)?)(?=\\s|<|$)~u';
+            $pattern = '~(?:<b>\\s*(?i:Fatal[ \\t]+error)\\s*</b>|(?<![\\w])(?i:Fatal[ \\t]+error))[ \\t]*:[ \\t]*(?<diagnostic>(?:Uncaught[ \\t]+[\\w\\\\]{0,180}(?:Exception|Error):[ \\t]*[^<>\\r\\n]{1,1200}?|Call to a member function fetch\\w*\\(\\) on (?:bool(?:ean)?|false)))[ \\t]+in[ \\t]+(?:<b>[ \\t]*)?(?<path>'.$path.')(?:[ \\t]*</b>)?(?::(?<line>[1-9]\\d{0,7})|[ \\t]+on[ \\t]+line[ \\t]+(?:<b>[ \\t]*)?(?<renderedLine>[1-9]\\d{0,7})(?:[ \\t]*</b>)?)(?=\\s|<|$)~u';
             $offset = $count = 0;
             while (CheckedRegex::match($pattern, $raw, $m, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL, $offset) === 1) {
                 $offset = $m[0][1] + strlen($m[0][0]);
@@ -216,7 +216,8 @@ final class RuntimeDiagnosticFamilies
                 $run->count('error_response', 'candidatesConsidered');
                 if (++$count > self::MAX_CANDIDATES) { $run->limited('error_response', 'php_native_fatal', $representation, 'context_budget'); break; }
                 $kind = self::phpKind($m['diagnostic'][0]);
-                if ($kind === 'argument_type' && self::databaseResultTypeError($m['diagnostic'][0])) $kind = 'database_result_type';
+                if (self::databaseResultTypeError($m['diagnostic'][0])) $kind = 'database_result_type';
+                if ($databaseOnly && $kind !== 'database_result_type') continue;
                 if ($kind === null || !$eligible($m[0][1]) || self::inDiagnosticExample($raw, $m[0][1])) {
                     $run->count('error_response', 'candidatesExcluded');
                     continue;
@@ -249,17 +250,20 @@ final class RuntimeDiagnosticFamilies
             }
         });
         $run->stage('error_response', 'php_database_result_warning', $representation, function () use ($raw, $run, $representation, $emit, $eligible, $input): void {
-            // A failed result consumer is a PHP API type warning. It establishes
-            // neither a native SQL diagnostic nor a request-to-query relationship.
             $path = '(?:[A-Za-z]:[\\\\/]|/)(?:[\\w.-]{1,80}[\\\\/]){0,24}[\\w.-]{1,120}\\.php[34578]?';
-            $pattern = '~(?:<b>\\s*Warning\\s*</b>|(?<![\\w])Warning)[ \\t]*:[ \\t]*(?<function>'.self::MYSQL_RESULT_API.')\\(\\)[ \\t]+expects[ \\t]+parameter[ \\t]+1[ \\t]+to[ \\t]+be[ \\t]+(?<expected>mysqli_result|resource),[ \\t]+bool(?:ean)?[ \\t]+given[ \\t]+in[ \\t]+(?:<b>[ \\t]*)?'.$path.'(?:[ \\t]*</b>)?[ \\t]+on[ \\t]+line[ \\t]+(?:<b>[ \\t]*)?[1-9]\\d{0,7}(?:[ \\t]*</b>)?(?=\\s|<|$)~u';
+            $message = '(?<function>'.self::MYSQL_RESULT_API.')\\(\\) expects parameter 1 to be (?<expected>mysqli_result|resource), (?:bool(?:ean)?|false) given'
+                .'|[\\w:\\\\]{1,120}\\(\\) expects parameter [1-9]\\d? to be PDOStatement, (?:bool(?:ean)?|false) given'
+                .'|(?:PDO::(?:query|prepare|exec)|PDOStatement::(?:execute|fetch\\w*))\\(\\)(?::)?[^<>\\r\\n]{0,160}?\\b(?:false given|bool(?:ean)? given|returned false|failed)\\b';
+            $pattern = '~(?:<b>\\s*)?(?<![\\w])(?:Warning|Notice)(?:\\s*</b>)?[ \\t]*:[ \\t]*(?:'.$message.')'
+                .'(?:[ \\t]+for parameter [\\w-]{1,80}[ \\t]*[=:][ \\t]*[^<>\\r\\n]{1,240}?)?'
+                .'[ \\t]+in[ \\t]+(?:<b>[ \\t]*)?'.$path.'(?:[ \\t]*</b>)?[ \\t]+on[ \\t]+line[ \\t]+(?:<b>[ \\t]*)?[1-9]\\d{0,7}(?:[ \\t]*</b>)?(?=\\s|<|$)~u';
             $offset = $count = 0;
-            while (CheckedRegex::match($pattern, $raw, $m, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            while (CheckedRegex::match($pattern, $raw, $m, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL, $offset) === 1) {
                 $offset = $m[0][1] + strlen($m[0][0]);
                 $run->candidate($representation, mb_strlen(substr($raw, 0, $m[0][1]), 'UTF-8'), mb_strlen($m[0][0], 'UTF-8'));
                 $run->count('error_response', 'candidatesConsidered');
                 if (++$count > self::MAX_CANDIDATES) { $run->limited('error_response', 'php_database_result_warning', $representation, 'context_budget'); break; }
-                if (!self::databaseResultExpectedType($m['function'][0], $m['expected'][0]) || !$eligible($m[0][1])
+                if (($m['function'][0] !== null && !self::databaseResultExpectedType($m['function'][0], $m['expected'][0])) || !$eligible($m[0][1])
                     || self::inDiagnosticExample($raw, $m[0][1]) || self::suppliedNativePhpDiagnostic($m[0][0], $input)) {
                     $run->count('error_response', 'candidatesExcluded');
                     continue;
@@ -267,6 +271,7 @@ final class RuntimeDiagnosticFamilies
                 $emit($m[0], ['family' => 'php', 'diagnosticKind' => 'database_result_type', 'contextKind' => 'native_warning']);
             }
         });
+        if ($databaseOnly) return $run->finish();
         $run->stage('error_response', 'backend_diagnostics', $representation, function () use ($raw, $run, $representation, $emit, $eligible): void {
             $offset = 0;
             $count = 0;
@@ -340,7 +345,10 @@ final class RuntimeDiagnosticFamilies
 
     private static function databaseResultTypeError(string $diagnostic): bool
     {
-        $pattern = '~\\AUncaught[ \\t]+TypeError:[ \\t]+(?<function>'.self::MYSQL_RESULT_API.')\\(\\):[ \\t]+Argument[ \\t]+#1[ \\t]+\\(\\$[\\w]{1,80}\\)[ \\t]+must[ \\t]+be[ \\t]+of[ \\t]+type[ \\t]+(?<expected>mysqli_result|resource),[ \\t]+bool(?:ean)?[ \\t]+given\\z~u';
+        if (CheckedRegex::match('~\\A(?:(?:Uncaught Error: )?Call to a member function fetch\\w*\\(\\) on (?:bool(?:ean)?|false)|Uncaught TypeError: [^\\r\\n]{1,180} must be of type PDOStatement, (?:bool(?:ean)?|false) given)\\z~u', $diagnostic)) {
+            return true;
+        }
+        $pattern = '~\\AUncaught[ \\t]+TypeError:[ \\t]+(?<function>'.self::MYSQL_RESULT_API.')\\(\\):[ \\t]+Argument[ \\t]+#1[ \\t]+\\(\\$[\\w]{1,80}\\)[ \\t]+must[ \\t]+be[ \\t]+of[ \\t]+type[ \\t]+(?<expected>mysqli_result|resource),[ \\t]+(?:bool(?:ean)?|false)[ \\t]+given\\z~u';
         return CheckedRegex::match($pattern, $diagnostic, $m) === 1 && self::databaseResultExpectedType($m['function'], $m['expected']);
     }
 

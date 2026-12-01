@@ -55,6 +55,8 @@ final class ObservationDiagnosticsController
         }
         $diagnostic = $selected === null ? null : $this->diagnostics->inspect($selected);
         $t = fn (string $key, array $parameters = []): string => $this->i18n->trans($key, $parameters);
+        $formatTime = fn (\DateTimeInterface $value): string => $this->i18n->formatDateTime($value, true);
+        $formatNumber = fn (int $value): string => $this->i18n->formatNumber($value);
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $json = static fn (mixed $value): string => json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '';
         $locale = $this->i18n->locale();

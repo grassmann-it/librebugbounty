@@ -1,0 +1,8 @@
+{
+  "stats":{"all_source_rows_read":20,"merged_evidenced_or_known_coordinates":2},
+  "coordinates":[
+    {"source_id":"synthetic-open","host":"open.example.test","source_date_utc":"2026-11-20","source_marker_present":false},
+    {"source_id":"synthetic-other-batch","host":"older.example.test","source_date_utc":"2026-11-19","source_marker_present":true}
+  ],
+  "known_cohort_missing_current_source":[]
+}

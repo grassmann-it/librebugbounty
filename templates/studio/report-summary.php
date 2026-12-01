@@ -36,6 +36,7 @@ $badgeCopy = $locale === 'de' ? [
  'observed'=>'Observed', 'recognized'=>'Recognized', 'source'=>'Source', 'unknown'=>'Not recorded', 'review'=>'Review new findings',
 ];
 $badgeOriginLabels = $locale === 'de' ? ['report_component'=>'Belegte Meldekomponente', 'report_observation'=>'Beobachtung aus der Auswertung', 'behavior_fact'=>'Gespeicherter technischer Beleg', 'claim:manual'=>'Manuelle Einordnung', 'claim:cribrum'=>'Cribrum-Auswertung', 'claim_diagnostic'=>'Diagnose aus der Einordnung', 'waf_review'=>'WAF-Sichtung'] : ['report_component'=>'Evidenced report component', 'report_observation'=>'Evaluation observation', 'behavior_fact'=>'Stored technical evidence', 'claim:manual'=>'Manual assessment', 'claim:cribrum'=>'Cribrum evaluation', 'claim_diagnostic'=>'Assessment diagnostic', 'waf_review'=>'WAF review'];
+$badgeOriginLabels['claim:manual_sql'] = $t('SQL-Injection-Verdacht').' · '.$t('Manuell');
 ?>
 <section class="cribrum-summary" data-cribrum-layout="<?= $reportSummaryCompact ? 'compact' : 'c1' ?>" data-report-summary data-report-kind="<?= $escape($kind) ?>" data-report-purity="<?= $escape($purity) ?>" aria-label="<?= $escape($badgeCopy['title']) ?>">
   <?php if (!$reportSummaryCompact && $badgeSummary['badges'] !== []): ?>
@@ -67,7 +68,8 @@ $badgeOriginLabels = $locale === 'de' ? ['report_component'=>'Belegte Meldekompo
       <?php if ($badge['new']): ?><a class="cribrum-new" href="<?= $escape('/findings/'.rawurlencode($badgeFindingId).'#review-notice') ?>"><?= $escape($badgeCopy['new']) ?></a><?php endif; ?>
       <?php if ($badge['conflict']): ?><strong class="cribrum-conflict"><?= $escape($badgeCopy['conflict']) ?></strong><?php endif; ?>
       <?php if (!$reportSummaryInventory): ?><a class="cribrum-proof-link" href="<?= $escape($badgeDetailBase.'#'.$badgeAnchor) ?>"><?= $escape($badgeCopy['proof']) ?><span class="cribrum-sr-only">: <?= $escape($badgeLabel) ?></span></a><?php endif; ?>
-      <?php if ($badge['origin'] === 'claim:manual'): ?><span class="cribrum-claim-source"><?= $escape($t('Manuell gespeichert')) ?></span><?php endif; ?>
+      <?php if (str_contains($badge['origin'], 'claim:manual_sql')): ?><span class="cribrum-claim-source"><?= $escape($badgeOriginLabels['claim:manual_sql']) ?></span>
+      <?php elseif ($badge['origin'] === 'claim:manual'): ?><span class="cribrum-claim-source"><?= $escape($t('Manuell gespeichert')) ?></span><?php endif; ?>
     </li>
     <?php endforeach; ?>
   </ul>
@@ -77,5 +79,3 @@ $badgeOriginLabels = $locale === 'de' ? ['report_component'=>'Belegte Meldekompo
     <?php if (!($reportSummaryDeferDetails ?? false)) require __DIR__.'/report-summary-details.php'; ?>
   <?php endif; ?>
 </section>
-
-<?php $reportSummaryInventory = false; ?>

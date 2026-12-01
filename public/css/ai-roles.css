@@ -1,0 +1,12 @@
+@layer legacy {
+.ai-prompt-editor { max-width: 1080px; }
+.prompt-columns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; align-items: start; }
+.prompt-columns .ai-card { display: grid; gap: .9rem; margin: 0; }
+.prompt-columns h2 { margin: 0; }
+.prompt-columns textarea { box-sizing: border-box; width: 100%; padding: .75rem; resize: vertical; border: 1px solid var(--line-field); border-radius: 6px; background: var(--c-field); color: var(--studio-text); font: inherit; }
+.prompt-columns summary { cursor: pointer; }
+.prompt-columns button { justify-self: start; }
+.prompt-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.prompt-suggestion { padding-block: .5rem; }
+@media (max-width: 760px) { .prompt-columns { grid-template-columns: minmax(0,1fr); } }
+}

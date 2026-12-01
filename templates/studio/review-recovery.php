@@ -8,14 +8,7 @@ $recoveryPrefix = 'review-recovery-'.$recoveryFindingId;
     <p class="studio-status" data-tone="pending"><?= $escape($t('Zurückgestellt')) ?></p>
     <p><?= $escape($t(\App\Value\FindingReadLabels::deferralReason($recoveryDisposition['reason'] ?? null))) ?></p>
     <?php if (($recoveryDisposition['note'] ?? '') !== ''): ?><p class="review-recovery-note"><?= $escape($recoveryDisposition['note']) ?></p><?php endif; ?>
-    <?php if (($recoveryDisposition['due_at'] ?? null) === null): ?>
-      <p><?= $escape($t('Wiederaufnahme nur von Hand.')) ?></p>
-    <?php else: ?>
-      <p><?= $escape($t(
-          $recoveryDisposition['retry_state'] === null ? 'Wiedervorlage: {date}' : 'Einmalige Wiederprüfung: {date}',
-          ['date' => $storedTime($recoveryDisposition['due_at'])],
-      )) ?></p>
-    <?php endif; ?>
+    <p><?= $escape($t(($recoveryDisposition['due_at'] ?? null) === null ? 'Wiederaufnahme nur von Hand.' : 'Einmalige Wiederprüfung: {date}', ['date' => ($recoveryDisposition['due_at'] ?? null) === null ? '' : $storedTime($recoveryDisposition['due_at'])])) ?></p>
     <?php if (($recoveryDisposition['retry_state'] ?? null) !== null): ?>
       <?php $recoveryRetryLabel = match ($recoveryDisposition['retry_state']) {
           'pending' => 'Wiederprüfung vorgemerkt', 'running' => 'Wiederprüfung läuft',

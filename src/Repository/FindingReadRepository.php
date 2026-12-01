@@ -53,7 +53,7 @@ final class FindingReadRepository
     /** @return list<FindingReadView> */
     public function findPage(FindingReadFilter $filter, int $limit = 50, int $offset = 0, bool $includeDisclosureState = false): array
     {
-        return $this->readPage($filter, $limit, $offset, includeDisclosureState: $includeDisclosureState);
+        return $this->readPage($filter, $limit, $offset, null, $includeDisclosureState);
     }
 
     public function findOneById(string $id): ?FindingReadView

@@ -225,7 +225,7 @@
     const showClaimsBeforeVerdict = () => {
       if (!claimPanel) return true;
       const rows = selectedClaims();
-      const targets = rows.length ? rows : [claimRows[0] ?? legend];
+      const targets = rows.length ? rows : [claimRows[0] ?? claimPanel.querySelector('#manual-sql summary') ?? legend];
       const visible = visibleClaims(targets);
       const missing = targets.filter(row => !visible.includes(row) && !viewedClaims.has(row));
       if (missing.length === 0) return true;
@@ -568,7 +568,12 @@
 
     const hasSelection = () => Boolean(window.getSelection()?.toString());
     const editable = (target) => target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"], [role="grid"]'));
-    const interactive = (target) => target instanceof Element && Boolean(target.closest('a, button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'));
+    const interactive = (target) => {
+      if (!(target instanceof Element)) return false;
+      const control = target.closest('a, button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]');
+      if (control?.matches('[data-review-image-link]:not([href])')) return control.dataset.zoomed === 'true';
+      return Boolean(control);
+    };
     const submitAction = (actionForm, button) => {
       if (!submitting && actionForm && button && !button.disabled && typeof actionForm.requestSubmit === 'function') actionForm.requestSubmit(button);
     };
@@ -580,7 +585,7 @@
         if (!submitting && event.detail > 0 && !hasSelection()) focusCard();
       });
     });
-    const defaultKeys = { fixed: 'ArrowLeft', confirmed: 'ArrowRight', skip: 'Enter', back: 'ArrowDown', poc: 'ArrowUp', focus: 'f', menu: 'm', details: 'i', controls: 'h', copy: 'c', quick_defer: 'd' };
+    const defaultKeys = { fixed: 'ArrowLeft', confirmed: 'ArrowRight', skip: 'Enter', back: 'ArrowDown', poc: 'ArrowUp', focus: 'f', menu: 'm', details: 'i', controls: 'h', copy: 'c', manual_sql: 's', quick_defer: 'd' };
     const matchesShortcut = (event, action) => window.LibreBugBountyShortcuts
       ? window.LibreBugBountyShortcuts.matches(event, `review.${action}`)
       : !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === defaultKeys[action];
@@ -618,6 +623,15 @@
         return;
       }
       if (event.defaultPrevented || event.isComposing || interactive(event.target) || hasSelection()) return;
+      const manualSql = root.querySelector('[data-review-manual-sql]');
+      if (manualSql && matchesShortcut(event, 'manual_sql') && !menu?.open) {
+        event.preventDefault();
+        if (!event.repeat && !submitting && root.dataset.reviewArriving !== 'true') {
+          manualSql.closest('details').open = true;
+          manualSql.parentElement.querySelector('textarea')?.focus();
+        }
+        return;
+      }
       const action = ['fixed', 'confirmed', 'skip', 'back', 'poc', 'quick_defer'].find(action => matchesShortcut(event, action));
       if (!action) {
         const checkbox = claimShortcuts.get(event.key);

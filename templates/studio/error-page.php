@@ -10,7 +10,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" id="main" class="studio-list-main">
+    <main id="main" tabindex="-1" class="studio-list-main">
       <?php
       $pageHeader = ['title' => $title, 'eyebrow' => $t('HTTP {status}', ['status' => $status])];
       require __DIR__.'/partials/page-header.php';

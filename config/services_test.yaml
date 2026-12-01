@@ -1,4 +1,17 @@
+parameters:
+  app.ai_base_registry: '%kernel.project_dir%/resources/examples/ai-rounds-simulation.json'
+  app.legacy_email_template_sentences: null
+
 services:
+  App\Tests\Support\RecipientDnsFixture: ~
+  App\Service\RecipientDnsResolverInterface: '@App\Tests\Support\RecipientDnsFixture'
+  App\Service\RecipientDomainCheck:
+    autowire: true
+    arguments:
+      $cache: '@test.recipient_mx_cache'
+  test.recipient_mx_cache:
+    class: Symfony\Component\Cache\Adapter\ArrayAdapter
+
   # Release tests never reach GitHub; normal About GET only reads cached data.
   test.release_http_client:
     class: Symfony\Component\HttpClient\MockHttpClient
@@ -29,8 +42,28 @@ services:
 
   App\Service\SecurityTxtProvider:
     autowire: true
+    autoconfigure: true
     arguments:
       $client: '@test.security_txt_http_client'
+
+  test.contact_web_http_client:
+    class: Symfony\Component\HttpClient\MockHttpClient
+
+  App\Service\AnthropicWebContactProvider:
+    autowire: true
+    arguments:
+      $client: '@test.contact_web_http_client'
+
+  App\Service\OpenAiWebContactProvider:
+    autowire: true
+    autoconfigure: true
+    arguments:
+      $client: '@test.contact_web_http_client'
+      $apiKey: '%env(default::OPENAI_API_KEY)%'
+
+  # GUI-created provider/model connections cannot access a real API in the test environment.
+  app.ai_public_transport:
+    class: Symfony\Component\HttpClient\MockHttpClient
 
   # Test-only probe source must not use its production HTTP transport.
   app.cribrum_probe_client:

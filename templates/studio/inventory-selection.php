@@ -3,6 +3,20 @@
      data-return-to="<?= $escape($returnPath) ?>" hidden role="group" aria-label="<?= $escape($t('Sammelaktionen')) ?>">
   <p data-inventory-selection-count role="status"></p>
   <button class="lbb-btn lbb-btn--small" type="button" data-inventory-bulk-action="view"><?= $escape($t('Auswahl ansehen')) ?></button>
+  <?php if ($inventoryBoardAvailable): ?>
+    <button class="lbb-btn lbb-btn--small lbb-btn--primary" type="button" data-inventory-bulk-action="board_add"><?= $escape($t('Ins Kontaktboard')) ?></button>
+  <?php endif; ?>
+  <?php if ($inventoryStages ?? false): ?>
+    <label><?= $escape($t('stages.target')) ?>
+      <select data-inventory-stage-target><?php for ($step = 1; $step <= 5; ++$step): ?>
+        <option value="<?= $step ?>"><?= $escape($t('stages.'.$step)) ?></option>
+      <?php endfor; ?></select>
+    </label>
+    <label><?= $escape($t('stages.budget')) ?>
+      <input type="number" data-inventory-stage-budget min="0" max="1000" step="0.000001">
+    </label>
+    <button class="lbb-btn lbb-btn--small" type="button" data-inventory-bulk-action="stage"><?= $escape($t('stages.enqueue')) ?></button>
+  <?php endif; ?>
   <button class="lbb-btn lbb-btn--small" type="button" aria-disabled="true" aria-describedby="inventory-bulk-screenshot-hint"
           title="<?= $escape($t('inventory.batch.action_unavailable')) ?>"><?= $escape($t('Screenshots einreihen')) ?></button>
   <span class="lbb-visually-hidden" id="inventory-bulk-screenshot-hint"><?= $escape($t('inventory.batch.action_unavailable')) ?></span>

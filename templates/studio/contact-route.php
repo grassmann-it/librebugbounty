@@ -15,17 +15,22 @@ $suggestionError = $errorForForm('contact-suggestion');
     <?php if ($selectedRoute): ?>
       <div class="studio-record" data-selected-contact-route>
         <p><strong><?= $escape($t($selectedRoute['channel'] === 'email' ? 'E-Mail' : 'Formular oder Meldeportal')) ?></strong>: <code><?= $escape($selectedRoute['destination']) ?></code></p>
-        <?php if ($selectedRoute['person'] !== null): ?><p><?= $escape($t('Ansprechpartner')) ?>: <?= $escape($selectedRoute['person']) ?></p><?php endif; ?>
-        <?php if ($selectedRoute['source'] !== null): ?><p><?= $escape($t('Quelle')) ?>: <code><?= $escape($selectedRoute['source']) ?></code></p><?php endif; ?>
+        <?php if ($selectedRoute['person'] !== null && empty($selectedRoute['provenance']['hunter']['person']) && empty($selectedRoute['provenance']['ai_web']['person'])): ?><p><?= $escape($t('Ansprechpartner')) ?>: <?= $escape($selectedRoute['person']) ?></p><?php endif; ?>
+        <?php $routeEvidence = ['source'=>$selectedRoute['source'] ?? ''] + ($selectedRoute['provenance'] ?? []);
+        require __DIR__.'/contact-research-origin.php'; ?>
+        <?php if ($selectedRoute['source'] !== null && \App\Service\ContactSourceEvidence::host($selectedRoute['source']) === null): ?><p><?= $escape($t('Quelle')) ?> · <?= $escape($selectedRoute['source']) ?></p><?php endif; ?>
         <?php if ($selectedRoute['notes'] !== null): ?><p class="studio-contact-route-notes"><?= $escape($selectedRoute['notes']) ?></p><?php endif; ?>
         <p class="studio-detail-hint"><?= $escape($t($selectedRoute['provenance']['origin'] === 'manual' ? 'Manuell erfasst' : 'Aus Kontaktvorschlag gewählt')) ?> · <?= $escape($storedTime($selectedRoute['changed_at'])) ?></p>
         <?php if ($selectedRoute['provenance']['origin'] === 'suggestion'): ?>
           <p class="studio-detail-hint"><?= $escape($t('Abrufdatum')) ?>: <?= $escape($storedTime($selectedRoute['provenance']['fetched_at'])) ?></p>
-          <?php if ($selectedRoute['provenance']['expires'] !== null): ?><p class="studio-detail-hint"><?= $escape($t('Veröffentlichtes Ablaufdatum')) ?>: <?= $escape($storedTime($selectedRoute['provenance']['expires'])) ?></p><?php endif; ?>
-          <?php if (!\App\Service\ContactRouteService::suggestionCurrent(['status' => 'found', 'expires' => $selectedRoute['provenance']['expires']])): ?><p><?= $escape($t('Die gewählte Quelle ist inzwischen abgelaufen. Bitte vor einer Kontaktaufnahme erneut prüfen.')) ?></p><?php endif; ?>
+          <?php if ($selectedRoute['provenance']['expires'] !== null): ?><p class="studio-detail-hint"><?= $escape($t(($selectedRoute['provenance']['provider'] ?? '') !== 'security_txt' || !\App\Service\EmailWritingBlocks::isSecurityTxt($selectedRoute['source'] ?? null) ? 'Lokal gültig bis' : 'Veröffentlichtes Ablaufdatum')) ?>: <?= $escape($storedTime($selectedRoute['provenance']['expires'])) ?></p><?php endif; ?>
+          <?php if (($selectedRoute['provenance']['source_current'] ?? true) === false || !\App\Service\ContactRouteService::suggestionCurrent(['status' => 'found', 'expires' => $selectedRoute['provenance']['expires']])): ?><p><?= $escape($t('Die gewählte Quelle ist inzwischen abgelaufen. Bitte vor einer Kontaktaufnahme erneut prüfen.')) ?></p><?php endif; ?>
         <?php endif; ?>
       </div>
-    <?php else: ?><p class="studio-follow-up-empty" data-no-contact-route><?= $escape($t('Noch kein Meldeweg gewählt. Vorschläge werden nicht automatisch übernommen.')) ?></p><?php endif; ?>
+    <?php else: ?><p class="studio-follow-up-empty" data-no-contact-route><?= $escape($t('contact_choice.unselected')) ?></p><?php endif; ?>
+    <?php if (!empty($contactChoice)): ?>
+      <?php $contactChoiceRevision = $contactRoute['revision']; require __DIR__.'/contact-choice.php'; ?>
+    <?php endif; ?>
     <?php
     $manualChannels = ['email' => 'E-Mail', 'web' => 'Formular oder Meldeportal'];
     $manualDraft = $manualError === null ? ($selectedRoute ?? []) : $manualError['draft'];

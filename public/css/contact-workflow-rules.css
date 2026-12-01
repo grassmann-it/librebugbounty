@@ -1,0 +1,32 @@
+@layer legacy {
+.workflow-rules { max-width: 68rem; }
+.workflow-rules .rule-list ol { list-style: none; padding: 0; margin: 12px 0 0; }
+.workflow-rules .rule-list li, .workflow-rules .rule-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+.workflow-rules .rule-list li { padding: 14px 0; justify-content: space-between; border-top: 1px solid var(--studio-line); }
+.rule-identity { display: grid; gap: 2px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.rule-identity strong { font-size: 16px; }
+.rule-priority { color: var(--studio-muted); font-size: 12px; }
+.rule-link { display: inline-flex; align-items: center; min-height: 36px; padding: 1px 0; color: var(--studio-blue); font: inherit; font-size: 13px; font-weight: 600; background: transparent; border: 0; text-align: left; cursor: pointer; }
+.rule-link:hover { text-decoration: underline; }
+.rule-editor fieldset { border: 0; border-bottom: 1px solid var(--studio-line); min-width: 0; padding: 10px 0 16px; margin: 0 0 18px; }
+.rule-editor legend { padding: 0; font-size: 16px; font-weight: 600; }
+.rule-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
+.rule-fields label { display: grid; align-content: start; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
+.rule-fields select, .rule-fields input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line-field); border-radius: 6px; color: var(--studio-text); background: var(--c-field); font: inherit; font-weight: 400; }
+.rule-fields + .ai-hint, .rule-writer { margin-top: 12px; }
+.rule-writer { padding: 14px; border: 1px solid var(--studio-line); border-radius: 7px; }
+.rule-editor [hidden] { display: none; }
+.rule-meta { grid-template-columns: minmax(0, 3fr) minmax(6rem, 1fr); }
+.rule-preview { padding: 10px 12px; border-inline-start: 3px solid var(--studio-blue); background: var(--studio-bg); font-size: 13px; overflow-wrap: anywhere; }
+.rule-preview ul { padding: 0 0 0 1.25rem; margin: 6px 0 0; }
+.rule-consent .ai-check { margin-block: 4px; }
+@media (max-width: 600px) {
+    .rule-fields { grid-template-columns: minmax(0, 1fr); }
+    .workflow-rules .rule-list li { display: grid; }
+    .workflow-rules .rule-controls { gap: 4px 14px; }
+}
+
+.rule-history summary { cursor: pointer; font-weight: 600; }
+.rule-history ol { margin-bottom: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.rule-history p { margin: 0 0 6px; font-size: 12px; color: var(--studio-muted); }
+}

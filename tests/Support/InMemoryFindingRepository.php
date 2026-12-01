@@ -152,8 +152,10 @@ final class InMemoryFindingRepository extends FindingRepository
         return $count;
     }
 
-    public function findDueForRecheck(\DateTimeImmutable $now, int $limit = 25): array
+    public function findDueForRecheck(\DateTimeImmutable $now, int $limit = 25, bool $requestedOnly = false): array
     {
+        if ($requestedOnly) return [];
+
         $results = array_values(array_filter($this->findings, static function (Finding $finding) use ($now): bool {
             return $finding->getNextDueAt() !== null && $finding->getNextDueAt() <= $now;
         }));

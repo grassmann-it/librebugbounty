@@ -10,7 +10,12 @@ $pageTitle = $t('Interaktiv prüfen').' · '.$finding->getDomain()->getHostname(
 $standalone = true;
 ob_start();
 ?>
-<main tabindex="-1" id="main" class="interactive-shell novnc-shell">
+<link rel="stylesheet" href="/css/studio-review-interactive.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-interactive.css'), 0, 16) ?>">
+<?php
+$pageHead = ob_get_clean();
+ob_start();
+?>
+<main id="main" tabindex="-1" class="interactive-shell novnc-shell">
     <header class="interactive-header">
       <div>
         <p class="studio-eyebrow"><?= $escape($t('Interaktiv prüfen')) ?></p>

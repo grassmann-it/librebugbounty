@@ -8,6 +8,7 @@ use App\Cribrum\CribrumClassifier;
 use App\Cribrum\ReportPolicy;
 use App\Dto\ContactDiscoveryResult;
 use App\Entity\ContactDiscovery;
+use App\Entity\ContactResearchJob;
 use App\Entity\Domain;
 use App\Entity\Evidence;
 use App\Entity\Finding;
@@ -15,15 +16,34 @@ use App\Entity\FindingAssessment;
 use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
 use App\Pipeline\FindingState\RetestReviewState;
+use App\Pipeline\Operator\BundleCandidate;
+use App\Pipeline\Operator\EpcSepaList;
+use App\Pipeline\Operator\ForeignClaimRegistry;
+use App\Pipeline\Operator\OperatorClaims;
+use App\Pipeline\Operator\OperatorDirectory;
+use App\Pipeline\Operator\OperatorEvidence;
+use App\Service\CaseEmailQueue;
+use App\Service\ContactDiscoveryService;
 use App\Service\ContactRouteService;
 use App\Service\CribrumClaimService;
 use App\Service\CribrumObservationStore;
 use App\Service\CribrumProcessingService;
+use App\Service\DisclosureStageQueue;
+use App\Service\EmailPreparationService;
+use App\Service\EmailWritingProfileService;
+use App\Service\FindingAnalysis;
+use App\Service\FindingAnalysisStore;
+use App\Service\GmailDraftTracking;
 use App\Service\IntakeProfileResolver;
 use App\Service\LegacyCohortService;
 use App\Service\LocalEvidenceStorage;
+use App\Service\OpenAiEmailDraftClient;
 use App\Service\ReportProjectionService;
+use App\Service\ReportRoundAdapter;
+use App\Service\ReportRoundCatalog;
+use App\Service\ReportRoundService;
 use App\Service\SecurityTxtProvider;
+use App\Service\SettingsService;
 use App\Service\WorkerProofResolver;
 use App\Value\EvidenceKind;
 use App\Value\FindingStatus;
@@ -58,7 +78,11 @@ final class DemoFixtures
 
     private readonly Connection $db;
     private readonly CribrumProcessingService $cribrum;
+    private readonly EmailPreparationService $email;
+    private readonly EmailWritingProfileService $profiles;
     private readonly ContactRouteService $routes;
+    private readonly ReportRoundService $rounds;
+    private readonly CaseEmailQueue $emails;
 
     public function __construct(
         private readonly EntityManagerInterface $entities,
@@ -71,7 +95,16 @@ final class DemoFixtures
         $this->cribrum = new CribrumProcessingService($entities,
             new CribrumClassifier(privateDirectory: '', candidateDirectory: dirname(__DIR__, 2).'/resources/cribrum/candidates', candidateMode: 'active'),
             $observations, new CribrumClaimService($entities), reportProjection: $projection);
+        $this->profiles = new EmailWritingProfileService($this->db);
         $this->routes = new ContactRouteService($this->db);
+        $this->email = new EmailPreparationService($this->db, $projection, $this->routes,
+            new OpenAiEmailDraftClient(new MockHttpClient()), $this->profiles);
+        $catalog = new ReportRoundCatalog();
+        $adapter = new ReportRoundAdapter(new MockHttpClient());
+        $analysis = new FindingAnalysisStore($this->db, new FindingAnalysis(), new CribrumClaimService($entities),
+            $projection, new OperatorDirectory($this->db));
+        $this->rounds = new ReportRoundService($this->db, $this->email, $catalog, $adapter, $analysis);
+        $this->emails = new CaseEmailQueue($this->db, $this->rounds, $catalog, $adapter, new SettingsService($entities), $this->email);
     }
 
     public function populate(string $generation): array
@@ -102,45 +135,38 @@ final class DemoFixtures
         }
         $this->entities->flush();
 
+        $bundleFindings = [];
         foreach ($cases as [$finding, $scenario, $at, $index]) {
             $olderImage = $scenario === 'vulnerable' && $index === 0 ? $images[1] : null;
             $this->seedHistory($finding, $scenario, $at, $now, $images[$index % 2], $olderImage);
             $this->db->update('finding', ['created_at' => $at->format('Y-m-d H:i:s')], ['id' => $finding->getId()]);
             if (in_array($scenario, ['review', 'machine', 'vulnerable'], true)) {
-                $this->seedContact($finding, $scenario, $now);
+                $this->seedContact($finding, $scenario, $now, $index);
+            }
+            if ($scenario === 'machine' && $index < 2) {
+                $bundleFindings[] = $finding;
             }
         }
+        $this->seedBundle($bundleFindings, $now->modify('-1 day'));
+        // Round bases include the recipient's operator territory recorded by the bundle.
+        foreach ($cases as [$finding, $scenario, , $index]) {
+            if (in_array($scenario, ['machine', 'vulnerable'], true)) {
+                $this->seedRound($finding, $scenario, $now, $index);
+            }
+        }
+        $this->seedStages($cases, $bundleFindings, $now);
         $this->seedInbox($cases);
+        $profile = $this->profiles->save([
+            'action' => 'create',
+            'name' => 'Demo · neutral disclosure',
+            'instructions' => 'Use a short, neutral opening and a courteous closing. Keep the technical section separate.',
+            'example_names' => ['Generic opening and closing'],
+            'example_texts' => ["Hello [security team],\n\nI would like to share a security finding for your review.\n\n[technical findings]\n\nThank you for looking into this.\n[reporter]"],
+        ]);
+        $this->profiles->setDefault($profile['id'], $profile['revision'], $this->profiles->defaultSelection()['revision']);
 
         return ['artifacts' => $generation, 'reviewId' => $cases[0][0]->getId(),
             'detailId' => $cases[2][0]->getId(), 'findingCount' => count($cases)];
-    }
-
-    /** @param list<array{Finding, string, \DateTimeImmutable, int}> $cases */
-    private function seedInbox(array $cases): void
-    {
-        $now = new \DateTimeImmutable('now', new \DateTimeZone('Europe/Berlin'));
-        $reminders = [
-            'review:2' => ['-2 days', 'Rückmeldung im Meldeportal prüfen'],
-            'reported:3' => ['today', 'Status der gemeldeten Korrektur erfragen'],
-            'machine:3' => ['+4 days', 'Kontakt für den nächsten Bericht prüfen'],
-            'timeout:3' => [null, 'Neuen Prüftermin vereinbaren'],
-        ];
-        foreach ($cases as [$finding, $scenario, , $index]) {
-            $key = $scenario.':'.$index;
-            if (!isset($reminders[$key])) {
-                continue;
-            }
-
-            [$when, $step] = $reminders[$key];
-            $this->db->insert('disclosure_reminder', [
-                'finding_id' => $finding->getId(),
-                'due_on' => $when === null ? '' : $now->modify($when)->format('Y-m-d'),
-                'next_step' => $step,
-                'revision' => (string) Uuid::v7(),
-                'changed_at' => $now->format('Y-m-d H:i:s'),
-            ]);
-        }
     }
 
     private function seedHistory(Finding $finding, string $scenario, \DateTimeImmutable $at, \DateTimeImmutable $now, string $image, ?string $olderImage): void
@@ -284,26 +310,226 @@ final class DemoFixtures
         return $job;
     }
 
-    private function seedContact(Finding $finding, string $scenario, \DateTimeImmutable $now): void
+    private function seedContact(Finding $finding, string $scenario, \DateTimeImmutable $now, int $index): void
     {
         $host = $finding->getDomain()->getHostname();
         $address = 'security@'.$host;
         $source = 'https://'.$host.'/.well-known/security.txt';
-        $body = "Contact: mailto:$address\nPreferred-Languages: en, de\nExpires: ".$now->modify('+180 days')->format(DATE_ATOM);
-        $result = $scenario === 'review' ? new ContactDiscoveryResult('not_found', $source)
-            : (new SecurityTxtProvider(new MockHttpClient()))->parse($body, $source, $now);
-
-        $discovery = new ContactDiscovery();
-        $discovery->id = Uuid::v7()->toRfc4122();
-        $discovery->finding = $finding;
-        $discovery->provider = 'security_txt';
-        $discovery->fetchedAt = $now->modify('-1 day');
-        $discovery->result = $result->toArray();
-        $this->entities->persist($discovery);
-        $this->entities->flush();
-
-        if ($scenario === 'vulnerable') {
-            $this->routes->save($finding, ['mode' => 'suggestion', 'revision' => 'none', 'attempt_id' => $discovery->id, 'contact_index' => '0']);
+        $at = $now->modify('-1 day');
+        $this->db->insert('contact_work_item', ['finding_id' => $finding->getId(), 'added_at' => $at->getTimestamp() + $index]);
+        if ($scenario === 'review' && $index === 0) {
+            return; // A board entry awaiting any research or route.
         }
+
+        $job = new ContactResearchJob();
+        $job->id = Uuid::v7()->toRfc4122();
+        $job->finding = $finding;
+        $job->provider = 'security_txt';
+        $job->hostname = $host;
+        $job->caseBinding = ContactDiscoveryService::bindingFor($this->db, $finding)['fingerprint'];
+        $job->consent = false;
+        $job->worklistOnly = true;
+        $job->state = $scenario === 'review' && $index === 1 ? 'queued' : 'completed';
+        $job->createdAt = $at;
+        $job->leaseUntil = null;
+        $job->error = null;
+        $this->entities->persist($job);
+        if ($job->state === 'completed') {
+            $discovery = new ContactDiscovery();
+            $discovery->id = $job->id;
+            $discovery->finding = $finding;
+            $discovery->provider = $job->provider;
+            $discovery->fetchedAt = $at;
+            $body = "Contact: mailto:$address\nPreferred-Languages: en, de\nExpires: ".$now->modify('+180 days')->format(DATE_ATOM);
+            $result = $scenario === 'review' ? new ContactDiscoveryResult('not_found', $source)
+                : (new SecurityTxtProvider(new MockHttpClient()))->parse($body, $source, $now);
+            $discovery->result = $result->toArray();
+            $this->entities->persist($discovery);
+        }
+        $this->entities->flush();
+        if ($scenario === 'vulnerable') {
+            $this->routes->save($finding, ['mode' => 'suggestion', 'revision' => 'none', 'attempt_id' => $job->id, 'contact_index' => '0']);
+        }
+    }
+
+    private function seedRound(Finding $finding, string $scenario, \DateTimeImmutable $now, int $index): void
+    {
+        $language = $index % 2 === 0 ? 'en' : 'de';
+        $staged = $scenario === 'vulnerable' && in_array($index, [1, 4], true);
+        $basis = ReportRoundCatalog::json($staged ? $this->rounds->basis($finding, $language, true)['basis']
+            : $this->email->roundBasis($finding, $language, $scenario === 'vulnerable'));
+        $round = Uuid::v7()->toRfc4122();
+        $draft = Uuid::v7()->toRfc4122();
+        $state = ['open', 'accepted', 'stopped'][$index % 3];
+        $review = $state === 'accepted' ? Uuid::v7()->toRfc4122() : null;
+        $created = $now->modify('-1 day')->getTimestamp() + $index;
+        $this->db->insert('ai_text_round', ['id' => $round, 'finding_id' => $finding->getId(), 'basis' => $basis,
+            'basis_hash' => hash('sha256', $basis), 'state' => $state, 'accepted_id' => $review !== null ? $draft : null,
+            'accepted_review' => $review, 'created_at' => $created]);
+        $this->db->insert('ai_text_job', ['id' => $draft, 'round_id' => $round, 'kind' => 'writer', 'identity' => hash('sha256', $draft),
+            'config' => ReportRoundCatalog::json(['manual' => ['program' => 'manual', 'model' => 'Demo writer']]),
+            'state' => 'done', 'created_at' => $created, 'result' => ReportRoundCatalog::json($language === 'de' ? [
+                'subject' => 'Sicherheitsmeldung zur Prüfung', 'opening' => 'Guten Tag, ich möchte Ihnen einen Hinweis zur Prüfung geben.',
+                'closing' => 'Vielen Dank für Ihre Zeit.',
+            ] : [
+                'subject' => 'Security report for review', 'opening' => 'Hello security team, I am sharing a report for your review.',
+                'closing' => 'Thank you for your time.',
+            ])]);
+        if ($review !== null) {
+            $result = ['verdict' => 'approved', 'feedback' => 'The introduction and closing are neutral.'];
+            if ($staged) {
+                $result += ['checks' => array_fill_keys(ReportRoundAdapter::DISCLOSURE_CHECKS, true),
+                    'coverage' => [true], 'openPoints' => []];
+            }
+            $this->db->insert('ai_text_job', ['id' => $review, 'round_id' => $round, 'kind' => 'review',
+                'parent_id' => $draft, 'identity' => hash('sha256', $review), 'state' => 'done', 'created_at' => $created + 10,
+                'config' => ReportRoundCatalog::json(['manual' => ['program' => 'manual', 'model' => 'Demo reviewer']]),
+                'result' => ReportRoundCatalog::json($result)]);
+        }
+    }
+
+    private function seedStages(array $cases, array $bundle, \DateTimeImmutable $now): void
+    {
+        $basis = function (Finding $finding): array {
+            $snapshot = $this->db->fetchOne('SELECT snapshot_sha256 FROM finding_report_current WHERE finding_id=? AND is_current=1', [$finding->getId()]);
+            $binding = ContactDiscoveryService::bindingFor($this->db, $finding);
+            return ['snapshot'=>$snapshot, 'hash'=>hash('sha256', $snapshot.$binding['fingerprint'])];
+        };
+        $fixtures = [
+            'machine:0' => [2, 4, 'waiting', 'contact_decision'],
+            'machine:2' => [1, 1, 'running', null],
+            'machine:3' => [1, 1, 'blocked', 'research_budget'],
+            'vulnerable:0' => [3, 3, 'done', null],
+            'vulnerable:1' => [5, 5, 'waiting', 'gmail_ready'],
+            'vulnerable:2' => [5, 5, 'waiting', 'draft_removed'],
+            'vulnerable:3' => [4, 4, 'waiting', 'review_decision'],
+            'vulnerable:4' => [5, 5, 'waiting', 'gmail_ready'],
+        ];
+        foreach ($cases as [$finding, $scenario, , $index]) {
+            if (!isset($fixtures[$scenario.':'.$index])) continue;
+            [$stage, $target, $state, $reason] = $fixtures[$scenario.':'.$index];
+            $findingId = $finding->getId();
+            $id = Uuid::v7()->toRfc4122();
+            $at = $now->modify('-2 days')->getTimestamp() + $index;
+            $details = ['coverage'=>'checked', 'language'=>$index % 2 === 0 ? 'en' : 'de', 'gmail'=>'batch',
+                'web'=>0, 'hunter'=>0, 'profile'=>null, 'ruleCatalog'=>null, 'snapshot'=>$basis($finding)['snapshot']];
+            if ($reason === 'contact_decision') {
+                $attempt = $this->db->fetchOne('SELECT id FROM contact_discovery WHERE finding_id=?', [$findingId]);
+                $operator = (new OperatorDirectory($this->db))->resolve($finding->getDomain()->getHostname(), null, $now);
+                $member = $bundle[1];
+                $details += ['research'=>['security_txt'=>$attempt], 'summary'=>['security_txt'=>['state'=>'found', 'contacts'=>1]],
+                    'operator'=>$operator['operatorRef'], 'operatorBasis'=>$operator['evidenceHash'],
+                    'members'=>[$member->getId()=>$basis($member)['hash']]];
+            }
+            if ($stage >= 3) {
+                $round = $this->db->fetchAssociative('SELECT id,accepted_review FROM ai_text_round WHERE finding_id=?', [$findingId]);
+                $writer = $this->db->fetchOne("SELECT id FROM ai_text_job WHERE round_id=? AND kind='writer'", [$round['id']]);
+                $details += ['round'=>$round['id'], 'writer'=>$writer, 'output'=>'email',
+                    'contactRevision'=>$this->routes->state($finding)['revision']];
+                if ($reason === 'gmail_ready') {
+                    $draft = $this->emails->draft($finding, $round['id'], $writer, withReviewMembers: true);
+                    $details += ['review'=>$round['accepted_review'], 'reviewHash'=>DisclosureStageQueue::reviewHash($draft)];
+                }
+                if ($stage === 3) {
+                    $this->db->insert('ai_text_attempt', ['id'=>(string) Uuid::v7(), 'job_id'=>$writer, 'attempt_no'=>1,
+                        'pool'=>'demo', 'state'=>'done', 'started'=>$at, 'expires'=>$at + 60, 'finished'=>$at + 1,
+                        'reserved'=>20000, 'calculated'=>15000, 'simulated'=>0]);
+                }
+            }
+            if ($reason === 'draft_removed') {
+                $details['gmailDispatch'] = $at;
+                $receipt = ['attempt_id'=>$id, 'finding_id'=>$findingId, 'case_key'=>'demo/'.$findingId,
+                    'account'=>'reports@example.org', 'recipient'=>'security@'.$finding->getDomain()->getHostname(),
+                    'subject'=>'Synthetic security report', 'language'=>$details['language'],
+                    'fingerprint'=>hash('sha256', $id), 'content_sha256'=>hash('sha256', $id.'demo'),
+                    'state'=>'verified', 'draft_id'=>'demo-draft', 'message_id'=>'demo-message',
+                    'created_at'=>date(DATE_ATOM, $at), 'updated_at'=>date(DATE_ATOM, $at)];
+                $this->db->insert('gmail_draft_attempt', $receipt);
+                GmailDraftTracking::register($this->db, $receipt, $details['contactRevision']);
+                $this->db->update('gmail_draft_follow_up', ['status'=>'deleted', 'due_at'=>$at + 86400], ['attempt_id'=>$id]);
+            }
+            $initial = ['stage'=>1, 'target'=>$target, 'state'=>'running', 'reason'=>null, 'at'=>$at];
+            $event = ['stage'=>$stage, 'target'=>$target, 'state'=>$state, 'reason'=>$reason, 'at'=>$at + 60];
+            $this->db->insert('disclosure_stage_run', array_diff_key($event, ['at'=>true]) + ['id'=>$id, 'finding_id'=>$findingId, 'basis'=>$basis($finding)['hash'],
+                'updated_at'=>$event['at'], 'details'=>ReportRoundCatalog::json($details),
+                'history'=>ReportRoundCatalog::json($stage === 1 && $state === 'running' ? [$initial] : [$initial, $event])]);
+        }
+    }
+
+    private function seedInbox(array $cases): void
+    {
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('Europe/Berlin'));
+        $reminders = [
+            'review:2' => ['-2 days', 'Rückmeldung im Meldeportal prüfen'],
+            'reported:3' => ['today', 'Status der gemeldeten Korrektur erfragen'],
+            'machine:3' => ['+4 days', 'Kontakt für den nächsten Bericht prüfen'],
+            'timeout:3' => [null, 'Neuen Prüftermin vereinbaren'],
+        ];
+        $followUps = [
+            'reported:2' => $now->setTime(0, 0),
+            'vulnerable:3' => $now->modify('+8 days'),
+        ];
+        foreach ($cases as [$finding, $scenario, , $index]) {
+            $key = $scenario.':'.$index;
+            $findingId = $finding->getId();
+            if (isset($reminders[$key])) {
+                [$when, $step] = $reminders[$key];
+                $this->db->insert('disclosure_reminder', [
+                    'finding_id' => $findingId,
+                    'due_on' => $when === null ? '' : $now->modify($when)->format('Y-m-d'),
+                    'next_step' => $step,
+                    'revision' => (string) Uuid::v7(),
+                    'changed_at' => $now->format('Y-m-d H:i:s'),
+                ]);
+            }
+            if (!isset($followUps[$key])) continue;
+
+            $due = $followUps[$key];
+            $sent = $due->modify('-14 days');
+            $id = (string) Uuid::v7();
+            $receipt = [
+                'attempt_id' => $id, 'finding_id' => $findingId, 'case_key' => 'demo/'.$findingId,
+                'account' => 'reports@example.test', 'recipient' => 'security@'.$finding->getDomain()->getHostname(),
+                'subject' => 'Synthetic report follow-up', 'language' => 'de',
+                'fingerprint' => hash('sha256', $id), 'content_sha256' => hash('sha256', $id.'demo'),
+                'state' => 'verified', 'draft_id' => 'demo-draft-'.$id, 'message_id' => 'demo-message-'.$id,
+                'created_at' => $sent->format(DATE_ATOM), 'updated_at' => $now->format(DATE_ATOM),
+            ];
+            $this->db->insert('gmail_draft_attempt', $receipt);
+            GmailDraftTracking::register($this->db, $receipt);
+            $this->db->update('gmail_draft_follow_up', [
+                'status' => 'sent', 'due_at' => $due->getTimestamp(),
+                'sent_at' => $sent->getTimestamp(), 'sent_on' => $sent->format('Y-m-d'),
+                'reply_checked_at' => $now->getTimestamp(),
+            ], ['attempt_id' => $id]);
+        }
+    }
+
+    /** @param list<Finding> $findings */
+    private function seedBundle(array $findings, \DateTimeImmutable $at): void
+    {
+        $operators = new OperatorDirectory($this->db);
+        $evidence = static function (Finding $finding, string $path, string $quote) use ($at): OperatorEvidence {
+            $host = $finding->getDomain()->getHostname();
+            return new OperatorEvidence($host, 'https://'.$host.$path, $quote, hash('sha256', $quote), $at);
+        };
+        $operator = $operators->recordSeat('de:synthetic-demo:paper-lantern', 'Paper Lantern Demo Cooperative',
+            '1 Fictional Square, Example City', 'DE', $evidence($findings[0], '/legal', 'Fictional operator seat in Germany.'));
+        $candidates = [];
+        foreach ($findings as $finding) {
+            $host = $finding->getDomain()->getHostname();
+            $scope = $operators->recordHost($operator['operatorRef'], 'operator', $evidence($finding, '/legal', 'Synthetic scope for '.$host));
+            $snapshot = $this->db->fetchAssociative('SELECT revision, snapshot_sha256 FROM finding_report_current WHERE finding_id=?', [$finding->getId()]);
+            $candidates[] = new BundleCandidate($finding->getId(), $host, $scope, true, 'pass', 'eligible',
+                (int) $snapshot['revision'], $snapshot['snapshot_sha256'], hash('sha256', $finding->getUrl()));
+        }
+        // The demo has no foreign registry, because no external processes share this database.
+        $foreign = new class implements ForeignClaimRegistry {
+            public function synchronized(callable $operation): mixed { return $operation(); }
+            public function conflict(array $resourceKeys): ?string { return null; }
+        };
+        $claims = new OperatorClaims($this->db, $operators, $foreign);
+        $bundle = $claims->claimBundle('synthetic-demo-bundle', 1, 'demo-fixtures', $candidates, EpcSepaList::load());
+        $claims->release($bundle['claim'], 'Synthetic example complete');
     }
 }

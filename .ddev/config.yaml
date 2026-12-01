@@ -31,18 +31,47 @@ hooks:
     - exec: "supervisorctl restart webextradaemons:screenshot-worker-1 webextradaemons:screenshot-worker-2"
     - exec: "supervisorctl restart webextradaemons:recheck-worker-1 webextradaemons:recheck-worker-2"
 web_extra_daemons:
+  # AI workers: one entry per process. --only picks the queues (rules, stages, reports, contacts, error-lead, gmail,
+  # gmail-receipts); add or remove entries to change the number of workers. One flow worker handles stages.
+  - name: ai-flow-worker-1
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=rules,stages,contacts --worker-id=ai-flow-worker-1 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-flow-worker-2
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=rules,stages,contacts --worker-id=ai-flow-worker-2 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-flow-worker-3
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=rules,contacts --worker-id=ai-flow-worker-3 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-report-worker-1
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=reports --worker-id=ai-report-worker-1 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-report-worker-2
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=reports --worker-id=ai-report-worker-2 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-report-worker-3
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=reports --worker-id=ai-report-worker-3 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-background-worker-1
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=error-lead,gmail,gmail-receipts --worker-id=ai-background-worker-1 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-background-worker-2
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=error-lead --worker-id=ai-background-worker-2 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
+  - name: ai-background-worker-3
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! APP_DEBUG=0 php bin/console app:ai-round:work --watch --only=error-lead --worker-id=ai-background-worker-3 --no-interaction; do echo 'app:ai-round:work failed, restarting in 30 s'; sleep 30; done"
+    directory: /var/www/html
   - name: update-worker
-    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; exec php bin/console app:update:worker --no-interaction"
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! php bin/console app:update:worker --no-interaction; do echo 'app:update:worker failed, restarting in 30 s'; sleep 30; done"
     directory: /var/www/html
   - name: screenshot-worker-1
-    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; PLAYWRIGHT_WORKER_URL=http://playwright-shot-1:3000 exec php bin/console app:screenshot:worker --sleep=2 --worker-id=shot-1 --no-interaction"
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! PLAYWRIGHT_WORKER_URL=http://playwright-shot-1:3000 php bin/console app:screenshot:worker --sleep=2 --worker-id=shot-1 --no-interaction; do echo 'app:screenshot:worker failed, restarting in 30 s'; sleep 30; done"
     directory: /var/www/html
   - name: screenshot-worker-2
-    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; PLAYWRIGHT_WORKER_URL=http://playwright-shot-2:3000 exec php bin/console app:screenshot:worker --sleep=2 --worker-id=shot-2 --no-interaction"
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! PLAYWRIGHT_WORKER_URL=http://playwright-shot-2:3000 php bin/console app:screenshot:worker --sleep=2 --worker-id=shot-2 --no-interaction; do echo 'app:screenshot:worker failed, restarting in 30 s'; sleep 30; done"
     directory: /var/www/html
   - name: recheck-worker-1
-    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; exec php bin/console app:recheck:worker --sleep=300 --worker-id=recheck-1 --no-interaction"
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! php bin/console app:recheck:worker --sleep=300 --worker-id=recheck-1 --no-interaction; do echo 'app:recheck:worker failed, restarting in 30 s'; sleep 30; done"
     directory: /var/www/html
   - name: recheck-worker-2
-    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; exec php bin/console app:recheck:worker --sleep=300 --worker-id=recheck-2 --no-interaction"
+    command: "until [ -f vendor/autoload.php ]; do sleep 1; done; while ! php bin/console app:recheck:worker --sleep=300 --worker-id=recheck-2 --no-interaction; do echo 'app:recheck:worker failed, restarting in 30 s'; sleep 30; done"
     directory: /var/www/html

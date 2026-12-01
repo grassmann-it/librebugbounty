@@ -213,6 +213,7 @@ final class RetestService
         $connection = $this->entityManager->getConnection();
         $managed = $this->entityManager->contains($finding);
         $ownsTransaction = $managed && !$connection->isTransactionActive();
+        $storedPath = null;
         if ($ownsTransaction) {
             $connection->beginTransaction();
         }
@@ -223,15 +224,36 @@ final class RetestService
                 $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
             }
             $this->applyLockedResult($run, $finding, $result, $screenshot, $noStatusUpdate,
-                $expectedPocUrl, $expectedPocRevision, $markerRevision, $expectedFindingContext, $recovery, $invalidTarget);
+                $expectedPocUrl, $expectedPocRevision, $markerRevision, $expectedFindingContext, $recovery, $invalidTarget, $storedPath);
             if ($ownsTransaction) {
                 $connection->commit();
             }
         } catch (\Throwable $error) {
-            if ($ownsTransaction && $connection->isTransactionActive()) {
-                $connection->rollBack();
+            try {
+                if ($ownsTransaction && $connection->isTransactionActive()) {
+                    $connection->rollBack();
+                }
+            } catch (\Throwable $rollbackError) {
+                $this->failures?->record('Roll back failed retest', $rollbackError);
             }
+            $this->cleanUpRolledBackScreenshot($storedPath);
             throw $error;
+        }
+    }
+
+    /** Call after the transaction that owns the retest has rolled back. */
+    public function cleanUpRolledBackScreenshot(?string $path): void
+    {
+        if ($path === null) return;
+        try {
+            $db = $this->entityManager->getConnection();
+            // A failed commit may already have persisted the screenshot.
+            if ($db->fetchOne('SELECT 1 FROM retest_run WHERE screenshot_path = ? LIMIT 1', [$path]) === false
+                && $db->fetchOne('SELECT 1 FROM evidence WHERE file_path = ? LIMIT 1', [$path]) === false) {
+                $this->storage->deleteFile($path);
+            }
+        } catch (\Throwable $error) {
+            $this->failures?->record('Clean up failed retest screenshot', $error);
         }
     }
 
@@ -247,6 +269,7 @@ final class RetestService
         ?array $expectedFindingContext,
         bool $recovery,
         bool $invalidTarget,
+        ?string &$storedPath,
     ): void {
         // Browser work may finish after another request has assessed this case.
         // Reload its current assessment before applying the received observation.
@@ -302,8 +325,8 @@ final class RetestService
         }
 
         if ($result->screenshotBase64 !== null && $result->screenshotBase64 !== '') {
-            $screenshotPath = $this->storeScreenshot($finding, $run, $result->screenshotBase64);
-            $run->setScreenshotPath($screenshotPath);
+            $this->storeScreenshot($finding, $run, $result->screenshotBase64, $storedPath);
+            $run->setScreenshotPath($storedPath);
         }
 
         if ($result->dialogText !== null && $result->dialogText !== '') {
@@ -409,7 +432,7 @@ final class RetestService
         return is_string($result) ? $result : null;
     }
 
-    private function storeScreenshot(Finding $finding, RetestRun $run, string $base64): string
+    private function storeScreenshot(Finding $finding, RetestRun $run, string $base64, ?string &$storedPath): void
     {
         $binary = base64_decode($base64, true);
         if ($binary === false) {
@@ -417,17 +440,14 @@ final class RetestService
         }
 
         $stored = $this->storage->storeContents($finding, $binary, 'retest-'.$run->getId().'.png');
-        $path = $stored->relativePath;
+        $storedPath = $stored->relativePath;
 
         $evidence = new Evidence();
         $evidence->setFinding($finding);
         $evidence->setKind(EvidenceKind::SCREENSHOT);
-        $evidence->setFilePath($path);
+        $evidence->setFilePath($storedPath);
         $evidence->setSha256($stored->sha256);
         $this->entityManager->persist($evidence);
-        $this->entityManager->flush();
-
-        return $path;
     }
 
     private function storeAlertTextEvidence(Finding $finding, string $text): void
@@ -437,6 +457,5 @@ final class RetestService
         $evidence->setKind(EvidenceKind::ALERT_TEXT);
         $evidence->setValue($text);
         $this->entityManager->persist($evidence);
-        $this->entityManager->flush();
     }
 }

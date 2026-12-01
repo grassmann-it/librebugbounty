@@ -200,12 +200,18 @@ final class WebController
     }
 
     #[Route(path: 'findings/{id}/assessment', name: 'finding_assessment', methods: ['POST'])]
-    public function assessFinding(string $id, Request $request): Response
+    public function assessFinding(string $id, Request $request, \Doctrine\DBAL\Connection $db, \App\Service\ReviewContactHandoff $handoff): Response
     {
         if (!$this->validCsrf($request, 'finding_assessment_'.$id)) {
             return $this->findingError($request, $id, Response::HTTP_FORBIDDEN, 'Die Bewertung wurde nicht gespeichert. Formular bitte neu laden.');
         }
         $parameters = $request->request->all();
+        if (array_key_exists('contact_board', $parameters) && !in_array($parameters['contact_board'], ['0','1'], true)) {
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Bewertungsangaben.');
+        }
+        if (array_key_exists('stage_target', $parameters) && !in_array($parameters['stage_target'], ['0','1','2','3','4','5'], true)) {
+            return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Bewertungsangaben.');
+        }
         foreach (['assessment', 'discard_reason', 'observation_id', 'evidence_id', 'surface', 'return_to', 'fix_window'] as $field) {
             if (array_key_exists($field, $parameters) && !is_string($parameters[$field])) {
                 return $this->findingError($request, $id, Response::HTTP_BAD_REQUEST, 'Ungültige Bewertungsangaben.');
@@ -240,14 +246,14 @@ final class WebController
                 }
             }
 
-            $this->findingService->assess(
-                $finding,
-                $assessment,
-                $assessment === 'discarded' ? $reason : null,
-                $observationId,
-                $evidenceId,
-                $parameters['fix_window'] ?? null,
-            );
+            $db->transactional(function () use ($db, $handoff, $finding, $assessment, $reason, $observationId, $evidenceId, $parameters): void {
+                $db->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
+                $this->findingService->assess($finding, $assessment, $assessment === 'discarded' ? $reason : null, $observationId, $evidenceId, $parameters['fix_window'] ?? null);
+                if ($assessment === 'confirmed') {
+                    $handoff->confirmed($finding, isset($parameters['stage_target']) ? (int)$parameters['stage_target']
+                        : (isset($parameters['contact_board']) ? $parameters['contact_board'] === '1' : null));
+                }
+            });
 
             return $this->redirectMessage($this->i18n->trans('Bewertung gespeichert: {assessment}.', ['assessment' => $this->i18n->trans(FindingReadLabels::assessment($assessment, $assessment === 'discarded' ? $reason : null))]), $returnPath);
         } catch (FindingFormException $exception) {

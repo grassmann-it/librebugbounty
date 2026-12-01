@@ -50,6 +50,38 @@ final class BrowserDiagnostics
         return preg_replace('~^(https?://)[^/]*@~i', '$1', preg_split('/[?#]/', $url, 2)[0]);
     }
 
+    /** Mask observation credentials while preserving byte references into the stored artifact. */
+    public static function redactObservationText(string $text, array $protected): string
+    {
+        $mask = static fn (array $match): string => str_repeat('*', strlen($match[0]));
+        // Preserve the stored byte coordinates while masking executable markup and common credential forms.
+        $patterns = [
+            '~<(?:script|style|textarea)\b[^>]*>.*?(?:</(?:script|style|textarea)\s*>|\z)~is',
+            '~<(?:input|meta)\b[^>]*>~is',
+            '~\b(?:cookie|set-cookie|authorization)\s*:\s*[^\r\n<]+~i',
+            '~\b(?:bearer|basic)\s+[a-z0-9._\~+/-]+=*~i',
+            '~["\x27]?[\w.-]*(?:token|secret|password|passwd|cookie|auth(?:orization)?|credential|session(?:id)?|api[_-]?key|csrf|nonce)[\w.-]*["\x27]?\s*[:=]\s*(?:"[^"]*"|\x27[^\x27]*\x27|[^\s"\x27<>&,;]+)~i',
+            '~https?://[^/\s<>"\x27]+@~i',
+            '~[?&](?:amp;)?[\w.%-]+=[^\s"\x27<>&#]+~i',
+            '~\b(?:eyJ[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+){1,2}|(?:sk|ghp|gho|github_pat|xox[baprs])[-_][a-zA-Z0-9_-]{8,})\b~',
+        ];
+        $text = preg_replace_callback($patterns, $mask, $text) ?? str_repeat('*', strlen($text));
+        $longValues = $shortValues = [];
+        foreach ($protected as $value) {
+            if (strlen($value) > 2) {
+                $longValues[$value] = str_repeat('*', strlen($value));
+            } else {
+                $shortValues[] = $value;
+            }
+        }
+        $text = strtr($text, $longValues);
+        foreach ($shortValues as $value) {
+            $text = preg_replace_callback('~(?<![\p{L}\p{N}])'.preg_quote($value, '~').'(?![\p{L}\p{N}])~u', $mask, $text)
+                ?? str_repeat('*', strlen($text));
+        }
+        return $text;
+    }
+
     private static function safeErrors(array $record): array
     {
         $errors = [];

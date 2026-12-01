@@ -22,10 +22,15 @@
           <?php foreach ($actions as $field => $action): ?>
             <form method="post" action="/settings/restrictions" data-restriction-action="<?= $escape($field) ?>">
               <?= $csrfField('settings_restrictions') ?>
-              <input type="hidden" name="scope" value="<?= $scope ?>"><input type="hidden" name="lift" value="<?= $escape($field) ?>">
+              <input type="hidden" name="scope" value="<?= $scope ?>">
               <input type="hidden" name="<?= $scope === 'domain' ? 'hostname' : 'finding_id' ?>" value="<?= $escape($scope === 'domain' ? $row['hostname'] : $row['finding_id']) ?>">
               <input type="hidden" name="revision" value="<?= $escape($row['revision']) ?>">
-              <button class="lbb-btn lbb-btn--small" type="submit"><?= $escape($t($action)) ?></button>
+              <?php if ($field !== 'pursuit'): ?>
+                <label><input type="checkbox" name="lift" value="<?= $escape($field) ?>" required> <?= $escape($t('restrictions.confirm_lift')) ?></label>
+              <?php else: ?>
+                <input type="hidden" name="lift" value="<?= $escape($field) ?>">
+              <?php endif; ?>
+              <button class="lbb-btn lbb-btn--small" type="submit" aria-label="<?= $escape($t('{action} für {target}', ['action' => $t($action), 'target' => $scope === 'case' ? $row['title'] : $row['hostname']])) ?>"><?= $escape($t($action)) ?></button>
             </form>
           <?php endforeach; ?>
           </div>
@@ -36,11 +41,13 @@
     <details><summary><?= $escape($t('Sperrprotokoll · letzte 100 Änderungen')) ?></summary>
       <ol class="studio-restriction-list">
       <?php foreach ($restrictions['history'] as $entry): $before = json_decode($entry['previous_state'], true); $after = json_decode($entry['new_state'], true); ?>
-        <li><strong><?= $escape($entry['hostname']) ?></strong> · <?= $escape($t($entry['scope'] === 'domain' ? 'Domain' : 'Dieser Fall')) ?> · <?= $escape($formatTime(new \DateTimeImmutable($entry['changed_at']))) ?>
+        <li>
+          <?php $changedAt = new \DateTimeImmutable($entry['changed_at']); ?>
+          <strong><?= $escape($entry['hostname']) ?></strong> · <?= $escape($t($entry['scope'] === 'domain' ? 'Domain' : 'Dieser Fall')) ?> · <time datetime="<?= $escape($changedAt->format(DATE_ATOM)) ?>"><?= $escape($formatTime($changedAt)) ?></time>
           <?php if ($entry['scope'] === 'case'): ?><p><?= $escape($t('Dieser Fall')) ?>: <code><?= $escape($entry['finding_id']) ?></code></p><?php endif; ?>
-          <?php foreach (['contact_blocked' => 'Kontakt', 'checks_blocked' => 'Prüfungen'] as $flag => $flagLabel): if ($before[$flag] !== $after[$flag]): ?><p><?= $escape($t($flagLabel)) ?>: <?= $escape($t($after[$flag] ? 'Gesperrt' : 'Nicht gesperrt')) ?></p><?php endif; endforeach; ?>
+          <?php foreach (['contact_blocked' => 'Kontakt', 'checks_blocked' => 'Prüfungen'] as $flag => $flagLabel): if (($before[$flag] ?? false) !== ($after[$flag] ?? false)): ?><p><?= $escape($t($flagLabel)) ?>: <?= $escape($t($after[$flag] ? 'Gesperrt' : 'Nicht gesperrt')) ?></p><?php endif; endforeach; ?>
           <?php if (($before['reason'] ?? null) !== ($after['reason'] ?? null)): ?><p><?= $escape($t('Beendigungsgrund')) ?>: <?= $escape(isset(PursuitStatus::REASONS[$after['reason'] ?? '']) ? $t(PursuitStatus::REASONS[$after['reason']]) : '—') ?></p><?php endif; ?>
-          <?php if (($before['pursuit'] ?? null) !== ($after['pursuit'] ?? null)): ?><p><?= $escape($t($after['pursuit'] === 'closed' ? 'Nicht weiterverfolgen' : 'Wird weiterverfolgt')) ?></p><?php endif; ?>
+          <?php if (($before['pursuit'] ?? null) !== ($after['pursuit'] ?? null)): ?><p><?= $escape($t(($after['pursuit'] ?? null) === 'closed' ? 'Nicht weiterverfolgen' : 'Wird weiterverfolgt')) ?></p><?php endif; ?>
         </li>
       <?php endforeach; ?>
       </ol>

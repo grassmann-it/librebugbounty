@@ -19,6 +19,7 @@ final class RecheckPolicySettingsTest extends DatabaseTestCase
         self::assertSame(3, $settings->getRecheckErrorBackoffDays());
         self::assertSame(14, $policy->intervalDays());
         self::assertSame(3, $policy->errorBackoffDays());
+        self::assertFalse($policy->periodicEnabled());
     }
 
     public function testConfiguredCadenceDrivesNextDueSlotsAndIsClampedToSafeLimits(): void
@@ -27,6 +28,7 @@ final class RecheckPolicySettingsTest extends DatabaseTestCase
         $settings->save([
             'recheck.interval_days' => '7',
             'recheck.error_backoff_days' => '5',
+            'recheck.periodic_enabled' => '1',
         ]);
         $policy = self::getContainer()->get(RecheckPolicy::class);
         $finding = (new Finding())->setDomain((new \App\Entity\Domain())->setHostname('cadence.invalid'))->setStatus('reported');
@@ -34,6 +36,7 @@ final class RecheckPolicySettingsTest extends DatabaseTestCase
 
         self::assertSame(7, $policy->intervalDays());
         self::assertSame(5, $policy->errorBackoffDays());
+        self::assertTrue($policy->periodicEnabled());
         self::assertEquals($now->modify('+7 days'), $policy->nextDueAfter($finding, RetestResult::STILL_VULNERABLE, $now));
         self::assertEquals($now->modify('+5 days'), $policy->nextDueAfter($finding, RetestResult::ERROR, $now));
 
@@ -43,6 +46,8 @@ final class RecheckPolicySettingsTest extends DatabaseTestCase
 
         $settings->save(['recheck.interval_days' => '91']);
         self::assertSame(90, $settings->getRecheckIntervalDays());
+        $settings->save(['recheck.periodic_enabled' => '2']);
+        self::assertFalse($policy->periodicEnabled());
     }
 
     public function testManualCheckingRemainsOutsideTheScheduleAndLosesItsSlot(): void

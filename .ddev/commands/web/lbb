@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+
+## Description: Run LibreBugBounty console commands (app:*); without arguments lists them
+## Usage: lbb [command] [arguments and options]
+## Example: ddev lbb
+## Example: ddev lbb stages:list --state=running --no-pilot
+## Example: ddev lbb stages:hold --no-pilot --stage=1 --dry-run
+## Example: ddev lbb rules:pause --all
+## Example: ddev lbb help stages:hold
+## ExecRaw: true
+
+set -eu
+
+if [ "$#" -eq 0 ] || [ "$1" = "list" ]; then
+    exec php bin/console list app
+fi
+
+command="$1"
+shift
+if [ "$command" = "help" ]; then
+    if [ "$#" -eq 0 ]; then exec php bin/console list app; fi
+    target="$1"
+    shift
+    case "$target" in app:*) ;; *) target="app:$target" ;; esac
+    exec php bin/console help "$target" "$@"
+fi
+case "$command" in
+    -*) exec php bin/console "$command" "$@" ;;
+    app:*) ;;
+    *) command="app:$command" ;;
+esac
+exec php bin/console "$command" "$@"

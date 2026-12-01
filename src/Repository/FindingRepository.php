@@ -4,6 +4,8 @@ namespace App\Repository;
 
 use App\Entity\Domain;
 use App\Entity\Finding;
+use App\Entity\GmailDraftFollowUp;
+use App\Service\GmailDraftTracking;
 use App\Value\EvidenceKind;
 use App\Value\FindingStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -249,7 +251,7 @@ class FindingRepository extends ServiceEntityRepository
      *
      * @return list<Finding>
      */
-    public function findDueForRecheck(\DateTimeImmutable $now, int $limit = 25): array
+    public function findDueForRecheck(\DateTimeImmutable $now, int $limit = 25, bool $requestedOnly = false): array
     {
         $qb = $this->createQueryBuilder('f')
             ->addSelect('d')
@@ -260,6 +262,10 @@ class FindingRepository extends ServiceEntityRepository
             ->setMaxResults($limit)
             ->orderBy('f.nextDueAt', 'ASC')
             ->addOrderBy('f.createdAt', 'ASC');
+        if ($requestedOnly) {
+            if (!GmailDraftTracking::available($this->getEntityManager()->getConnection())) return [];
+            $qb->andWhere('EXISTS (SELECT gr.attemptId FROM '.GmailDraftFollowUp::class.' gr WHERE gr.finding = f AND gr.retestRequestedAt IS NOT NULL)');
+        }
         $this->excludeWorkRestricted($qb);
         return $qb->getQuery()->getResult();
     }

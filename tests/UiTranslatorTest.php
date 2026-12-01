@@ -24,6 +24,12 @@ final class UiTranslatorTest extends TestCase
         self::assertSame('en', (new UiTranslator())->locale());
     }
 
+    public function testPreviouslyRejectedDraftReasonIsTranslatedInBothLocales(): void
+    {
+        self::assertSame('Diese Fassung wurde bereits abgelehnt.', (new UiTranslator('de'))->trans('stages.rejected_content'));
+        self::assertSame('This draft was previously rejected.', (new UiTranslator('en'))->trans('stages.rejected_content'));
+    }
+
     public function testSharedTranslatorResolvesEveryRequestAndDoesNotKeepThePreviousBrowsersLanguage(): void
     {
         $stack = new RequestStack();

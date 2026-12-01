@@ -10,6 +10,7 @@ use App\Entity\RetestRun;
 use App\Service\CribrumClaimService;
 use App\Service\CribrumObservationStore;
 use App\Service\CribrumProcessingService;
+use App\Service\CribrumReviewSelectionService;
 use App\Service\FindingService;
 use App\Service\ReportProjectionService;
 use App\Service\ReviewQueueService;
@@ -94,6 +95,29 @@ final class ReviewClaimSelectionTest extends DatabaseTestCase
         $this->queue->assess($finding->getId(), 'confirmed', null, null, null, $token, true,
             claimSelection: ['version' => '1', 'observation' => '', 'rows' => []]);
         self::assertSame('confirmed', $this->entityManager->getConnection()->fetchOne('SELECT manual_assessment FROM finding WHERE id=?', [$finding->getId()]));
+    }
+
+    public function testLegacyWeakSqlProposalRequiresAnExplicitSelection(): void
+    {
+        $container = self::getContainer();
+        $finding = $container->get(FindingService::class)->createFinding('https://selection.example.test/?q=fixtureValue');
+        $html = '<p>fixtureValue</p><footer>Microsoft SQL Server</footer>';
+        $observation = $container->get(CribrumObservationStore::class)->store($finding, [
+            'schema' => 1, 'contentType' => 'text/html', 'httpStatus' => 500,
+            'finalUrl' => $finding->getPocUrl(), 'redirectChain' => [], 'headers' => [],
+            'rawHtml' => $html, 'rawHtmlBytes' => strlen($html), 'rawHtmlTruncated' => false,
+            'domText' => null, 'domTextBytes' => null, 'domTextTruncated' => false,
+        ], requestContextSha256: WorkerProofResolver::requestContextSha256($finding));
+        $this->claims->attachClassification($observation, [
+            'classifierVersion' => 'cribrum-1.3.10', 'signals' => [],
+            'suggestions' => [[
+                'claim' => 'sql_injection', 'state' => 'suspected', 'score' => 90,
+                'ruleIds' => ['builtin/sql-error-request-value'], 'reasons' => ['Legacy page-wide match.'], 'spans' => [],
+            ]],
+        ]);
+        $rows = array_column($container->get(CribrumReviewSelectionService::class)->view($finding)['rows'], null, 'claim');
+        self::assertFalse($rows['sql_injection']['selectionSeeded']);
+        self::assertTrue($rows['sql_injection']['selectionSelectable']);
     }
 
     public function testManualSelectionKeepsCertaintyAndRejectsOnlyExplicitDeselection(): void

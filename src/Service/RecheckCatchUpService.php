@@ -22,8 +22,10 @@ final class RecheckCatchUpService
 {
     private const COLUMNS = 'COALESCE(last_retested_at, submitted_at, created_at)';
 
-    public function __construct(private readonly Connection $connection)
-    {
+    public function __construct(
+        private readonly Connection $connection,
+        private readonly SettingsService $settings,
+    ) {
     }
 
     /**
@@ -67,6 +69,8 @@ final class RecheckCatchUpService
      */
     public function pullDue(\DateTimeImmutable $cutoff, \DateTimeImmutable $now): int
     {
+        if (!$this->settings->isPeriodicRecheckEnabled()) return 0;
+
         [$leaseLow, $leaseHigh] = RecheckPolicy::claimWindow($now);
 
         return (int) $this->connection->executeStatement(

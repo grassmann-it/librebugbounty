@@ -4,6 +4,7 @@ namespace App\Tests\Cribrum;
 
 use App\Cribrum\ClassificationResult;
 use App\Cribrum\CribrumClassifier;
+use App\Cribrum\Detector\ReflectionTriageDetector;
 use App\Cribrum\ObservationInput;
 use App\Cribrum\Taxonomy;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +32,55 @@ final class ClassifierTest extends TestCase
             'information_disclosure' => 'observed',
         ]);
         $this->assertNotContains('sql_injection', array_column($result->toArray()['suggestions'], 'claim'));
+    }
+
+    public function testLocalBrowserErrorDocumentsAreExcludedFromReflection(): void
+    {
+        $url = 'https://fixture.test/?q=fixtureMark';
+        foreach ([
+            ['chrome-error://chromewebdata/', 'Cannot load fixtureMark'],
+            [$url, 'net::ERR_NAME_NOT_RESOLVED fixtureMark'],
+            [$url, 'This site can’t be reached. fixtureMark'],
+            [$url, 'Diese Website ist nicht erreichbar. fixtureMark ERR_CONNECTION_REFUSED'],
+        ] as [$finalUrl, $text]) {
+            $input = new ObservationInput($url, null, $text, 'text/html', null, $finalUrl, null, 'fixtureMark', false, null);
+            self::assertSame([], $this->classifier()->classify($input)->suggestions);
+            self::assertSame([], (new ReflectionTriageDetector())->detect($input));
+        }
+
+        $input = new ObservationInput($url, '<p>fixtureMark</p>', 'This site can’t be reached. fixtureMark',
+            'text/html', 500, 'chrome-error://chromewebdata/', null, 'fixtureMark', false, null);
+        $result = $this->classifier()->classify($input);
+        $this->assertClaims($result, ['xss' => 'suspected']);
+        self::assertSame(['raw'], array_column($result->suggestions[0]->spans, 'representation'));
+        self::assertSame(['raw'], array_unique(array_column((new ReflectionTriageDetector())->detect($input), 'representation')));
+    }
+
+    public function testSqlErrorRequiresTheRequestValueInItsOwnBoundedBlock(): void
+    {
+        $url = 'https://fixture.test/?q=échantillon';
+        foreach ([
+            '<p>échantillon</p><footer>Microsoft SQL Server</footer>',
+            '<footer>Microsoft SQL Server échantillon</footer>',
+            '<p>échantillon</p><p>You have an error in your SQL syntax</p>',
+            '<div>échantillon '.str_repeat('😀', 600).' You have an error in your SQL syntax</div>',
+        ] as $raw) {
+            $input = new ObservationInput($url, $raw, strip_tags($raw), 'text/html', 500, null, null, null, false, null);
+            $result = $this->classifier()->classify($input);
+            self::assertNotContains('sql_injection', array_column($result->toArray()['suggestions'], 'claim'));
+            self::assertNotContains('sql-error-request-value', array_column($result->signals, 'rule'));
+        }
+
+        $diagnostic = 'You have an error in your SQL syntax near &eacute;chantillon';
+        $raw = '<p>Préface 😀</p><p>'.$diagnostic.'</p><p>Other content</p>';
+        $input = new ObservationInput($url, $raw, ObservationInput::textFromHtml($raw), 'text/html', 500, null, null, null, false, null);
+        $result = $this->classifier()->classify($input);
+        $spans = array_column($result->toArray()['suggestions'], 'spans', 'claim');
+        self::assertSame($diagnostic, $spans['sql_injection'][0]['excerpt']);
+        foreach ($spans as $list) foreach ($list as $span) {
+            $body = $span['representation'] === 'raw' ? $raw : $input->domText;
+            self::assertSame($span['excerpt'], mb_substr($body, $span['start'], $span['length'], 'UTF-8'));
+        }
     }
 
     public function testEncodedMarkerInDatabaseErrorStaysDisclosureAndSqlSuspicionWithoutXss(): void
@@ -182,6 +232,24 @@ final class ClassifierTest extends TestCase
             null,
         ));
         $this->assertNotContains('sql_injection', array_column($result->toArray()['suggestions'], 'claim'));
+    }
+
+    public function testRequestValueInLinkAttributesDoesNotQualifyAsSqlDiagnosticText(): void
+    {
+        $link = '<a href="/help?q=fixture-value" title="fixture-value">Details</a>';
+        foreach ([
+            'Microsoft SQL Server driver information '.$link,
+            'You have an error in your SQL syntax '.$link,
+            '<a href="/help?padding='.str_repeat('a', 700).'&amp;q=fixture&#45;value">Details</a> You have an error in your SQL syntax',
+        ] as $html) {
+            $input = ObservationInput::fromArray([
+                'url'=>'https://fixture.invalid/help?q=fixture-value', 'rawHtml'=>'<p>'.$html.'</p>',
+                'domText'=>strip_tags($html), 'httpStatus'=>200,
+            ]);
+            $result = $this->classifier()->classify($input)->toArray();
+            self::assertNotContains('sql_injection', array_column($result['suggestions'], 'claim'));
+            self::assertNotContains('sql-error-request-value', array_column($result['signals'], 'rule'));
+        }
     }
 
     public function testShortSqlQueryWithRequestValueIsDisclosure(): void

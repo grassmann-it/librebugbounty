@@ -123,7 +123,7 @@ a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #2
 .stat-tld-count { color: #d8e5f7; font-weight: 550; font-variant-numeric: tabular-nums; }
 .stat-tld-percent { width: 35px; color: #95a8c0; font-size: 10px; font-variant-numeric: tabular-nums; text-align: right; }
 .stat-card-note { margin: 15px 0 0; color: #96a8c0; font-size: 10px; }
-.stat-snapshot-list, .stat-aging-list { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
+.stat-snapshot-list, .stat-aging-list, .stat-coverage-list { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
 .stat-snapshot-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; min-width: 0; padding: 3px 0; }
 .stat-snapshot-list a:hover .stat-row-label:not([data-certainty="confirmed"]), .stat-aging-list a:hover .stat-row-label { color: #c9ddff; }
 .stat-row-label { color: #b7c8df; font-size: 11px; }
@@ -132,19 +132,19 @@ a.stat-kpi:hover { border-color: #5c7291; background: linear-gradient(150deg, #2
 .stat-snapshot-track { grid-column: 1 / -1; display: block; height: 5px; border-radius: 3px; background: #293342; overflow: hidden; }
 .stat-snapshot-fill { display: block; height: 100%; border-radius: inherit; background: var(--metric-color, #8d9eb6); }
 .stat-aging-card { grid-column: 1 / -1; }
-.stat-aging-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.stat-aging-list a { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 67px; padding: 13px; border: 1px solid #3c4656; border-radius: 6px; background: #202835; }
+.stat-aging-list, .stat-coverage-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stat-aging-list a, .stat-coverage-list > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 67px; padding: 13px; border: 1px solid #3c4656; border-radius: 6px; background: #202835; }
 .stat-aging-list a:hover { border-color: #70809a; background: #263246; }
 .stat-aging-list .stat-row-count { font-size: 23px; }
-.stat-aging-list li:last-child a { border-color: #625342; background: #29272a; }
-.stat-aging-list li:last-child .stat-row-count { color: #e8c48c; }
+.stat-aging-list a[data-aging="over_30_days"] { border-color: #625342; background: #29272a; }
+.stat-aging-list [data-aging="over_30_days"] .stat-row-count { color: #e8c48c; }
 [data-follow-up-statistics] { color: var(--c-text); border-color: var(--line); background: var(--c-panel); }
 [data-follow-up-statistics] .stat-card-heading h2,
-[data-follow-up-statistics] .stat-aging-list li .stat-row-count { color: var(--c-text); }
+[data-follow-up-statistics] .stat-row-count { color: var(--c-text); }
 [data-follow-up-statistics] :is(.stat-card-heading p, .stat-card-note, .stat-row-label) { color: var(--c-muted); }
 [data-follow-up-statistics] .stat-card-eyebrow { color: var(--c-muted) !important; }
 [data-follow-up-statistics] h3 { margin: 18px 0 10px; font-size: var(--fs-data); font-weight: var(--fw-semibold); }
-[data-follow-up-statistics] .stat-aging-list li a { border-color: var(--line-field); background: var(--c-raised); }
+[data-follow-up-statistics] :is(.stat-aging-list a, .stat-coverage-list > li) { border-color: var(--line-field); background: var(--c-raised); }
 [data-follow-up-statistics] .stat-aging-list li a:hover { border-color: var(--c-accent); background: var(--c-hover); }
 [data-follow-up-statistics] .stat-aging-list a:hover .stat-row-label { color: var(--c-text); }
 .stat-heatmap-svg { display: block; width: 100%; height: auto; min-height: 108px; }
@@ -242,6 +242,10 @@ a.stat-history-item:hover { border-color: #627b9b; background: #263348; }
   .stat-heatmap-wrap { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #53657e #202835; padding-bottom: 8px; }
   .stat-heatmap-svg { min-width: 650px; min-height: 108px; }
   .stat-heatmap-scroll-hint { display: block; margin-top: 8px; }
+}
+@media (max-width: 640px) {
+  .stat-coverage-list, [data-follow-up-statistics] .stat-aging-list { grid-template-columns: minmax(0, 1fr); }
+  [data-follow-up-statistics] .stat-aging-list a { flex-direction: row; align-items: center; min-block-size: var(--h-touch); }
 }
 @media (prefers-reduced-motion: reduce) { .stat-donut-segment { transition: none; } }
 }

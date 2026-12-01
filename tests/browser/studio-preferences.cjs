@@ -84,14 +84,14 @@ async function main() {
     assert.equal(await select(page, 'inventory_page_size').inputValue(), '25');
     assert.equal(await select(page, 'export_profile').inputValue(), 'report');
     assert.equal(await select(page, 'export_screenshot_mode').inputValue(), 'latest');
-    assert.equal(await page.locator('.studio-settings-form .setting-row [data-saved-value]').count(), 17);
+    assert.equal(await page.locator('.studio-settings-form .setting-row [data-saved-value]').count(), 30);
     assert.deepEqual(await page.locator('[data-settings-index] a').evaluateAll(links => links.map(link => link.getAttribute('href'))), [
-      '#settings-general', '#settings-review', '#settings-inventory', '#settings-export', '#restrictions',
-      '#settings-shortcuts', '#settings-setup',
+      '#settings-general', '#settings-review', '#settings-disclosure', '#settings-inventory', '#settings-export', '#restrictions',
+      '#settings-shortcuts', '/settings/ai', '/ai/models', '#settings-setup',
     ]);
     await page.locator('[data-settings-index] a[href="#settings-setup"]').click();
-    assert.equal(await page.locator('[data-setup-step]').count(), 2);
-    assert.equal(await page.locator('[data-setup-step=worker] a').getAttribute('href'), '/status#health');
+    assert.equal(await page.locator('[data-setup-step]').count(), 8);
+    assert.equal(await page.locator('[data-setup-step=cribrum] a').getAttribute('href'), '/ai/models#role-cribrum');
     assert.equal(await page.locator('[data-setup-step=backup] a').getAttribute('href'), '/docs/backup');
     const marker = page.locator('[name="default_payload"]');
     const savedMarker = await marker.inputValue();
@@ -99,7 +99,7 @@ async function main() {
     const saveBar = page.locator('.studio-settings-savebar');
     assert.equal(await saveBar.locator('[data-settings-state]').innerText(), 'Ungespeicherte Änderungen');
     const leaving = page.waitForEvent('dialog');
-    const linkClick = page.locator('[data-setup-step=backup] a').click();
+    const linkClick = page.locator('[data-settings-index] a[href="/ai/models"]').click();
     const guard = await leaving;
     assert.equal(guard.type(), 'beforeunload');
     await guard.dismiss();
@@ -122,19 +122,22 @@ async function main() {
     const shortcutActions = await page.locator('[name^="shortcut_bindings"]').evaluateAll(inputs => inputs.map(input => input.name.slice('shortcut_bindings['.length, -1)).sort());
     assert.deepEqual(shortcutActions, [
       'review.fixed', 'review.confirmed', 'review.skip', 'review.back', 'review.poc', 'review.focus',
-      'review.menu', 'review.details', 'review.controls', 'review.copy', 'review.quick_defer',
+      'review.menu', 'review.details', 'review.controls', 'review.copy', 'review.quick_defer', 'review.manual_sql',
       'inventory.next', 'inventory.previous', 'inventory.select', 'inventory.range', 'inventory.poc',
-      'inventory.copy', 'inventory.menu', 'inventory.search',
-      'nav.intake', 'nav.review', 'nav.inventory', 'nav.statistics', 'nav.export', 'nav.settings', 'nav.status',
-    ].sort(), 'Settings exposes the rebindable shortcuts, including quick defer and the focus menu controls');
-    for (const [action, key] of [['review.menu', 'M'], ['review.details', 'I'], ['review.controls', 'H']]) {
+      'inventory.copy', 'inventory.board', 'inventory.menu', 'inventory.search',
+      'nav.intake', 'nav.review', 'nav.inventory', 'nav.statistics', 'nav.export', 'nav.ai', 'nav.settings', 'nav.status',
+    ].sort(), 'Settings exposes every rebindable shortcut');
+    for (const [action, key] of [
+      ['review.menu', 'M'], ['review.details', 'I'], ['review.controls', 'H'],
+      ['review.quick_defer', 'D'], ['review.manual_sql', 'S'],
+    ]) {
       assert.equal(await page.locator(`[name="shortcut_bindings[${action}]"]`).inputValue(), key);
     }
     assert.equal(await page.locator('[name=recheck_interval_days]').inputValue(), '14');
     assert.equal(await page.locator('[name=recheck_error_backoff_days]').inputValue(), '3');
     assert.equal(await page.locator('[data-health-kind], [data-about-release], [data-documentation-links]').count(), 0);
     assert.equal(await page.locator('[data-restrictions]').count(), 1);
-    mark('Existing settings retain 14/3-day cadence; paste defaults on and shortcut bindings are available');
+    mark('Settings retain the 14/3-day cadence, enable paste by default, and show rebindable shortcuts');
     await goto(page, '/status');
     assert.equal(await page.locator('[data-health-kind=screenshot]').getAttribute('data-health-state'), 'unknown');
     assert.equal(await page.locator('[data-utility-content=status]').getAttribute('data-utility-warning'), 'true');
@@ -157,7 +160,7 @@ async function main() {
             const box = document.querySelector(selector).getBoundingClientRect();
             return box.top + box.height / 2;
           }),
-          groups: [...document.querySelectorAll('.studio-settings-form > section > h2')].map(node => node.textContent.trim()),
+          sections: [...document.querySelectorAll('.studio-settings-form > section')].map(section => section.id),
           controls: [...document.querySelectorAll('.studio-settings-form input:not([type="hidden"]), .studio-settings-form select, .studio-settings-form button')].filter(node => node.getClientRects().length > 0).map(node => {
             const box = node.getBoundingClientRect();
             return { left: box.left, right: box.right, width: box.width };
@@ -166,13 +169,15 @@ async function main() {
         assert.ok(geometry.width <= width, `${locale}/${width}: no horizontal overflow`);
         assert.ok(Math.max(...geometry.brandCenters) - Math.min(...geometry.brandCenters) < 1,
           `${locale}/${width}: logo, name and two-line release block share a vertical center`);
-        assert.equal(geometry.groups.length, 5);
+        assert.deepEqual(geometry.sections, [
+          'settings-general', 'settings-review', 'settings-disclosure', 'settings-inventory', 'settings-export', 'settings-shortcuts',
+        ]);
         for (const box of geometry.controls) assert.ok(box.width > 0 && box.left >= 0 && box.right <= width + 1, `${locale}/${width}: controls remain inside the viewport`);
         await page.screenshot({ path: path.join(output, `settings-${locale}-${width}.png`), fullPage: true });
         await page.locator('#settings-export-screenshots').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(output, `settings-preferences-${locale}-${width}.png`), fullPage: true });
         await page.locator('.studio-settings-main').evaluate(node => { node.scrollTop = 0; });
-        mark(`${locale}/${width}: five settings groups and their native controls remain usable`);
+        mark(`${locale}/${width}: all six settings sections and their native controls remain usable`);
       }
       const aboutResponse = await page.goto(base + '/about');
       assert.equal(aboutResponse.status(), 200);
@@ -182,7 +187,7 @@ async function main() {
       assert.equal(await page.locator('[data-release-notes] > ul > li').count(), 3);
       assert.equal(await page.locator('#about details, .studio-settings-form, [data-health-kind]').count(), 0);
       assert.equal(await page.locator('#about .studio-about-facts > div').count(), 5);
-      assert.equal(await page.locator('[data-release-history] [data-release-entry]').count(), 5);
+      assert.equal(await page.locator('[data-release-history] [data-release-entry]').count(), 6);
       assert.equal(await page.locator('#support a').count(), 1);
       for (const slug of ['usage', 'readme', 'backup', 'changelog', 'roadmap']) {
         assert.equal(await page.locator(`[data-documentation-links] a[href="/docs/${slug}"]`).count(), 1);

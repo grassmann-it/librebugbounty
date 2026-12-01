@@ -5,6 +5,7 @@ namespace App\Tests;
 use App\Entity\Domain;
 use App\Entity\Finding;
 use App\Service\RecheckCatchUpService;
+use App\Service\SettingsService;
 use App\Value\ManualAssessment;
 use App\Value\ReviewState;
 
@@ -28,7 +29,7 @@ final class RecheckCatchUpTest extends DatabaseTestCase
         $fixed = $this->finding($domain, 'fixed', 'fixed', new \DateTimeImmutable('-30 days'));
         $this->entityManager->flush();
 
-        $service = new RecheckCatchUpService($this->entityManager->getConnection());
+        $service = self::getContainer()->get(RecheckCatchUpService::class);
         $preview = $service->preview(new \DateTimeImmutable('-14 days'), new \DateTimeImmutable());
 
         self::assertSame(4, $preview['eligible'], 'due + waiting + claimed + crashed claim are stale and in scope; fresh and fixed are not.');
@@ -71,7 +72,8 @@ final class RecheckCatchUpTest extends DatabaseTestCase
         $connection = $this->entityManager->getConnection();
         $claimedBefore = $connection->fetchOne('SELECT next_due_at FROM finding WHERE id = ?', [$claimed->getId()]);
 
-        $service = new RecheckCatchUpService($connection);
+        self::getContainer()->get(SettingsService::class)->save(['recheck.periodic_enabled' => '1']);
+        $service = self::getContainer()->get(RecheckCatchUpService::class);
         $pulled = $service->pullDue(new \DateTimeImmutable('-14 days'), $now = new \DateTimeImmutable());
 
         self::assertSame(3, $pulled, 'The 14-day wait, the 45-minute spacing slot and the crashed 20-hour claim move to now; the live claim survives.');

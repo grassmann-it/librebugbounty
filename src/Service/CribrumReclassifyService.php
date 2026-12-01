@@ -3,9 +3,13 @@
 namespace App\Service;
 
 use App\Cribrum\CribrumClassifier;
+use App\Cribrum\Detector\DatabaseErrorText;
+use App\Cribrum\Detector\ReflectedSqlQuery;
 use App\Cribrum\EvidenceSignal;
 use App\Cribrum\ObservationInput;
+use App\Cribrum\Taxonomy;
 use App\Entity\Finding;
+use App\Entity\FindingClaim;
 use App\Entity\HttpObservation;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -18,20 +22,36 @@ final class CribrumReclassifyService
         private readonly CribrumObservationStore $observations,
         private readonly CribrumClaimService $claims,
         private readonly ?ReportProjectionService $reports = null,
+        #[\Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure(ContactWorkflowRules::class)]
+        private readonly ?\Closure $workflowRules = null,
     ) {
     }
 
-    /** @return array{processed: int, suggestions: int, skipped: int, errors: list<string>} */
-    public function reclassify(?string $findingId = null, bool $dryRun = false, ?\DateTimeImmutable $since = null): array
-    {
+    /**
+     * @param null|callable(int, int): void $progress Receives completed and total observations.
+     * @param null|callable(?Finding): bool $beforePersist Rechecks caller policy with the writer lock held.
+     * @return array{processed: int, suggestions: int, skipped: int, databaseReviewHints: int, reflectedSqlReviewHints: int, newSqlSuspicions: int, errors: list<string>}
+     */
+    public function reclassify(
+        ?string $findingId = null,
+        bool $dryRun = false,
+        ?\DateTimeImmutable $since = null,
+        ?string $claim = null,
+        ?callable $progress = null,
+        ?callable $beforePersist = null,
+    ): array {
         $connection = $this->entityManager->getConnection();
+        if ($claim !== null && !in_array($claim, FindingClaim::CLAIMS, true)) {
+            throw new \InvalidArgumentException('Unknown --claim code.');
+        }
         if (!CribrumClaimService::available($connection)) {
             throw new \LogicException('Cribrum tables are not available in this installation.');
         }
         if ($findingId !== null && $this->entityManager->find(Finding::class, $findingId) === null) {
             throw new \InvalidArgumentException('Finding not found.');
         }
-        $summary = ['processed' => 0, 'suggestions' => 0, 'skipped' => 0, 'errors' => []];
+        $summary = ['processed' => 0, 'suggestions' => 0, 'skipped' => 0, 'databaseReviewHints' => 0,
+            'reflectedSqlReviewHints' => 0, 'newSqlSuspicions' => 0, 'errors' => []];
         $scope = '';
         $parameters = [];
         if ($since !== null) {
@@ -41,6 +61,10 @@ final class CribrumReclassifyService
         if ($findingId !== null) {
             $scope .= 'o.finding_id = ? AND ';
             $parameters[] = $findingId;
+        }
+        if ($claim !== null) {
+            $scope .= "EXISTS (SELECT 1 FROM finding_claim c WHERE c.finding_id = f.id AND c.claim = ? AND c.state IN ('observed', 'suspected', 'confirmed')) AND ";
+            $parameters[] = $claim;
         }
         // Snapshot the newest capture per case. Replaying historical captures would
         // oscillate current claims on every run and could revive obsolete evidence.
@@ -55,16 +79,26 @@ final class CribrumReclassifyService
             .'NOT EXISTS (SELECT 1 FROM http_observation active WHERE active.finding_id = f.id AND active.poc_revision = f.poc_revision)',
             $parameters,
         );
+        $total = count($ids);
+        if ($progress !== null) $progress(0, $total);
         foreach ($ids as $index => $id) {
             try {
                 $observation = $this->entityManager->find(HttpObservation::class, $id);
+                if (!$observation instanceof HttpObservation) {
+                    ++$summary['skipped'];
+                    continue;
+                }
                 $finding = $observation->getFinding();
                 $this->entityManager->refresh($finding);
                 if ($observation->getArtifactPath() === null || $observation->getPocRevision() !== $finding->getPocRevision()) {
                     ++$summary['skipped'];
                     continue;
                 }
-                $contents = $this->observations->load($observation);
+                $reads = new StageArtifactReads();
+                $contents = [];
+                $reads->prepare(function () use ($observation, &$contents): void {
+                    $contents = $this->observations->load($observation);
+                });
                 $context = $observation->getMetadata()['classificationContext'] ?? [
                     // Historical unknowns stay unknown: replay never fills today's payload or marker.
                     'url' => $observation->getMetadata()['requestUrl'] ?? $observation->getFinalUrl() ?? '',
@@ -89,10 +123,15 @@ final class CribrumReclassifyService
                         }
                     }
                 }
-                if (!$this->observations->matchesCurrentRequest($finding,$observation)) {
+                $currentRequest = $this->observations->matchesCurrentRequest($finding, $observation);
+                if (!$currentRequest) {
                     // Keep a replay inspectable without announcing an active interpretation of an unknown request.
                     foreach ($result['signals'] as &$signal) {
                         if (($signal['kind'] ?? null)==='observation_evidence') $signal=EvidenceSignal::make($signal['code'],$input,$signal['spans'],$signal['attributes'],$signal['relations'],$signal['producer'],'shadow');
+                        elseif (in_array($signal['kind'] ?? null, [DatabaseErrorText::REVIEW_HINT_KIND, ReflectedSqlQuery::REVIEW_HINT_KIND], true)) {
+                            $signal['mode'] = 'shadow';
+                            $signal['shadow'] = true;
+                        }
                     }
                     unset($signal);
                     if (isset($result['coverage'])) {
@@ -106,14 +145,36 @@ final class CribrumReclassifyService
                 }
                 ++$summary['processed'];
                 $summary['suggestions'] += count($result['suggestions']);
-                if ($dryRun || $result === $observation->getClassification()) continue;
-                $connection->transactional(function () use ($finding, $observation, $result, $connection): void {
-                    $connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
-                    $this->entityManager->refresh($finding);
-                    $latest = $connection->fetchOne('SELECT id FROM http_observation WHERE finding_id = ? AND poc_revision = ? ORDER BY created_at DESC, id DESC LIMIT 1', [$finding->getId(), $finding->getPocRevision()]);
-                    if ($finding->getPocRevision() !== $observation->getPocRevision() || $latest !== $observation->getId()) {
-                        throw new \UnexpectedValueException('PoC changed during reclassification.');
+                if ($dryRun && $currentRequest) {
+                    $signalKinds = array_column($result['signals'], 'kind');
+                    if (in_array(DatabaseErrorText::REVIEW_HINT_KIND, $signalKinds, true)) ++$summary['databaseReviewHints'];
+                    if (in_array(ReflectedSqlQuery::REVIEW_HINT_KIND, $signalKinds, true)) ++$summary['reflectedSqlReviewHints'];
+                }
+                if ($dryRun && $currentRequest
+                    && self::hasSqlSuspicion($result, [Taxonomy::SUSPECTED])
+                    && !self::hasSqlSuspicion($observation->getClassification() ?? [], [Taxonomy::SUSPECTED, Taxonomy::OBSERVED])
+                    && !$connection->fetchOne(
+                        "SELECT 1 FROM finding_claim WHERE finding_id = ? AND claim = ? AND (state IN ('suspected', 'observed', 'confirmed') OR source = 'manual')",
+                        [$finding->getId(), Taxonomy::SQL_INJECTION],
+                    )) {
+                    ++$summary['newSqlSuspicions'];
+                }
+                $unchanged = $result === $observation->getClassification();
+                if ($dryRun || ($unchanged && $beforePersist === null)) continue;
+                $persist = function () use ($finding, $observation, $result, $connection, $beforePersist, $unchanged): bool {
+                    if ($connection->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]) !== 1) {
+                        if ($beforePersist !== null) $beforePersist(null);
+                        return false;
                     }
+                    $this->entityManager->refresh($finding);
+                    if ($beforePersist !== null && !$beforePersist($finding)) return false;
+                    $latest = $connection->fetchAssociative('SELECT id, artifact_path, artifact_sha256 FROM http_observation WHERE finding_id = ? AND poc_revision = ? ORDER BY created_at DESC, id DESC LIMIT 1', [$finding->getId(), $finding->getPocRevision()]);
+                    if ($latest === false || $latest['id'] !== $observation->getId()
+                        || $latest['artifact_path'] !== $observation->getArtifactPath()
+                        || $latest['artifact_sha256'] !== $observation->getArtifactSha256()) {
+                        throw new \UnexpectedValueException('Observation changed during reclassification.');
+                    }
+                    if ($unchanged) return false;
                     // A new immutable result references the same hash-verified artifact;
                     // historical report references and original classifications stay valid.
                     $revision = new HttpObservation(
@@ -129,19 +190,32 @@ final class CribrumReclassifyService
                     $revision->setArtifact($observation->getArtifactPath(), $observation->getArtifactSha256());
                     $this->claims->attachClassification($revision, $result);
                     // Replay can retain an interpretation of stale/unpinned bytes, never current claims.
-                    if (!$this->observations->matchesCurrentRequest($finding,$revision)) return;
+                    if (!$this->observations->matchesCurrentRequest($finding,$revision)) return true;
                     $this->claims->applySuggestions($finding, $revision, $result['suggestions']);
                     if ($this->reports !== null) {
                         $this->reports->refresh($finding, $revision);
                     }
-                });
+                    return true;
+                };
+                // The report projection authenticates the revision against the same artifact.
+                // A cache miss fails inside the transaction instead of reading disk under the writer lock.
+                $persisted = $connection->transactional(static fn (): bool => $reads->commit($persist));
+                if ($persisted && $this->workflowRules !== null) ($this->workflowRules)()->afterMachineConfirmation($finding);
             } catch (\Throwable $error) {
                 $summary['errors'][] = $id.': '.$error->getMessage();
             } finally {
                 if (($index + 1) % 50 === 0) $this->entityManager->clear();
+                if ($progress !== null) $progress($index + 1, $total);
             }
         }
 
         return $summary;
+    }
+
+    private static function hasSqlSuspicion(array $classification, array $states): bool
+    {
+        return array_any($classification['suggestions'] ?? [], static fn (array $suggestion): bool =>
+            ($suggestion['claim'] ?? null) === Taxonomy::SQL_INJECTION
+            && in_array($suggestion['state'] ?? null, $states, true));
     }
 }

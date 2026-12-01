@@ -60,7 +60,7 @@ final class SqlQueryDiagnosticFamilies
                     continue;
                 }
                 if (CheckedRegex::match('~<[/!?A-Za-z][^>]{0,512}>~u', $queryRaw)
-                    || self::supplied($query, $errorRaw, $values)) {
+                    || self::supplied($query, $values, $errorRaw)) {
                     $run->count('disclosure', 'candidatesExcluded'); continue;
                 }
                 $key = hash('sha256', $query."\0".$errorRaw);
@@ -126,7 +126,7 @@ final class SqlQueryDiagnosticFamilies
     }
 
     /** Raw duplicate/array occurrences still count as possible echo sources. */
-    private static function requestValues(ObservationInput $input, DetectorRun $run): ?array
+    public static function requestValues(ObservationInput $input, DetectorRun $run, string $stage = 'native_query_was'): ?array
     {
         $values = [];
         foreach (array_unique(array_filter([$input->url, $input->finalUrl], static fn (?string $url): bool => $url !== null)) as $url) {
@@ -134,14 +134,14 @@ final class SqlQueryDiagnosticFamilies
             if (!is_string($query)) continue;
             $pairs = explode('&', $query);
             if (count($pairs) > 128) {
-                $run->limited('disclosure', 'native_query_was', 'raw', 'input_budget', ['limit' => 128, 'observed' => count($pairs), 'remaining' => count($pairs) - 128]);
+                $run->limited('disclosure', $stage, 'raw', 'input_budget', ['limit' => 128, 'observed' => count($pairs), 'remaining' => count($pairs) - 128]);
                 return null;
             }
             foreach ($pairs as $pair) {
                 foreach (array_pad(explode('=', $pair, 2), 2, '') as $part) {
                     $value = urldecode($part);
                     if (!mb_check_encoding($value, 'UTF-8')) {
-                        $run->unavailable('disclosure', 'native_query_was', 'raw', 'input_invalid_encoding'); return null;
+                        $run->unavailable('disclosure', $stage, 'raw', 'input_invalid_encoding'); return null;
                     }
                     $values[] = $value;
                 }
@@ -149,14 +149,14 @@ final class SqlQueryDiagnosticFamilies
         }
         if ($input->payload !== null) {
             if (!mb_check_encoding($input->payload, 'UTF-8')) {
-                $run->unavailable('disclosure', 'native_query_was', 'raw', 'input_invalid_encoding'); return null;
+                $run->unavailable('disclosure', $stage, 'raw', 'input_invalid_encoding'); return null;
             }
             $values[] = $input->payload;
         }
         return $values;
     }
 
-    private static function supplied(string $query, string $error, array $values): bool
+    public static function supplied(string $query, array $values, string $error = ''): bool
     {
         $normalize = static fn (string $value): string => trim(CheckedRegex::replace('~\s+~u', ' ', rtrim(trim($value), ';')));
         $query = $normalize($query);

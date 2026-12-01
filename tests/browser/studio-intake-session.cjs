@@ -133,8 +133,8 @@ async function main() {
 
   async function historyCount(page, count, locale = 'de') {
     const title = locale === 'en' ? 'History' : 'Verlauf';
-    await page.waitForFunction(({ title, count }) => document.querySelector('[data-intake-history-title]')?.textContent.trim() === title
-      && document.querySelector('[data-intake-count]')?.textContent.trim() === String(count), { title, count });
+    assert.equal(await page.locator('[data-intake-history-title]').textContent(), title);
+    await page.waitForFunction((count) => document.querySelector('[data-intake-count]')?.textContent.trim() === String(count), count);
     assert.equal(await page.locator('[data-intake-count]').isVisible(), count > 0);
     assert.equal(await page.locator(historyRows).count(), count);
     assert.equal(await page.locator('[data-intake-local-pending], [data-intake-local-list]').count(), 0, 'Only one shared history region may exist');
@@ -418,7 +418,6 @@ async function main() {
       assert.equal(await page.locator('[data-intake-session-count]').innerText(), '61 Fälle');
       await page.locator('[data-intake-stat-average]').waitFor({ state: period === 'session' ? 'visible' : 'hidden' });
     }
-    await selectPace(page, 'minutes', '15');
     mark('Session, today and rolling periods accept every 5/10/15/30/60/120 minute comparison window');
 
     let releaseStale;
@@ -428,7 +427,8 @@ async function main() {
     const held = new Promise((resolve) => { signalHeld = resolve; });
     const released = new Promise((resolve) => { signalReleased = resolve; });
     await page.route('**/api/intake/activity?*', async (route) => {
-      if (route.request().method() !== 'GET' || !holdNext) return route.continue();
+      const request = route.request();
+      if (request.method() !== 'GET' || !holdNext || new URL(request.url()).searchParams.get('minutes') !== '15') return route.continue();
       holdNext = false;
       const response = await route.fetch();
       const waitForRelease = new Promise((resolve) => { releaseStale = resolve; });
@@ -439,7 +439,7 @@ async function main() {
       await route.fulfill({ response }).catch(() => {});
       signalReleased();
     });
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await selectPace(page, 'minutes', '15');
     await held;
     const endSession = page.locator('[data-intake-session-end]');
     const confirmEnd = page.locator('[data-intake-session-confirm-end]');
@@ -518,7 +518,7 @@ async function main() {
     assert.equal((await personalResponse).status(), 200);
     await page.waitForFunction(() => document.querySelectorAll('#intake-history-list [data-intake-entry]').length === 1);
     await historyCount(page, 1);
-    mark('Scope switching changes the history count from one to fifty; global cases and scope survive reload independently of the draft');
+    mark('Scope switching updates the history count between 1 and 50; global cases and scope survive reload independently of the draft');
 
     const readyToMerge = await snapshot(page);
     const resumePayload = {

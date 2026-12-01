@@ -49,6 +49,9 @@ class FindingClaimRevision
     #[ORM\Column(length: 36, nullable: true)]
     private ?string $observationId = null;
 
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $evidenceSpan = null;
+
     #[ORM\Column(type: 'datetime_immutable')]
     private \DateTimeImmutable $createdAt;
 
@@ -66,6 +69,7 @@ class FindingClaimRevision
         $this->ruleIds = $ruleIds === [] ? null : array_values($ruleIds);
         $this->reason = $reason;
         $this->observationId = $current->observationId;
+        $this->evidenceSpan = $current->evidenceSpan;
         $this->createdAt = new \DateTimeImmutable();
     }
 

@@ -5,6 +5,15 @@ use App\Kernel;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Dotenv\Dotenv;
 
+$mcp = ($argv[1] ?? null) === 'app:mcp:serve';
+if ($mcp) {
+    // Give stdio a dedicated console application so framework diagnostics cannot mix
+    // with protocol output. Use the same Symfony command loader and service container.
+    $_SERVER['APP_DEBUG'] = '0';
+    ini_set('display_errors', '0');
+    ini_set('log_errors', '0');
+}
+
 require dirname(__DIR__).'/vendor/autoload.php';
 
 if (getenv('APP_ENV') !== 'demo' && is_file(dirname(__DIR__).'/.env')) {
@@ -12,5 +21,18 @@ if (getenv('APP_ENV') !== 'demo' && is_file(dirname(__DIR__).'/.env')) {
 }
 
 $kernel = new Kernel($_SERVER['APP_ENV'] ?? 'dev', (bool) ($_SERVER['APP_DEBUG'] ?? true));
-$application = new Application($kernel);
-$application->run();
+if ($mcp) {
+    try {
+        $kernel->boot();
+        $application = new \Symfony\Component\Console\Application();
+        $application->addCommand($kernel->getContainer()->get('console.command_loader')->get('app:mcp:serve'));
+        $application->setAutoExit(false);
+        $application->setCatchExceptions(false);
+        $application->setCatchErrors(false);
+        exit($application->run());
+    } catch (\Throwable) {
+        fwrite(STDERR, "LBB MCP: local service unavailable.\n");
+        exit(1);
+    }
+}
+(new Application($kernel))->run();

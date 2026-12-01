@@ -21,6 +21,23 @@ $healthTones = ['ok' => 'ok', 'degraded' => 'warn', 'stale' => 'err', 'unknown' 
       }) ?></p>
     </div>
   </div>
+  <article class="studio-settings-health-card" data-gmail-sync>
+    <header><h3><?= $escape($t('gmail.sync.title')) ?></h3></header>
+    <p><?= $escape($t('gmail.sync.version', ['version'=>$gmail['version'] ?? '–'])) ?></p>
+    <dl class="studio-health-metrics">
+      <?php foreach (['draft'=>'gmail.sync.drafts', 'receipts'=>'gmail.sync.receipts'] as $type => $label): ?>
+      <div>
+        <dt><?= $escape($t($label)) ?></dt>
+        <dd><?php if (isset($gmail[$type]['at'])): ?>
+          <time datetime="<?= $escape(date(DATE_ATOM, $gmail[$type]['at'])) ?>"><?= $escape($formatTime(new DateTimeImmutable('@'.$gmail[$type]['at']), true)) ?></time>
+          · <?= $escape($t('gmail.sync.counts', $gmail[$type]['counts'])) ?>
+        <?php else: ?>
+          <?= $escape($t('gmail.sync.never')) ?>
+        <?php endif; ?></dd>
+      </div>
+      <?php endforeach; ?>
+    </dl>
+  </article>
   <p class="studio-health-boundary"><?= $escape($t('Warteschlangen, Worker-Signale und interaktive Verfügbarkeit sind getrennte Zustände. Eine leere Warteschlange bestätigt keinen gesunden Worker.')) ?></p>
   <div class="studio-settings-health-grid">
     <?php foreach (['recheck' => 'Recheck-Worker', 'screenshot' => 'Screenshot-Worker'] as $kind => $label):
@@ -97,7 +114,7 @@ $healthTones = ['ok' => 'ok', 'degraded' => 'warn', 'stale' => 'err', 'unknown' 
     <?php endforeach; ?>
     <?php if ($health['backgroundWorkers'] !== []): ?>
     <article class="studio-settings-health-card" data-health-daemons>
-      <header><h3 id="health-background-workers"><?= $escape($t('Update-Worker')) ?></h3></header>
+      <header><h3 id="health-background-workers"><?= $escape($t('Berichts- und Update-Worker')) ?></h3></header>
       <section class="studio-health-fleet" aria-labelledby="health-background-workers">
         <ul class="studio-health-workers">
           <?php foreach ($health['backgroundWorkers'] as $worker): ?>

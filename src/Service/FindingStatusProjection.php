@@ -22,6 +22,7 @@ final class FindingStatusProjection
     public function __construct(
         private readonly FindingProblemCauseNormalizer $causes,
         private readonly ClaimStateProjection $claims,
+        private readonly ?DisclosureStageQueue $stages = null,
     ) {
     }
 
@@ -37,7 +38,8 @@ final class FindingStatusProjection
         ?RetestRun $retest = null,
         ?\DateTimeImmutable $draftAt = null,
     ): array {
-        return $this->projectEvidence($finding, $this->claims->machineEvidence($finding->id), $capture, $retest, $draftAt);
+        return $this->projectEvidence($finding, $this->claims->machineEvidence($finding->id), $capture, $retest, $draftAt,
+            $this->stages?->summaries([$finding->id])[$finding->id] ?? null);
     }
 
     /** @param list<FindingReadView> $findings */
@@ -51,6 +53,7 @@ final class FindingStatusProjection
         foreach ($observationIds === [] ? [] : $runs->findBy(['id' => $observationIds]) as $run) {
             $observations[$run->getId()] = $run;
         }
+        $stages = $this->stages?->summaries($ids) ?? [];
         $statuses = [];
         foreach ($findings as $finding) {
             $statuses[$finding->id] = $this->projectEvidence(
@@ -58,6 +61,7 @@ final class FindingStatusProjection
                 $evidence[$finding->id] ?? [],
                 $captures[$finding->id] ?? null,
                 $observations[$finding->observationId] ?? null,
+                stage: $stages[$finding->id] ?? null,
             );
         }
 
@@ -70,13 +74,22 @@ final class FindingStatusProjection
         ?ScreenshotJob $capture = null,
         ?RetestRun $retest = null,
         ?\DateTimeImmutable $draftAt = null,
+        ?array $stage = null,
     ): array {
-        return [
+        $disclosure = $this->disclosure($finding, $draftAt);
+        if ($stage) $disclosure['workflow'] = $stage + ['link'=>DisclosureStageQueue::reasonLink($stage['reason'])];
+        $cells = [
             'Erfassung' => $this->intake($finding, $evidence['waf'] ?? null, $capture, $retest),
             'Maschine' => $this->machine($evidence['claim'] ?? null),
             'Urteil' => $this->verdict($finding),
-            'Meldung' => $this->disclosure($finding, $draftAt),
+            'Meldung' => $disclosure,
         ];
+        foreach ($finding->cribrumClaims as $claim) {
+            if ($claim['claim'] === 'sqli_suspected' && $claim['source'] === 'manual' && $claim['claimCurrent']) {
+                $cells['Manueller Befund'] = $this->cell('SQL-Injection-Verdacht', 'warn', $this->date($claim['capturedAt']), 'Manuell');
+            }
+        }
+        return $cells;
     }
 
     /** Project the same machine chip for lightweight read models such as intake. */

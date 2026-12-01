@@ -1,0 +1,56 @@
+[
+  {
+    "name": "mysqli result warning",
+    "body": "<b>Warning</b>: mysqli_num_rows() expects parameter 1 to be mysqli_result, boolean given in <b>/srv/demo/list.php</b> on line <b>42</b>",
+    "status": 200,
+    "sqlError": true
+  },
+  {
+    "name": "mysqli result TypeError",
+    "body": "<b>Fatal error</b>: Uncaught TypeError: mysqli_num_rows(): Argument #1 ($result) must be of type mysqli_result, false given in /srv/demo/list.php:42\nStack trace:\n#0 /srv/demo/list.php(42): mysqli_num_rows()\n#1 {main}\n  thrown in <b>/srv/demo/list.php</b> on line <b>42</b><br>",
+    "status": 200,
+    "sqlError": true
+  },
+  {
+    "name": "PostgreSQL invalid bound value in a statement exception",
+    "body": "<h1>Error</h1><pre>Statement::execute(): DatabaseException: driver reported ERROR:  invalid input syntax for type integer: &quot;sample&quot;\nCONTEXT: unnamed portal parameter $1 = '...'</pre>",
+    "status": 500,
+    "sqlError": true
+  },
+  {
+    "name": "PostgreSQL error in documentation",
+    "body": "<section class=\"documentation\"><pre>Example: ERROR: invalid input syntax for type integer: &quot;sample&quot;</pre></section>",
+    "status": 200,
+    "sqlError": false
+  },
+  {
+    "name": "SQL Server syntax diagnostic in a database wrapper",
+    "body": "<div>ADODB Error<br>Error.Number = -1<br>Error.Description = Incorrect syntax near &#039;token&#039;.<br>Error.Source = Statement</div>",
+    "status": 500,
+    "sqlError": true
+  },
+  {
+    "name": "SQL Server localised syntax diagnostic",
+    "body": "<pre>Falsche Syntax in der Nähe von &bdquo;Beispiel&ldquo;.</pre>",
+    "status": 500,
+    "sqlError": true
+  },
+  {
+    "name": "generic HTTP 500",
+    "body": "<h1>Internal Server Error</h1><p>We could not complete your request.</p>",
+    "status": 500,
+    "sqlError": false
+  },
+  {
+    "name": "WAF block page",
+    "body": "<h1>Request blocked</h1><p>Your request matched our SQL injection protection rule.</p>",
+    "status": 403,
+    "sqlError": false
+  },
+  {
+    "name": "routine CMS content",
+    "body": "<h1>Site settings</h1><p>Export your content as an SQL file.</p>",
+    "status": 200,
+    "sqlError": false
+  }
+]

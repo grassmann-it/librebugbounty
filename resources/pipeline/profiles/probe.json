@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "key": "probe",
+  "name": "Probe mit Beispieldaten",
+  "mode": "simulation",
+  "selection": {
+    "source": "demo",
+    "from": null,
+    "until": "run_cutoff",
+    "geo": "research_scope",
+    "order": "source_date_desc_id_asc",
+    "kind": "eligible",
+    "chunk": 25
+  },
+  "steps": [
+    "select",
+    "guard",
+    "cribrum.read",
+    "operator.resolve",
+    "bundle.claim",
+    "contact.research",
+    "contact.select",
+    "write",
+    "compose",
+    "review.full",
+    "revise",
+    "export.text",
+    "dedupe",
+    "gmail.draft"
+  ],
+  "routes": {
+    "research": "research-gpt-6.2-sol",
+    "author": "author-gpt-6.2-sol",
+    "reviewer": "reviewer-kimi-k3",
+    "gmailWriter": "gmail-writer-gpt-6.2-sol"
+  },
+  "style": null,
+  "language": "policy_or_correspondence",
+  "hunter": "off",
+  "limits": {
+    "parallel": 2,
+    "runMicroUsd": 0,
+    "itemMicroUsd": 0,
+    "maxRevisions": 1,
+    "quotaReservePct": 15
+  }
+}

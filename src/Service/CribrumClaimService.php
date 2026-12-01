@@ -47,12 +47,18 @@ final class CribrumClaimService
         ?string $observationId = null,
         ?string $severity = null,
         ?int $expectedRevision = null,
+        ?array $evidenceSpan = null,
     ): FindingClaim {
         if (!in_array($claim, FindingClaim::CLAIMS, true) || !in_array($state, FindingClaim::STATES, true) || !in_array($source, self::SOURCES, true)) {
             throw new \InvalidArgumentException('Invalid Cribrum claim.');
         }
         if ($severity !== null && !in_array($severity, \App\Value\FindingSeverity::values(), true)) {
             throw new \InvalidArgumentException('Invalid Cribrum claim severity.');
+        }
+        if (isset(FindingClaim::MANUAL_REPORT_TYPES[$claim])
+            && ($source !== 'manual' || $observationId === null || $expectedRevision === null
+                || !in_array($state, $reportSelected ? [FindingClaim::MANUAL_REPORT_TYPES[$claim]['state']] : ['rejected', 'resolved'], true))) {
+            throw new \InvalidArgumentException('Invalid manual report claim.');
         }
         $ruleIds ??= [];
         foreach ($ruleIds as $ruleId) {
@@ -61,7 +67,7 @@ final class CribrumClaimService
             }
         }
 
-        return $this->entityManager->getConnection()->transactional(function () use ($finding, $claim, $state, $reportSelected, $source, $ruleIds, $reason, $observationId, $severity, $expectedRevision): FindingClaim {
+        return $this->entityManager->getConnection()->transactional(function () use ($finding, $claim, $state, $reportSelected, $source, $ruleIds, $reason, $observationId, $severity, $expectedRevision, $evidenceSpan): FindingClaim {
             $this->entityManager->getConnection()->executeStatement('UPDATE finding SET id = id WHERE id = ?', [$finding->getId()]);
             $current = $this->entityManager->find(FindingClaim::class, ['finding' => $finding, 'claim' => $claim]);
             if ($current !== null) $this->entityManager->refresh($current);
@@ -74,7 +80,7 @@ final class CribrumClaimService
             }
             // A manual adoption of the same state changes decision ownership and
             // must receive its own immutable revision.
-            if ($current !== null && $current->state === $state && $current->source === $source && $current->reportSelected === $reportSelected && $current->severity === $severity && $current->observationId === $observationId) {
+            if ($current !== null && $current->state === $state && $current->source === $source && $current->reportSelected === $reportSelected && $current->severity === $severity && $current->observationId === $observationId && $current->evidenceSpan === $evidenceSpan) {
                 return $current;
             }
 
@@ -88,6 +94,7 @@ final class CribrumClaimService
                 $current->severity = $severity;
                 $current->source = $source;
                 $current->observationId = $observationId;
+                $current->evidenceSpan = $evidenceSpan;
                 $this->entityManager->persist($current);
             } else {
                 $previous = $current->state;
@@ -97,6 +104,7 @@ final class CribrumClaimService
                 $current->severity = $severity;
                 $current->source = $source;
                 $current->observationId = $observationId;
+                $current->evidenceSpan = $evidenceSpan;
                 $revision = new FindingClaimRevision($current, $previous, $ruleIds, $reason);
             }
             if (!isset($revision)) {

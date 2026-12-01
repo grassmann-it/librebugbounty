@@ -13,7 +13,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-    <main tabindex="-1" class="studio-doc-main" id="main-content">
+    <main id="main" tabindex="-1" class="studio-doc-main">
       <div class="studio-doc-layout">
         <aside class="studio-doc-sidebar">
           <a class="studio-doc-back" href="/about">← <?= $escape($t('Zurück zu Über')) ?></a>
@@ -38,5 +38,4 @@ ob_start();
     </main>
 <?php
 $pageContent = ob_get_clean();
-$mainId = 'main-content';
 require __DIR__.'/layout.php';

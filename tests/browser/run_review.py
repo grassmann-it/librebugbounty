@@ -82,6 +82,8 @@ try:
             sys.exit(0)
         if env.get("STUDIO_REVIEW_ONLY") != "interactive":
             subprocess.run(["node", "tests/browser/studio-review-focus.cjs"], cwd=project, env=env, check=True, timeout=300)
+            if review_mode == "focus":
+                sys.exit(0)
             # The focus suite intentionally reviews/resets/skips cards. Run the
             # retry flow with a new database/server, not its consumed review round.
             print(f"Review focus artifacts: {output}", flush=True)

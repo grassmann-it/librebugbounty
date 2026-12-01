@@ -10,6 +10,7 @@ use App\Entity\RetestRun;
 use App\Entity\ScreenshotJob;
 use App\Service\BrowserRetestClientInterface;
 use App\Service\BrowserScreenshotClientInterface;
+use App\Service\CribrumRuleReviewService;
 use App\Service\EvidenceStorageInterface;
 use App\Service\FindingService;
 use Symfony\Component\HttpFoundation\Request;
@@ -67,11 +68,11 @@ final class StudioDeleteTest extends DatabaseTestCase
         $xpath = $this->xpath($this->request('/findings/'.$finding->getId())->getContent());
         $tabs = array_map(static fn (\DOMAttr $tab): string => $tab->value, iterator_to_array($xpath->query('//nav/a/@data-case-tab')));
         $panels = array_map(static fn (\DOMAttr $panel): string => $panel->value, iterator_to_array($xpath->query('//main//*/@data-case-panel')));
-        self::assertSame(['overview', 'evidence', 'review', 'contacts', 'disclosure', 'technical'], $tabs);
+        self::assertSame(['overview', 'evidence', 'review', 'analysis', 'contacts', 'disclosure', 'technical'], $tabs);
         self::assertSame($tabs, $panels);
         foreach ([
             'beleg' => 'evidence', 'vergleich' => 'evidence', 'entscheidung' => 'review',
-            'kontakte' => 'contacts', 'meldung' => 'disclosure',
+            'befundanalyse' => 'analysis', 'kontakte' => 'contacts', 'meldung' => 'disclosure',
             'nachverfolgung' => 'disclosure', 'verlauf' => 'technical',
         ] as $anchor => $tab) {
             $target = '//*[@id="'.$anchor.'"]';
@@ -145,6 +146,11 @@ final class StudioDeleteTest extends DatabaseTestCase
         $this->entityManager->flush();
         $connection = $this->entityManager->getConnection();
         $connection->executeStatement('PRAGMA foreign_keys = OFF');
+        $rules = self::getContainer()->get(CribrumRuleReviewService::class);
+        $rules->raise($finding->getId(), 'xss', 'fixture/stored', '11111111-1111-4111-8111-111111111111', 'test', 'test');
+        $rules->raise('22222222-2222-4222-8222-222222222222', 'xss', 'fixture/orphan', '11111111-1111-4111-8111-111111111111', 'test', 'test');
+        $hintId = $rules->list()['rows'][0]['id'];
+        self::assertSame(1, $rules->list()['total']);
         $domainId = $finding->getDomain()->getId();
         $returnTo = '/findings?scope=active&q=retain&page=2&pageSize=25';
         $response = $this->delete($finding, [
@@ -161,6 +167,9 @@ final class StudioDeleteTest extends DatabaseTestCase
         foreach (['finding_assessment', 'finding_review_acknowledgement', 'evidence', 'retest_run', 'screenshot_job'] as $table) {
             self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM '.$table.' WHERE finding_id = ?', [$finding->getId()]), $table);
         }
+        self::assertSame(0, $rules->list()['total']);
+        self::assertFalse($connection->fetchOne('SELECT id FROM cribrum_rule_review_hint WHERE id = ?', [$hintId]));
+        self::assertFalse($connection->fetchOne('SELECT id FROM cribrum_rule_review_event WHERE hint_id = ?', [$hintId]));
         self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM finding WHERE id = ?', [$sibling->getId()]));
         self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM domain WHERE id = ?', [$domainId]));
         self::assertFalse($storage->exists($file));

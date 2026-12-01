@@ -39,7 +39,12 @@ $status4Glossary = [
         $status4Time,
         $status4Cell['cause'] === null ? null : $t($status4Cell['cause']),
     ]));
-    $status4Neutral = $status4Cell['label'] === 'Offen';
+    $workflow = $status4Cell['workflow'] ?? null;
+    $step = $workflow === null ? null : $t('stages.level', ['stage'=>$workflow['stage']]).' · '.$t('stages.'.$workflow['state']);
+    $reason = ($workflow['reason'] ?? null) === null ? null : $t('stages.'.$workflow['reason']);
+    $unchecked = $workflow !== null && $workflow['coverage'] === 'unchecked' && $workflow['reason'] !== 'claim_unchecked';
+    $sameFamily = $workflow['same_family'] ?? false;
+    $status4Neutral = $status4Cell['label'] === 'Offen' && $workflow === null;
     $badge = [
         'label' => $t($status4Cell['label']),
         'tone' => $status4Cell['tone'],
@@ -48,10 +53,13 @@ $status4Glossary = [
     ];
     if ($status4Inventory) {
         $status4Tooltip = implode(' · ', array_filter([
-            $status4CompactTitle, $badge['label'], $status4Details,
+            $status4CompactTitle, $badge['label'], $status4Details, $step, $reason,
+            $unchecked ? $t('stages.claim_unchecked') : null,
+            $sameFamily ? $t('stages.same_family') : null,
         ]));
         $status4Tone = match (true) {
             $status4Neutral, in_array($status4Cell['label'], ['Erfasst', 'Aufnahme abgeschlossen'], true) => 'outline',
+            $status4Cell['label'] === 'Offen' && $workflow !== null => 'info',
             default => $status4Cell['tone'],
         };
         $status4Icon = match (true) {
@@ -65,6 +73,7 @@ $status4Glossary = [
             'Aufnahme ausstehend' => $t('Ausstehend'),
             'Aufnahme läuft' => $t('Läuft'),
             'Aufnahme fehlgeschlagen' => $t('Fehlgeschlagen'),
+            'Offen' => $workflow === null ? $badge['label'] : $t('stages.level', ['stage'=>$workflow['stage']]),
             default => $badge['label'],
         };
     }
@@ -86,6 +95,19 @@ $status4Glossary = [
         <?php else: require __DIR__.'/badge.php'; endif; ?>
         <?php if ($status4Compact && !$status4Columns && $status4Stage === 'Erfassung' && $status4Cell['cause'] !== null && isset($status4DiagnosisHref)): ?>
           <span class="lbb-status4-details"><a href="<?= $escape($status4DiagnosisHref) ?>"><?= $escape($t('Diagnose')) ?></a></span>
+        <?php endif; ?>
+        <?php if ($workflow !== null): ?>
+          <div class="<?= $status4Inventory ? 'inventory-status-workflow' : 'lbb-status4-details' ?>">
+            <span<?= $status4Inventory ? ' class="lbb-visually-hidden"' : '' ?>>
+            <?= $escape($step) ?><?= $reason === null ? '' : ' · '.$escape($reason) ?>
+            <?php if ($unchecked): ?> · <?= $escape($t('stages.claim_unchecked')) ?><?php endif; ?>
+            <?php if ($sameFamily): ?> · <?= $escape($t('stages.same_family')) ?><?php endif; ?>
+            </span>
+            <?php if ($workflow['link']): ?><a href="<?= $escape($workflow['link']) ?>"<?= $status4Inventory ? ' title="'.$escape($t('Modelle & Routen')).'" aria-label="'.$escape($t('Modelle & Routen')).'"' : '' ?>><?= $status4Inventory ? $inventoryIcon('settings') : $escape($t('Modelle & Routen')) ?></a><?php endif; ?>
+            <?php if ($workflow['output'] === 'form_text' && $workflow['round']): ?>
+              <a href="/findings/<?= rawurlencode($workflow['lead']) ?>/report-rounds?round=<?= rawurlencode($workflow['round']) ?>"<?= $status4Inventory ? ' title="'.$escape($t('stages.form_text')).'" aria-label="'.$escape($t('stages.form_text')).'"' : '' ?>><?= $status4Inventory ? $inventoryIcon('external') : $escape($t('stages.form_text')) ?></a>
+            <?php endif; ?>
+          </div>
         <?php endif; ?>
         <?php if ($status4Details !== ''): ?>
           <div class="<?= $status4Compact || $status4Signals ? 'lbb-visually-hidden' : 'lbb-status4-details' ?>">

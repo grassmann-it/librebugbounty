@@ -60,7 +60,7 @@ ob_start();
 $pageHead = ob_get_clean();
 ob_start();
 ?>
-<main tabindex="-1" id="main" class="interactive-shell" data-interactive-shell data-remaining-ms="<?= $remainingMs ?>">
+<main id="main" tabindex="-1" class="interactive-shell" data-interactive-shell data-remaining-ms="<?= $remainingMs ?>">
     <header class="interactive-header">
       <div>
         <p class="studio-eyebrow"><?= $escape($t('Interaktive Aufnahme')) ?></p>
@@ -74,14 +74,14 @@ ob_start();
     <p class="interactive-url" data-interactive-initial-url><?= $escape($t('Start-URL')) ?>: <?= $escape($status->initialUrl ?? $finding->getPocUrl()) ?></p>
     <section class="interactive-status" aria-label="<?= $escape($t('Session-Status')) ?>">
       <span class="studio-status" data-initial-state="<?= $initialState ?>" data-tone="<?= $initialState === 'detected' ? 'pending' : 'neutral' ?>"><?= $escape($initialLabels[$initialState]) ?></span>
-      <span class="studio-status" data-current-state="<?= $currentState ?>" data-tone="<?= $currentState === 'detected' ? 'pending' : 'neutral' ?>"><?= $escape($currentLabels[$currentState]) ?></span>
+      <span class="studio-status" role="status" aria-live="polite" tabindex="-1" data-current-state="<?= $currentState ?>" data-tone="<?= $currentState === 'detected' ? 'pending' : 'neutral' ?>"><?= $escape($currentLabels[$currentState]) ?></span>
       <span data-interactive-expiry><?= $escape($t('Session endet: {value}', ['value' => $formatTime($status->expiresAt, true)])) ?></span>
       <a href="<?= $escape($sessionPath) ?>"><?= $escape($t('Session-Status prüfen')) ?></a>
     </section>
     <p class="interactive-hint"><?= $escape($t('Der Status und die URL stammen aus der letzten Prüfung beim Öffnen oder nach einer Browser-Aktion. Ein nicht erkannter Schutz bestätigt weder die Zielseite noch das technische Prüfergebnis.')) ?></p>
     <p class="interactive-hint" data-manual-actions><?= $escape($t('Bestätigte Browser-Aktionen: {count}', ['count' => (string) $manualActionCount])) ?></p>
     <?php if ($status->navigationError !== null): ?><p class="interactive-notice"><?= $escape($t('Die Navigation wurde nicht vollständig bestätigt. Prüfe die sichtbare Seite vor dem Speichern.')) ?></p><?php endif; ?>
-    <section class="interactive-hint" data-interactive-dialog<?= $dialog === [] ? ' hidden' : '' ?>>
+    <section class="interactive-hint" aria-live="polite" data-interactive-dialog<?= $dialog === [] ? ' hidden' : '' ?>>
       <strong><?= $escape($t('Browser-Dialog beobachtet')) ?></strong>
       <span data-dialog-message><?= $escape(is_string($dialog['message'] ?? null) ? mb_substr($dialog['message'], 0, 10000) : '') ?></span>
       <p data-dialog-image><?= $escape($t(($dialog['captureSucceeded'] ?? false) === true ? 'Browser-Dialog vor dem Schließen als Bild festgehalten.' : 'Browser-Dialog beobachtet; seine Bildaufnahme ist nicht bestätigt.')) ?></p>
@@ -234,6 +234,7 @@ ob_start();
             const size = new TextEncoder().encode(values.get('text')).length;
             if (size === 0 || size > 10000) { text.setCustomValidity(messages.textLimit); text.reportValidity(); return; }
           }
+          const returnFocus = controls.contains(document.activeElement) ? document.activeElement : null;
           busy = true;
           controls.disabled = true;
           const sentText = text.value;
@@ -267,7 +268,12 @@ ob_start();
           } finally {
             busy = false;
             controls.disabled = ended;
-            if (!ended) await refreshFrame();
+            if (!ended) {
+              if (returnFocus && document.activeElement === document.body) {
+                (returnFocus.isConnected ? returnFocus : currentState).focus({ preventScroll: true });
+              }
+              await refreshFrame();
+            }
           }
         });
       }

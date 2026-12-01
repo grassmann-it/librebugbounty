@@ -162,6 +162,14 @@ async function main() {
     await goto(page, '/findings?legacyStatus=new');
     await goto(page, '/findings?legacy_status=new');
     assert.equal((await recent(page)).filter(query => query.legacy_status === 'new').length, 1);
+    await goto(page, '/findings?cribrum%5B%5D=xss&cribrum%5B%5D=sql_injection&cribrum%5B%5D=xss');
+    await open(page.locator('[data-inventory-views]'));
+    assert.deepEqual((await recent(page))[0].cribrum, ['sql_injection', 'xss']);
+    const cribrumView = new URL(await page.locator('[data-recent-open]').first().getAttribute('href'), origin);
+    assert.deepEqual(cribrumView.searchParams.getAll('cribrum[]'), ['sql_injection', 'xss']);
+    await page.locator('[data-recent-clear]').click();
+    assert.equal(await page.locator('[data-inventory-views] > summary').evaluate(node => node === document.activeElement), true);
+    assert.equal(await page.locator('[data-recent-feedback]').textContent(), 'Recent views cleared.');
     await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ version: 1, views: [
       { scope: 'active', q: '<b id="history-markup">literal</b>' },
       { scope: 'active', url: 'https://elsewhere.invalid' },

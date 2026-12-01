@@ -47,8 +47,10 @@ async function main() {
     await form.locator('[name="note"]').press('Enter');
     assert.equal(await page.locator('[data-studio-review]').getAttribute('data-current-id'), id, 'Typing Enter in the recovery form must not skip');
     await form.locator('[name="schedule"]').selectOption('tomorrow');
-    await Promise.all([page.waitForURL(url => url.pathname === '/review' && url.searchParams.has('message')), form.locator('button[type="submit"]').click()]);
-    assert.notEqual(await page.locator('[data-studio-review]').getAttribute('data-current-id'), id);
+    const saved = page.waitForResponse(response => response.url().endsWith('/queued-defer') && response.ok());
+    await form.locator('button[type="submit"]').click();
+    await page.waitForFunction(id => document.body.dataset.currentId !== id, id);
+    await saved;
     await page.goto(base + '/findings/' + id + '?tab=review');
     assert.equal(await page.locator('[data-review-recovery-state]').getAttribute('data-review-recovery-state'), 'deferred');
     assert.match(await page.locator('#review-recovery').innerText(), /Gateway 504/);

@@ -6,6 +6,7 @@ namespace App\Tests;
 
 use App\Command\DemoSeedCommand;
 use App\Demo\DemoDatabase;
+use App\Service\EmailWritingProfileService;
 use App\Service\ReviewNoticeService;
 use App\Service\ReviewSchema;
 use Doctrine\DBAL\DriverManager;
@@ -96,6 +97,19 @@ final class DemoSeedCommandTest extends TestCase
             }
             self::assertSame(['found', 'not_found'], $db->fetchFirstColumn("SELECT DISTINCT json_extract(result, '$.status') AS outcome FROM contact_discovery ORDER BY outcome"));
             self::assertSame(5, (int) $db->fetchOne('SELECT COUNT(*) FROM finding_contact_route'));
+            self::assertSame(15, (int) $db->fetchOne('SELECT COUNT(*) FROM contact_work_item'));
+            self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(DISTINCT exact_host) FROM pipeline_member'));
+            self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM pipeline_claim WHERE released_at IS NULL'));
+            self::assertSame(['accepted', 'open', 'stopped'], $db->fetchFirstColumn('SELECT DISTINCT state FROM ai_text_round ORDER BY state'));
+            self::assertSame(4, (int) $db->fetchOne("SELECT COUNT(*) FROM ai_text_round r JOIN ai_text_job j ON j.id=r.accepted_review
+                WHERE r.state='accepted' AND j.kind='review' AND j.parent_id=r.accepted_id"));
+            self::assertSame(8, (int) $db->fetchOne('SELECT COUNT(*) FROM disclosure_stage_run'));
+            self::assertSame(2, (int) $db->fetchOne("SELECT COUNT(*) FROM disclosure_stage_run WHERE state='waiting' AND reason='gmail_ready'"));
+            self::assertSame(1, (int) $db->fetchOne("SELECT COUNT(*) FROM gmail_draft_follow_up WHERE status='deleted'"));
+            self::assertSame(10, (int) $db->fetchOne("SELECT COUNT(*) FROM ai_text_round r JOIN finding_report_current p ON p.finding_id=r.finding_id
+                WHERE p.is_current=1 AND p.snapshot_sha256=json_extract(r.basis, '$.snapshotSha256')"));
+            $profiles = new EmailWritingProfileService($db);
+            self::assertSame('Demo · neutral disclosure', $profiles->get($profiles->defaultSelection()['id'])['name']);
 
             $image = $db->fetchOne('SELECT file_path FROM evidence WHERE finding_id=? AND kind=\'screenshot\'', [$marker['reviewId']]);
             $imagePath = DemoDatabase::artifacts($path, $marker['artifacts']).'/'.substr($image, strlen('storage/artifacts/'));

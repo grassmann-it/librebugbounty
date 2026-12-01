@@ -287,6 +287,7 @@ if ($path === '/__readme_demo_fixture') {
     header('Cache-Control: no-store');
     echo json_encode([
         'isolated' => true,
+        'release' => ['version' => App\AppInfo::VERSION, 'name' => App\AppInfo::RELEASE_NAME],
         'fixtures' => json_decode(file_get_contents($root.'/fixtures.json'), true, flags: JSON_THROW_ON_ERROR),
     ], JSON_THROW_ON_ERROR);
     return;

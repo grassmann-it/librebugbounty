@@ -25,6 +25,11 @@ final class WorkerFailure
             'detail' => self::redact($error->getMessage(), $credential),
         ]);
 
+        return self::message($reference);
+    }
+
+    public static function message(string $reference): string
+    {
         return str_replace('{ref}', $reference, self::TEXT);
     }
 
@@ -45,18 +50,20 @@ final class WorkerFailure
         return substr(hash('sha256', $attemptId), 0, 12);
     }
 
-    private static function redact(string $message, ?string $credential): string
+    public static function redact(string $message, #[\SensitiveParameter] ?string $credential): string
     {
         if ($credential !== null && $credential !== '') {
-            $message = str_replace($credential, '[redacted]', $message);
+            $message = str_replace([$credential, rawurlencode($credential), urlencode($credential)], '[redacted]', $message);
         }
         $message = preg_replace_callback('~https?://[^\s<>"\']+~i',
             static fn (array $match): string => BrowserDiagnostics::displayUrl($match[0]), $message) ?? '';
+        // Whole cookie headers carry several name=value pairs; drop everything up to the end of the line.
+        $message = preg_replace('~\b(Set-Cookie|Cookie)\s*:[^\r\n]*~i', '$1: [redacted]', $message) ?? '';
         $message = preg_replace([
             '~[?&][A-Za-z0-9._%+-]+=[^\s<>"\']*~',
             '~\b(Bearer|Basic)(?:\s*:\s*|\s+)(?:"[^"\r\n]*"|\'[^\'\r\n]*\'|[^\s,;"\']+)~i',
             '~\b([a-z0-9_-]*(?:token|key|secret|password|credential|authorization|cookie|signature))(?:\s+provided)?["\']?\s*[:=]\s*(?:"[^"\r\n]*"|\'[^\'\r\n]*\'|[^\s,;]+)~i',
-            '~\b(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+~i',
+            '~\b(?:AIza|sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+\b|\beyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){1,2}\b~i',
             '~[\x00-\x20\x7f]+~',
         ], ['[redacted]', '$1 [redacted]', '$1=[redacted]', '[redacted]', ' '], $message) ?? '';
 

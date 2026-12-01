@@ -25,7 +25,7 @@ const invalidAuthorities = [
   'https://allowed.example:/path',
   'https://user@allowed.example/path',
   'https://allowed.example/\ta',
-  'https://allowed.example/a b',
+  'https://allowed .example/path',
   'https://.allowed.example/path',
   'https://0x7f.0.0.0x01/path',
   'https://faß.example/path',
@@ -95,6 +95,8 @@ for (const [path, source, liveSource = source] of sources) {
       const live = liveIntakeText(input, liveSource);
       const remaining = [...live.submit];
       for (const submitted of submit) {
+        // Encoding literal spaces after the host is the one rewrite that may submit directly.
+        if (submitted.url !== submitted.value && submitted.url === submitted.value.replace(/ /g, '%20')) continue;
         assert.equal(submitted.url, submitted.value);
         const index = remaining.indexOf(submitted.url);
         assert.ok(index >= 0, `${JSON.stringify(input)} submitted ${JSON.stringify(submitted.url)} outside Live ${JSON.stringify(live.submit)}`);
@@ -141,4 +143,25 @@ test('rejects ambiguous URLs on entry, approval and retry', () => {
   const relative = classifyIntakeText('//allowed.example/path', 'form');
   assert.deepEqual(relative.submit, []);
   assert.deepEqual(urls(relative.review), ['https://allowed.example/path']);
+});
+
+test('encodes literal spaces of a decoded payload and submits the encoded URL', () => {
+  const decoded = "https://shop.example.test/cgi-bin/v?view='-->'\"></title><img src=0 onerror=alert`OPENBUGBOUNTY`>";
+  const encoded = "https://shop.example.test/cgi-bin/v?view='-->'\"></title><img%20src=0%20onerror=alert`OPENBUGBOUNTY`>";
+  for (const source of ['form', 'field-paste', 'background-paste', 'clipboard-button', 'retry']) {
+    assert.deepEqual(urls(classifyIntakeText(decoded, source).submit), [encoded], source);
+  }
+  for (const source of ['field-paste-review', 'batch-release']) {
+    assert.deepEqual(urls(classifyIntakeText(decoded, source).review), [encoded], source);
+  }
+  assert.deepEqual(urls(classifyIntakeText(encoded, 'batch-release').submit), [encoded]);
+  assert.equal(classifyIntakeText('example.test/a b', 'form').reject.length, 1);
+  const sameLine = 'https://example.test/list-a, https://example.test/list-b';
+  assert.deepEqual(urls(classifyIntakeText(sameLine, 'clipboard-button').review), [sameLine]);
+  assert.equal(classifyIntakeText(sameLine, 'form').reject.length, 1);
+  for (const value of ['https://a.test/x, //b.test/y', 'https://a.test/x b.test/y', 'https://a.test/x b.test./y', 'https://a.test/x B.TEST.', 'https://a.test/x b\u3002test/y', 'https://a.test/x (https://b.test/y)', 'https://a.test/x <b.test/y>', 'https://a.test/x (b.test)', 'https://a.test/x, b.test,c.test', 'https://a.test/x a;b.test', 'https://a.test/x "b.test",', 'https://a.test/x b.test', 'https://a.test/x ftp://b.test/']) {
+    assert.equal(classifyIntakeText(value, 'form').reject.length, 1, value);
+  }
+  const payload = 'https://a.test/?q=<svg onload=alert(document.domain)>';
+  assert.deepEqual(urls(classifyIntakeText(payload, 'form').submit), [payload.replace(' ', '%20')]);
 });

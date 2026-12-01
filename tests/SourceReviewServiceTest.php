@@ -210,6 +210,8 @@ final class SourceReviewServiceTest extends DatabaseTestCase
         // so the schema diff always wants to drop it once another test left it
         // behind. It is unrelated to this migration and removed before comparing.
         $connection->executeStatement('DROP TABLE IF EXISTS interactive_browser_lease');
+        // The REPORT-GEN import ledger (pipeline package A2) is DBAL-only as well.
+        foreach (['disclosure_protection', 'legacy_import_batch', 'legacy_import_entry', 'legacy_import_head', 'legacy_import_membership'] as $table) $connection->executeStatement('DROP TABLE IF EXISTS '.$table);
         $diff = (new SchemaTool($this->entityManager))->getUpdateSchemaSql($this->entityManager->getMetadataFactory()->getAllMetadata());
         self::assertSame([], $diff, implode("\n", $diff));
         $token = $this->reviews->claim('Codex worker', 1, $finding->getId())[0]['leaseToken'];

@@ -11,11 +11,23 @@
     function inspectUrl(value, source) {
       const trimmed = value.trim();
       const explicit = absoluteScheme.test(trimmed);
-      const url = explicit ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
-      // Spaces only send a line to review; control characters and backslashes are rejected.
-      if (!httpScheme.test(url) || /[\x00-\x1f\x7f\\]/.test(url) || Array.from(url).length > maxUrlLength) return null;
-      // Entry, approval and retry must match the server's strict parser; pastes keep such a line for review.
-      if (/ /.test(url) && ['form', 'field-paste', 'background-paste', 'batch-release', 'retry'].includes(source)) return null;
+      let url = explicit ? trimmed : 'https://' + trimmed.replace(/^\/\//, '');
+      // A decoded payload copied from a report (e.g. "<img src=0 onerror=…>") keeps literal spaces after the host.
+      // Encode them like the browser does; this is the only rewrite that still counts as the typed URL.
+      const afterAuthority = explicit ? /^https?:\/\/[^/?#]*/i.exec(url)?.[0].length : undefined;
+      // Several URLs on one line stay as typed so the user can split them.
+      if (afterAuthority && afterAuthority < url.length
+        && !url.slice(afterAuthority).split(/\s+/).slice(1).join(' ').split(/[\s,;]+/).map((token) => token.replace(/^[^\p{L}\p{N}/]+|[^\p{L}\p{N}/]+$/gu, ''))
+        .some((token) => token && (token.includes('//') || inspectUrl(token, 'separator')))) {
+        url = url.slice(0, afterAuthority) + url.slice(afterAuthority).replace(/ /g, '%20');
+      }
+      // Checklist rows show the encoded URL for approval instead of rewriting an edited row silently.
+      const spacesEncoded = source !== 'batch-release' && explicit && trimmed === value && url === value.replace(/ /g, '%20') && url !== value;
+      // Backslashes in the query or fragment are payload characters (e.g. \x27); before them the browser would read "\" as "/".
+      const beforeQuery = url.split(/[?#]/, 1)[0];
+      if (!httpScheme.test(url) || /[\x00-\x1f\x7f]/.test(url) || /\\/.test(beforeQuery) || Array.from(url).length > maxUrlLength) return null;
+      // Keep pasted lines editable, then apply the strict URL rules before submission.
+      if (url.includes(' ') && ['form', 'field-paste', 'background-paste', 'batch-release', 'retry'].includes(source)) return null;
       const authority = url.replace(absoluteScheme, '').split(/[/?#]/, 1)[0];
       const address = /^([^:@%]+)(?::([0-9]{1,5}))?$/.exec(authority);
       if (!address || Number(address[2]) === 0 || Number(address[2]) > 65535) return null;
@@ -24,7 +36,7 @@
       const plainHost = host.replace(/\.$/, '');
       if (plainHost.startsWith('.') || plainHost.endsWith('.')) return null;
       const idn = /[^\x00-\x7f]/.test(host);
-      // These IDNA deviations can map to a different domain in the server policy.
+      // Reject IDNA labels that may resolve differently under the domain policy.
       if (idn && ((!allowIdn && source === 'batch-release') || /[\u00df\u03c2\u200c\u200d]/u.test(host.normalize('NFKC')))) return null;
       try {
         const parsed = new URL(url);
@@ -33,8 +45,8 @@
         if (/^[0-9.]+$/.test(plainHost) || ipv4.test(parsed.hostname)) {
           if (!ipv4.test(plainHost) || plainHost.split('.').some((part) => Number(part) > 255)) return null;
         }
-        return { url, unchanged: url === value, immediate: explicit
-          && host === plainHost && !idn && !whitespace.test(value) };
+        return { url, unchanged: url === value || spacesEncoded, immediate: explicit
+          && host === plainHost && !idn && !whitespace.test(spacesEncoded ? url : value) };
       } catch (_) {
         return null;
       }
@@ -127,7 +139,6 @@
     const paceOptions = [...paceMenu.querySelectorAll('[role="menuitemradio"]')];
     const errorsOnly = root.querySelector('[data-intake-errors-only]');
     const errorsLabel = root.querySelector('[data-intake-errors-label]');
-    const reviewLinks = document.querySelectorAll('[data-footer-review-count]');
     const refreshButton = root.querySelector('[data-intake-refresh]');
     const table = root.querySelector('[data-intake-table]');
     const emptyState = root.querySelector('[data-intake-empty]');
@@ -199,6 +210,7 @@
     const authError = 'Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.';
     const staged = new Map();
     const batchPending = new Map();
+    let cancelingBatch = false;
     const seenReceipts = new Set();
     let outbox = [];
     let outboxTimer;
@@ -300,7 +312,7 @@
         const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
         if (stored && stored.version === 1 && Array.isArray(stored.entries)) {
           errorsOnly.checked = stored.errorsOnly === true;
-          editingId = text(stored.editingId) || undefined;
+          editingId = text(stored.draft?.url).trim() ? text(stored.editingId) || undefined : undefined;
           const savedConfiguration = stored.configurationEdit;
           if (findingLink(savedConfiguration?.id) && typeof savedConfiguration.url === 'string'
             && stored.draft?.url === savedConfiguration.url && savedConfiguration.initial) {
@@ -308,7 +320,7 @@
           }
           if (Array.isArray(stored.batchRows)) {
             batchRows = stored.batchRows.filter((row) => typeof row?.value === 'string').map((row) => ({
-              value: row.value, error: text(row.error), knownDuplicate: row.knownDuplicate === true,
+              value: row.value, error: text(row.error), knownDuplicate: row.knownDuplicate === true, normalized: row.normalized === true,
             }));
           }
           restored.clear();
@@ -636,7 +648,8 @@
         const resend = async () => {
           if (details.open) closeRowDetails(details);
           // Same client gate as a normal submit (userinfo, invalid hosts/ports, non-http schemes stay blocked).
-          if (!classifyIntakeText(entry.url, 'form').submit.length) {
+          // Stored values are sent unchanged, so a URL the gate would rewrite (literal spaces) is not resent.
+          if (classifyIntakeText(entry.url, 'form').submit[0]?.url !== entry.url) {
             urlStatus.dataset.tone = 'error';
             urlStatus.textContent = t('Die URL oder ihre Domain ist ungültig.');
             return;
@@ -654,7 +667,8 @@
         menuActions.append(rowAction('Erneut senden', 'resend', resend));
       }
       if (entry.outbox && needsAttention(entry)) menuActions.append(rowAction('Entfernen', 'remove', () => updateFailed(entry, false)));
-      if (entry.saveState !== 'deleted') menuActions.append(rowAction('Mit anderer Konfiguration senden', 'configure', () => {
+      const configureLabel = entry.findingId ? 'Gespeicherte Konfiguration bearbeiten' : 'Mit anderer Konfiguration senden';
+      if (entry.saveState !== 'deleted') menuActions.append(rowAction(configureLabel, 'configure', () => {
         if (entry.findingId) {
           closeRowDetails(details);
           openSavedConfiguration(entry);
@@ -821,8 +835,8 @@
 
     const shortDate = new Intl.DateTimeFormat(i18n.languageTag || 'de-DE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
     const formatCases = (count) => t(count === 1 ? '{count} Fall' : '{count} Fälle', { count: formatNumber(count) });
-    const milestones = [10, 25, 50, 100];
-    const nextMilestone = count => milestones.find(goal => count < goal) ?? (Math.floor(count / 100) + 1) * 100;
+    const footer = window.LibreBugBountyFooter;
+    const nextMilestone = footer.nextMilestone;
 
     function sessionRange(session) {
       const start = new Date(session.startedAt);
@@ -892,20 +906,6 @@
       resumeSessionButton.disabled = activityActionPending || saving;
     }
 
-    function updateReviewBadge(count) {
-      if (!Number.isInteger(count)) return;
-      const label = count > 0 ? t('nav.review_ready', { count: formatNumber(count) }) : '';
-      for (const link of reviewLinks) {
-        const badge = link.querySelector('[data-footer-count="review"]');
-        const accessibleCount = link.querySelector('[data-footer-count-label="review"]');
-        const visible = count > 999 ? '999+' : formatNumber(count);
-        if (badge.textContent !== visible) badge.textContent = visible;
-        if (accessibleCount.textContent !== label) accessibleCount.textContent = label;
-        badge.hidden = accessibleCount.hidden = count === 0;
-        badge.dataset.studioReviewReadyCount = String(count);
-      }
-    }
-
     function rememberStatus(id, status, missing, sequence) {
       const previous = latestStatuses.get(id);
       if (previous && previous.sequence > sequence) return previous;
@@ -929,8 +929,7 @@
       const sameSession = previousMilestoneCount?.id === active?.id;
       const priorCount = sameSession ? previousMilestoneCount?.count ?? 0 : 0;
       if (active && activitySnapshot && (sameSession || !activitySnapshot.activeSession)) {
-        const reached = active.count >= 100 ? Math.floor(active.count / 100) * 100
-          : milestones.findLast((goal) => active.count >= goal);
+        const reached = footer.reachedMilestone(active.count);
         if (reached > priorCount) {
           root.querySelector('[data-intake-milestone-notice]').textContent = t('Etappe {count} geschafft', { count: formatNumber(reached) });
         }
@@ -939,10 +938,8 @@
       activitySnapshot = data;
       delete activity.dataset.stale;
       activityNotice.textContent = '';
-      updateReviewBadge(data.reviewReadyCount);
-      if (data.stats.period === pacePeriod) {
-        window.LibreBugBountyIntakeCount?.(pacePeriod === 'today' ? data.stats.count : active?.count ?? 0, pacePeriod);
-      }
+      footer.updateReview(data.reviewReadyCount, data.reviewOverdueCount);
+      footer.updateIntake(active?.count ?? data.footerTodayCount, active?.durationSeconds ?? null);
       const session = active || data.resumableSession;
       activityEntries = data.history.findings.filter((finding) => findingLink(finding.id)).map((finding) => {
         const current = rememberStatus(finding.id, normalizeStatus(finding.status), false, statusRead);
@@ -1382,7 +1379,7 @@
       const temporary = entry.saveState === 'unconfirmed'
         || authStatuses.includes(entry.failureStatus) || [408, 429].includes(entry.failureStatus) || entry.failureStatus >= 500
         || legacyRetryErrors.some((key) => entry.errorKey === key || entry.error === key || entry.error === t(key));
-      return temporary && classifyIntakeText(entry.url, 'form').submit.length > 0;
+      return temporary && classifyIntakeText(entry.url, 'form').submit[0]?.url === entry.url;
     }
 
     function queueRecoveredSave(entry) {
@@ -1511,6 +1508,7 @@
         persistJournal();
         showOutboxStorageError();
         render();
+        return 'storage-error';
       }
     }
 
@@ -1761,6 +1759,12 @@
       }
       const { submit, review, reject } = classifyIntakeText(submitted.url, 'form');
       const url = submit[0]?.url;
+      if (url && url !== submitted.url) {
+        // Literal spaces were encoded: show and store exactly the URL that is sent.
+        urlInput.value = url;
+        submitted.url = url;
+        persist();
+      }
       if (!url) {
         if (review.length) insertUrls({ submit, review, reject }, 'Die URL oder ihre Domain ist ungültig.');
         else if (reject.length) urlFeedback('Die URL oder ihre Domain ist ungültig.', true);
@@ -1796,6 +1800,10 @@
             editingId = undefined;
             submitDraft(true);
           }, 'Bereits gesendet – Entwurf als neuen Eintrag senden?');
+        } else if (skipped === 'deleted') {
+          editingId = undefined;
+          persist();
+          notice.textContent = t('Der Fall wurde entfernt. Dein Entwurf bleibt für eine neue Erfassung erhalten.');
         } else if (skipped === 'duplicate') {
           confirmDuplicate(confirmSubmission);
         } else if (skipped === 'waiting' || skipped === 'sending') {
@@ -1907,6 +1915,7 @@
         row.value = input.value;
         row.error = '';
         row.knownDuplicate = false;
+        row.normalized = false;
         renderBatch();
       });
       input.addEventListener('keydown', (event) => {
@@ -1919,8 +1928,8 @@
         batchRows.splice(index, 1);
         renderBatch();
         persist();
-        (batchViews.get(batchRows[index] || batchRows[index - 1])?.remove || batchSubmit).focus();
-        if (batchPanel.hidden) urlInput.focus();
+        const next = batchViews.get(batchRows[index] || batchRows[index - 1])?.remove;
+        (next || batchFallback()).focus();
         batchStatus.textContent = t('Zeilen in der Prüfliste: {count}.', { count: batchRows.length });
       });
       item.append(input, remove, status);
@@ -1929,6 +1938,8 @@
       return view;
     }
 
+    const batchFallback = () => !batchPanel.hidden && !batchCancel.hidden && !batchCancel.disabled ? batchCancel : urlInput;
+
     function renderBatch() {
       const cancelFocused = document.activeElement === batchCancel;
       const unsent = new Set(openOutboxEntries().filter((entry) => entry.saveState === 'waiting' && entry.attempts === 0).map((entry) => entry.localId));
@@ -1936,6 +1947,7 @@
         if (!unsent.has(id)) batchPending.delete(id);
       }
       batchCancel.hidden = batchPending.size === 0;
+      batchCancel.disabled = cancelingBatch;
       batchPanel.hidden = Boolean(configurationEdit) || (batchRows.length === 0 && batchCancel.hidden);
       if (cancelFocused && batchCancel.hidden) (batchPanel.hidden ? urlInput : batchTitle).focus();
       batchOptions.hidden = Boolean(configurationEdit) || batchRows.length === 0;
@@ -1946,7 +1958,7 @@
       const count = checked.filter(({ url, repeated, duplicate }) => url && !repeated && !duplicate).length;
       batchSubmit.textContent = count ? t('Alle hinzufügen ({count})', { count }) : t('Alle hinzufügen');
       batchSubmit.disabled = count === 0;
-      const items = checked.map(({ row, url, repeated, duplicate }, index) => {
+      const items = checked.map(({ row, url, approved, repeated, duplicate }, index) => {
         const { item, input, remove, status } = batchRowView(row);
         input.setAttribute('aria-label', t('URL in Zeile {line}', { line: index + 1 }));
         remove.setAttribute('aria-label', t('Zeile {line} entfernen', { line: index + 1 }));
@@ -1955,8 +1967,10 @@
           status.textContent = url ? t(row.error) : t('Die URL oder ihre Domain ist ungültig.');
           status.dataset.tone = 'error';
         } else {
-          status.textContent = repeated ? t('Doppelt in der Prüfliste') : duplicate ? t('Schon vorhanden') : t('Neu');
-          status.dataset.tone = repeated || duplicate ? 'pending' : 'success';
+          const label = repeated ? 'Doppelt in der Prüfliste' : duplicate ? 'Schon vorhanden'
+            : !approved ? 'URL kann normalisiert werden.' : row.normalized ? 'URL normalisiert. Erneut hinzufügen.' : 'Neu';
+          status.textContent = t(label);
+          status.dataset.tone = repeated || duplicate || !approved || row.normalized ? 'pending' : 'success';
         }
         return item;
       });
@@ -1974,6 +1988,9 @@
     });
 
     batchCancel.addEventListener('click', async () => {
+      if (cancelingBatch) return;
+      cancelingBatch = true;
+      batchCancel.disabled = true;
       const candidates = new Map(batchPending);
       const cancelled = [];
       try {
@@ -1984,11 +2001,13 @@
         }));
         batchRows.unshift(...cancelled);
         batchStatus.textContent = t('{count} URLs zurück in der Prüfliste.', { count: cancelled.length });
-        renderBatch();
-        (batchPanel.hidden ? urlInput : batchTitle).focus();
         persist();
       } catch (_) {
         showOutboxStorageError();
+      } finally {
+        cancelingBatch = false;
+        renderBatch();
+        (!batchPanel.hidden && batchRows.length ? batchTitle : batchFallback()).focus();
       }
     });
 
@@ -1996,15 +2015,24 @@
       if (configurationEdit) return false;
       const checked = checkBatch(rows).filter(({ url, repeated, duplicate }) => url && !repeated && !duplicate);
       const queue = checked.filter(({ approved }) => approved);
-      for (const { row, url, approved } of checked) {
-        if (approved) continue;
+      const normalizable = checked.filter(({ approved }) => !approved);
+      const normalizationMessage = normalizable.length
+        ? t('{count} URLs normalisiert. Prüfe die Änderungen und füge sie erneut hinzu.', { count: normalizable.length })
+        : '';
+      for (const { row, url } of normalizable) {
         // Show a changed URL in the checklist before it can be approved.
         row.value = url;
-        batchViews.get(row).input.value = url;
+        row.error = '';
+        row.normalized = true;
+        batchRowView(row).input.value = url;
       }
       if (!queue.length) {
         renderBatch();
         persist();
+        if (normalizationMessage) {
+          batchStatus.textContent = normalizationMessage;
+          batchRowView(normalizable[0].row).input.focus();
+        }
         return false;
       }
       const submitted = draft();
@@ -2017,8 +2045,9 @@
       });
       enqueue(pending);
       persist();
-      batchStatus.textContent = t('{count} URLs in der Ausgangswarteschlange.', { count: queue.length });
-      (focusTarget ?? (batchRows.length ? batchTitle : urlInput)).focus();
+      const queuedMessage = t('{count} URLs in der Ausgangswarteschlange.', { count: queue.length });
+      batchStatus.textContent = [queuedMessage, normalizationMessage].filter(Boolean).join(' ');
+      (focusTarget ?? (batchRows.length ? batchTitle : batchFallback())).focus();
       return true;
     }
 
@@ -2176,9 +2205,10 @@
       if (pasteShortcut) pasteShortcut.handled = true;
       if (!classified.submit.length) {
         insertUrls(classified, emptyMessage, keepRejectedText);
-        // Nothing waits for submission, but a missing keyup must not swallow the next paste.
-        const pending = pasteShortcut;
-        if (pending) setTimeout(() => { if (pasteShortcut === pending) pasteShortcut = undefined; }, 200);
+        const shortcut = pasteShortcut;
+        if (shortcut) shortcut.timer = setTimeout(() => {
+          if (pasteShortcut === shortcut) pasteShortcut = undefined;
+        }, 200);
         return;
       }
       const snapshot = draft();
@@ -2252,6 +2282,7 @@
     });
 
     urlInput.addEventListener('input', () => {
+      if (!urlInput.value.trim()) editingId = undefined;
       clearUrlStatus();
       notice.textContent = '';
     });

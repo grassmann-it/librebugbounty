@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Demo\DemoDatabase;
 use App\Kernel;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpFoundation\Request;
 
 require dirname(__DIR__).'/vendor/autoload.php';
@@ -55,22 +56,34 @@ $databaseUrl = 'sqlite:///'.implode('/', array_map('rawurlencode', explode('/', 
 foreach ([
     'APP_SECRET' => 'local-synthetic-demo',
     'DATABASE_URL' => str_replace('%', '%%', $databaseUrl),
+    // The demo marker check rejects databases with SQLite journal sidecars.
     'SQLITE_WAL_ENABLED' => '0',
     'EVIDENCE_STORAGE_DIR' => str_replace('%', '%%', $artifacts),
+    'AI_SETUP_DIR' => $runtime.'/ai-setup',
     'PLAYWRIGHT_WORKER_URL' => 'http://127.0.0.1:1',
     'RETEST_DEFAULT_TIMEOUT_MS' => '1000',
 ] as $key => $value) {
     $_SERVER[$key] = $_ENV[$key] = $value;
 }
 
-$kernel = new class('demo', false, $runtime) extends Kernel {
+$environment = getenv('LBB_DEMO_ENV') === 'dev' ? 'dev' : 'demo';
+$kernel = new class($environment, false, $runtime) extends Kernel {
     public function __construct(string $environment, bool $debug, private readonly string $runtime)
     {
         parent::__construct($environment, $debug);
     }
 
-    public function getCacheDir(): string { return $this->runtime.'/cache'; }
+    public function getCacheDir(): string { return $this->runtime.'/cache/'.$this->environment; }
     public function getLogDir(): string { return $this->runtime.'/log'; }
+
+    protected function configureContainer(ContainerConfigurator $container): void
+    {
+        parent::configureContainer($container);
+        if ($this->environment === 'dev') {
+            // Keep synthetic traffic offline when exposing the dev-only catalog.
+            $container->import($this->getProjectDir().'/config/services_demo.yaml');
+        }
+    }
 };
 $request = Request::createFromGlobals();
 $response = $kernel->handle($request);

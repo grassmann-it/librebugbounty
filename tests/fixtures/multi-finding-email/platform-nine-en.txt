@@ -1,0 +1,36 @@
+Security report: XSS on 9 websites using Molnkontoret
+
+Dear Molnkontoret team,
+
+The footer at https://estate-1.example/ states: “Hemsidan tillhandahålls av Molnkontoret.example”. I am contacting you because the finding below affects all the websites listed below.
+
+The page https://molnkontoret.example/contact lists this address.
+
+Shared finding: XSS – parameter “q” on “/search”.
+
+A cross-site scripting (XSS) flaw lets an attacker supply code that a visitor’s browser runs with the website’s privileges.
+
+That code can alter the page or collect information a visitor enters, including through a fake sign-in form. The impact can include session or account takeover, depending on the application.
+
+Opening each proof-of-concept URL below caused JavaScript to run in the browser and display a message box containing “FIXTURE”.
+
+Affected installations:
+- estate-1.example — https://estate-1.example/search?q=sample-1
+- estate-2.example — https://estate-2.example/search?q=sample-2
+- estate-3.example — https://estate-3.example/search?q=sample-3
+- estate-4.example — https://estate-4.example/search?q=sample-4
+- estate-5.example — https://estate-5.example/search?q=sample-5
+- estate-6.example — https://estate-6.example/search?q=sample-6
+- estate-7.example — https://estate-7.example/search?q=sample-7
+- estate-8.example — https://estate-8.example/search?q=sample-8
+- estate-9.example — https://estate-9.example/search?q=sample-9
+
+Trace the parameter value to the point where the page renders it. That output may be missing encoding for its context.
+
+Encode the value for the context where it is rendered. If it belongs in plain text, use a browser API such as textContent.
+
+The OWASP XSS Prevention Cheat Sheet describes encoding and safe rendering options:
+
+https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+Please confirm receipt of this report. I can provide more details or help verify a fix.

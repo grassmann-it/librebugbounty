@@ -26,6 +26,8 @@ $novncMessages = [
     'binding_changed' => $t('Der Fund wurde geändert. Beende die bisherige Session ausdrücklich, bevor du hier neu startest.'),
     'disconnected' => $t('Live-Verbindung getrennt. Der Browser bleibt bis zum Session-Ende erhalten.'),
     'lastFrame' => $t('Letztes Live-Bild · kein Nachweis der gespeicherten Aufnahme'),
+    'csrf_invalid' => $t('Das Formular ist abgelaufen oder ungültig. Bitte lade die Seite neu.'),
+    'not_found' => $t('Fall nicht gefunden.'),
     'statusError' => $t('Browser-Status nicht bestätigt. Steuerung pausiert; Status erneut prüfen.'),
     'actionError' => $t('Die Aktion wurde nicht bestätigt. Prüfe den Status, bevor du sie erneut ausführst.'),
     'channelError' => $t('Für die interaktive Prüfung müssen sicherer Zufall und Tab-Speicher verfügbar sein.'),
@@ -78,7 +80,6 @@ $novncMessages = [
     'pocHint' => $t('Die Auswahl aktualisiert PoC und künftige Rechecks. Original und Bildquelle bleiben erhalten.'),
 ];
 ?>
-<link rel="stylesheet" href="/css/studio-review-interactive.css?v=<?= substr(hash_file('sha256', __DIR__.'/../../public/css/studio-review-interactive.css'), 0, 16) ?>">
 <section class="novnc-panel" data-review-novnc data-finding-id="<?= $escape($finding->getId()) ?>" data-csrf-token="<?= $escape($interactiveCsrfToken ?? '') ?>" data-return-path="<?= $escape($returnPath ?? '/review') ?>" data-original-url="<?= $escape($finding->getUrl()) ?>" data-poc-url="<?= $escape($finding->getPocUrl()) ?>" data-method="<?= $escape($finding->getMethod()) ?>" data-state="unconfirmed" aria-label="<?= $escape($t('Interaktiv prüfen')) ?>" tabindex="-1">
   <script type="application/json" data-novnc-messages><?= json_encode($novncMessages, JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
   <header class="novnc-heading">
@@ -122,7 +123,7 @@ $novncMessages = [
       <strong><?= $escape($t('Live-Browseransicht')) ?></strong>
       <p data-novnc-placeholder-message><?= $escape($t('Starte die Prüfung ausdrücklich. Das Öffnen dieser Ansicht startet keinen Browser.')) ?></p>
     </div>
-    <div class="novnc-screen" data-novnc-screen aria-label="<?= $escape($t('Browser-Steuerung')) ?>" hidden></div>
+    <div class="novnc-screen" data-novnc-screen data-novnc-screen-label="<?= $escape($t('Browser-Steuerung')) ?>" hidden></div>
     <figure class="novnc-last-frame" data-novnc-last-frame hidden><canvas></canvas><figcaption><?= $escape($novncMessages['lastFrame']) ?></figcaption></figure>
   </div>
   <p class="novnc-connection" data-novnc-connection aria-live="polite"></p>
@@ -146,11 +147,11 @@ $novncMessages = [
     <p data-novnc-retained-message></p>
     <p data-novnc-retained-meta></p>
     <button type="button" data-novnc-preview-open><?= $escape($t('Dialogbild ansehen')) ?></button>
-    <div class="novnc-preview" data-novnc-preview hidden role="region" aria-label="<?= $escape($t('Festgehaltenes Dialogbild')) ?>">
-      <button type="button" data-novnc-preview-close><?= $escape($t('Vorschau schließen')) ?></button>
+    <dialog class="lbb-dialog novnc-preview" data-novnc-preview aria-label="<?= $escape($t('Festgehaltenes Dialogbild')) ?>">
+      <button type="button" data-novnc-preview-close autofocus><?= $escape($t('Vorschau schließen')) ?></button>
       <p data-novnc-preview-status role="status"></p>
       <img data-novnc-preview-image alt="<?= $escape($t('Festgehaltenes Dialogbild')) ?>" hidden>
-    </div>
+    </dialog>
   </section>
   <p class="novnc-description"><?= $escape($t('Eine Live-Ansicht oder gespeicherte Aufnahme ist keine automatische Bewertung. Wähle die Bewertungsgrundlage anschließend ausdrücklich im Review.')) ?></p>
   <noscript><p class="novnc-notice"><?= $escape($t('Die Live-Ansicht benötigt JavaScript. Ohne JavaScript bleiben gespeicherte Bilder im Review lesbar; Browser-Sessions können hier nicht gestartet oder übernommen werden.')) ?></p></noscript>

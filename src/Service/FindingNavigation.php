@@ -11,6 +11,7 @@ final class FindingNavigation
         'overview' => 'Übersicht',
         'evidence' => 'Beleg',
         'review' => 'Prüfung',
+        'analysis' => 'Analyse',
         'contacts' => 'Kontakte',
         'disclosure' => 'Meldung',
         'technical' => 'Technik',

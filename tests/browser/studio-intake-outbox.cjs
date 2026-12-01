@@ -240,7 +240,7 @@ async function checkOutbox(browser, fallback) {
     assert.ok(await page.evaluate(() => scrollY) < scrollBeforeRetry, 'Config action scrolls to the form');
     assert.equal(manualAttempts.length, 4, 'Opening the configuration must not send');
     await urlField.fill(rootUrl + 'edited');
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Add URL', exact: true }).click();
     await page.waitForFunction((selector) => document.querySelectorAll(selector + '[data-save-state="confirmed"]').length === 20, rows);
     assert.notEqual(attempts.get(rootUrl + '1')[0], attempts.get(rootUrl + 'edited')[0]);
     assert.equal(await failed.count(), 0);
@@ -266,7 +266,7 @@ async function checkOutbox(browser, fallback) {
     await peer.locator(rows + '[data-save-state="failed"] [data-intake-row-action="retry"]').click();
     await page.locator(rows + '[data-save-state="confirmed"]').filter({ hasText: peerRetryUrl }).waitFor();
     await failed.waitFor({ state: 'detached' });
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Add URL', exact: true }).click();
     const conflict = page.locator('#intake-notice').filter({ hasText: 'Already sent. Send the draft as a new entry?' });
     await conflict.waitFor();
     assert.equal(await urlField.inputValue(), peerRetryUrl);
@@ -302,14 +302,14 @@ async function checkOutbox(browser, fallback) {
       && new URL(request.url()).pathname === '/api/findings'
       && new URLSearchParams(request.postData()).get('url') === peerReplaceUrl;
     const replacementPost = context.waitForEvent('request', isReplacementPost);
-    await peer.getByRole('button', { name: 'Add', exact: true }).click();
+    await peer.getByRole('button', { name: 'Add URL', exact: true }).click();
     const replacementRequest = await replacementPost;
     assert.equal(new URLSearchParams(replacementRequest.postData()).get('payload'), 'Replacement marker in tab B');
     assert.notEqual(replacementRequest.headers()['idempotency-key'], attempts.get(peerReplaceUrl)[0]);
     await page.locator(rows + '[data-save-state="confirmed"]').filter({ hasText: peerReplaceUrl }).waitFor();
     await failed.waitFor({ state: 'detached' });
 
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Add URL', exact: true }).click();
     await conflict.waitFor();
     assert.equal(await urlField.inputValue(), peerReplaceUrl);
     assert.equal(await marker.inputValue(), 'Draft marker in tab A');
@@ -380,7 +380,7 @@ async function checkOutbox(browser, fallback) {
     }
     await legacy.locator(rows + '[data-save-state="failed"]').filter({ hasText: legacyEntries[4].url }).waitFor();
     assert.equal(attempts.has(legacyEntries[4].url), false);
-    // Send again / ↻ sends restored entries directly with their stored values; the draft stays untouched (Tom).
+    // Send again / ↻ sends restored entries directly with their stored values and preserves the sender's current draft.
     const [legacyValid, legacyUserinfo] = legacyEntries;
     const validRow = legacy.locator(rows).filter({ hasText: legacyValid.url });
     await validRow.locator('[data-intake-row-action="retry"]').waitFor();
@@ -656,16 +656,7 @@ async function checkRetryDeadline(browser) {
     await context.addCookies([{ name: 'lbb_locale', value: 'en', url: base.origin }]);
     await context.route('**/*', (route) => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
     const url = 'https://example.test/expired/retry';
-    const finding = { id: randomUUID(), url };
-    const status = { ...finding, screenshot: { state: 'queued' } };
     const requests = [];
-    await context.route('**/api/findings/status?*', (route) => {
-      const ids = new URL(route.request().url()).searchParams.getAll('ids[]');
-      return route.fulfill({ json: {
-        findings: ids.includes(finding.id) ? [status] : [],
-        missingIds: ids.filter((id) => id !== finding.id),
-      } });
-    });
     await context.route('**/api/findings', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       const [{ _token, ...entry }] = postEntries(route.request());
@@ -675,7 +666,13 @@ async function checkRetryDeadline(browser) {
         const delay = requests.length === 1 ? '86400' : '777600';
         return route.fulfill({ status: 503, headers: { 'Retry-After': delay }, json: {} });
       }
-      return route.fulfill({ json: { outcome: 'duplicate', finding, status } });
+      // Seed the already-stored case with a different receipt, then let the
+      // original retry return a real duplicate with the current intake scope.
+      const existing = await route.fetch({
+        headers: { ...route.request().headers(), 'idempotency-key': randomUUID() },
+      });
+      assert.equal(existing.status(), 201);
+      return route.continue();
     });
     const page = await context.newPage();
     await page.clock.install();
@@ -708,9 +705,7 @@ async function checkRetryDeadline(browser) {
     await review.waitFor();
     await page.clock.fastForward(10 * day);
     assert.equal(requests.length, 3, 'A transient failure after the deadline must wait for another explicit send');
-    const poll = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/findings/status');
     await retry.click();
-    assert.equal((await poll).status(), 200);
     const duplicate = page.locator(rows + '[data-save-state="confirmed"]').filter({ hasText: url });
     await duplicate.locator('.intake-save-column').getByText('Already exists', { exact: true }).waitFor();
     assert.equal(requests.length, 4);

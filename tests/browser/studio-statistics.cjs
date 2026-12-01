@@ -15,7 +15,6 @@ const { chromium } = require('../../playwright-worker/node_modules/playwright');
 const base = process.env.STUDIO_BROWSER_BASE || 'http://web:8091';
 const origin = new URL(base).origin;
 const output = process.env.STUDIO_BROWSER_OUTPUT || '/tmp/librebugbounty-studio-statistics-browser-results';
-const chartMetrics = ['reported', 'contacted', 'confirmed', 'fixed'];
 
 async function main() {
   await fs.mkdir(output, { recursive: true });
@@ -101,7 +100,7 @@ async function main() {
     assert.equal(data.kpis.reported.count, 508);
     assert.equal(data.kpis.contacted.count, 3);
     assert.equal(data.kpis.fixed.count, 2);
-    for (const metric of ['reported', 'contacted', 'fixed']) {
+    for (const metric of ['reported', 'contacted', 'confirmed', 'fixed']) {
       await assertList(data.kpis[metric].url, data.kpis[metric].count, 'Rolling range ' + metric);
     }
     for (const width of [1440, 640, 375]) {
@@ -143,13 +142,13 @@ async function main() {
     assert.equal(await page.locator('[data-series-toggle]').count(), 4);
     assert.equal(await page.locator('[data-chart-series]').count(), 4);
     assert.equal(await page.locator('[data-chart-y-axis]').count(), 1, 'All lines share one labeled Y axis');
-    for (const metric of ['reported', 'contacted', 'fixed']) {
+    for (const metric of ['reported', 'contacted', 'confirmed', 'fixed']) {
       assert.equal(await page.locator(`[data-series-toggle="${metric}"]`).isChecked(), true, `${metric} must be visible by default`);
       assert.equal(await page.locator(`svg[data-activity-chart] > g[data-chart-series="${metric}"]`).isVisible(), true);
     }
     assert.equal(await page.locator('[data-stat-kpi="sent"], [data-heatmap-metric="sent"]').count(), 0);
     assert.doesNotMatch(await page.locator('main').innerText(), /\bVersendet\b/);
-    mark('Month dashboard uses ingest, contact and first manual fixed histories in one chart, with distinct host totals');
+    mark('Month dashboard uses first-occurrence intake, contact, confirmation and resolution histories in one chart, with distinct host totals');
 
     for (const width of [1440, 960, 640, 390]) {
       const height = width === 390 ? 844 : 1000;
@@ -209,7 +208,7 @@ async function main() {
         const mobileInspection = page.locator('[data-chart-tooltip]');
         assert.match(await mobileInspection.innerText(), /Kontaktiert\s+1/);
         const links = await mobileInspection.locator('a').evaluateAll((nodes) => nodes.map((node) => [node.dataset.metric, node.getAttribute('href')]));
-        assert.deepEqual(links.map(([metric]) => metric), chartMetrics, '390: all four metrics remain available as drilldowns');
+        assert.deepEqual(links.map(([metric]) => metric), ['reported', 'contacted', 'confirmed', 'fixed'], '390: all four metrics remain available as drilldowns');
         assert.equal(new Set(links.map(([, href]) => href)).size, 4, '390: each metric links to a distinct filter');
         const tooltipBox = await mobileInspection.boundingBox();
         const nextHeadingBox = await page.locator('#statistics-tld-title').boundingBox();
@@ -251,7 +250,7 @@ async function main() {
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Erfasst\s+500/);
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Kontaktiert\s+1/);
     assert.match(await page.locator('[data-chart-tooltip-values]').innerText(), /Behoben\s+0/);
-    for (const metric of chartMetrics) {
+    for (const metric of ['reported', 'contacted', 'confirmed', 'fixed']) {
       const point = page.locator(`[data-chart-point="${metric}"]`);
       assert.equal(await point.evaluate((node) => node.hasAttribute('hidden')), false, `${metric}: selected marker remains visible`);
       const expectedY = await chart.evaluate((node, count) => node.viewBox.baseVal.height * (1 - count / Number(node.dataset.chartAxisMax)), spikeBucket[metric]);
@@ -274,7 +273,7 @@ async function main() {
     });
     const beforeToggle = await chartGeometry();
     const paths = await page.locator('[data-series-path]').evaluateAll((nodes) => Object.fromEntries(nodes.map((node) => [node.dataset.seriesPath, node.getAttribute('d')])));
-    for (const metric of chartMetrics) {
+    for (const metric of ['reported', 'contacted', 'confirmed', 'fixed']) {
       await page.locator(`[data-series-toggle="${metric}"]`).uncheck();
       assert.equal(await page.locator(`[data-chart-series="${metric}"]`).evaluate((node) => node.hasAttribute('hidden') || getComputedStyle(node).display === 'none'), true);
       assert.equal(Number(await chart.getAttribute('data-chart-axis-max')), sharedScale, 'Deselecting a metric must preserve the common scale');
@@ -285,7 +284,7 @@ async function main() {
     assert.equal(await page.locator('[data-chart-empty-selection]').isVisible(), true);
     assert.equal(await page.locator('[data-chart-tooltip]').isVisible(), false);
     assert.equal(await page.locator('[data-chart-crosshair]').evaluate((node) => node.hasAttribute('hidden')), true);
-    for (const metric of chartMetrics) {
+    for (const metric of ['reported', 'contacted', 'confirmed', 'fixed']) {
       await page.locator(`[data-series-toggle="${metric}"]`).check();
       assert.equal(await page.locator(`[data-chart-series="${metric}"]`).evaluate((node) => node.hasAttribute('hidden') || getComputedStyle(node).display === 'none'), false);
       assert.equal(Number(await chart.getAttribute('data-chart-axis-max')), sharedScale);
@@ -354,8 +353,8 @@ async function main() {
     for (const card of [...data.snapshot, ...data.aging]) await assertList(card.url, card.count, card.key + ' current work list');
     for (const marker of data.history.items) await assertList(marker.url, marker.count, marker.key + ' historical marker list');
     assert.equal(data.aging.reduce((sum, row) => sum + row.count, 0), f._expect.openContactCount, 'Only contacted confirmed cases are excluded; a sent-only historical case remains open contact work');
-    for (const bucket of data.series.filter((row) => chartMetrics.some((metric) => row[metric]))) {
-      for (const event of chartMetrics) await assertList(bucket.urls[event], bucket[event], bucket.date + ' ' + event + ' list');
+    for (const bucket of data.series.filter((row) => row.reported || row.contacted || row.confirmed || row.fixed)) {
+      for (const event of ['reported', 'contacted', 'confirmed', 'fixed']) await assertList(bucket.urls[event], bucket[event], bucket.date + ' ' + event + ' list');
     }
     const reportedLink = page.locator('[data-stat-kpi="reported"]').first();
     await reportedLink.click();
@@ -407,7 +406,7 @@ async function main() {
     assert.equal((await payload(fallback)).kpis.reported.count, f._expect.octoberReported);
     assert.equal(await fallback.locator('[data-activity-chart]').count(), 1);
     assert.ok(Number(await fallback.locator('[data-activity-chart]').getAttribute('data-chart-axis-max')) >= 500, 'SSR preserves the same shared scale');
-    for (const metric of chartMetrics) {
+    for (const metric of ['reported', 'contacted', 'confirmed', 'fixed']) {
       assert.equal(await fallback.locator(`svg[data-activity-chart] > g[data-chart-series="${metric}"]`).isVisible(), true, `${metric} line remains visible without JavaScript`);
       assert.equal(await fallback.locator(`[data-series-path="${metric}"]`).getAttribute('d'), paths[metric], `${metric}: server-rendered path equals the enhanced shared path`);
     }
